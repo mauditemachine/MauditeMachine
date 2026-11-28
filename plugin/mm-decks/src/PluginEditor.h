@@ -29,6 +29,7 @@ public:
 
 private:
     void timerCallback() override;
+    static inline int liveEditors = 0; // les fenetres ouvertes (fil des messages)
     std::unique_ptr<Face> face;
     MMDecksProcessor& proc;
 };

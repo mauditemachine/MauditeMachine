@@ -860,7 +860,7 @@ void MMDecksProcessor::getStateInformation (juce::MemoryBlock& dest)
     }
     root.setAttribute ("filesRoot", filesRoot.getFullPathName());
     root.setAttribute ("hostSync", hostSync.load() ? 1 : 0);
-    root.setAttribute ("editorW", editorWidth.load());
+    root.setAttribute ("editorWidth", editorWidth.load()); // v4 : l'ancien "editorW" (70 %) est ignore, la fenetre s'ouvre plus grande
     copyXmlToBinary (root, dest);
 }
 
@@ -914,7 +914,7 @@ void MMDecksProcessor::setStateInformation (const void* data, int size)
         }
     }
     hostSync = xml->getIntAttribute ("hostSync") != 0;
-    editorWidth = xml->getIntAttribute ("editorW");
+    editorWidth = xml->getIntAttribute ("editorWidth");
     const juce::File root (xml->getStringAttribute ("filesRoot"));
     if (root.isDirectory() && root != filesRoot)
         setFilesRoot (root);
