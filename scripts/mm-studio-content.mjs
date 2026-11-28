@@ -136,11 +136,11 @@ export const MM_STUDIO_PAGES = [
     cluster: 'hub',
     lang: 'en',
     path: '/mm-studio/',
-    title: 'MM-STUDIO | Free Drum Machine, Synth and DJ Decks Online',
+    title: 'MM-STUDIO | Free Drum Machine and Synth Online',
     description:
-      'Play a 3D studio in your browser: MM-RYTM drum machine with p-locks, MM-ARP synth with arpeggiator, MM-DECKS DJ decks and mixer. Free, works with MIDI.',
+      'Play a 3D studio in your browser: MM-RYTM drum machine with p-locks and MM-ARP synth with arpeggiator. Free, works with MIDI.',
     h1: 'MM-STUDIO',
-    lead: 'MM-STUDIO by Maudite Machine · drum machine, synth and DJ decks in 3D',
+    lead: 'MM-STUDIO by Maudite Machine · drum machine and synth in 3D',
     sections: [
       {
         h2: null,
@@ -198,17 +198,17 @@ export const MM_STUDIO_PAGES = [
       },
     ],
     cta: { text: 'Open MM-STUDIO', href: `${SITE}/` },
-    imageAlt: 'MM-STUDIO by Maudite Machine: MM-RYTM, MM-ARP and MM-DECKS side by side in 3D',
+    imageAlt: 'MM-STUDIO by Maudite Machine: MM-RYTM and MM-ARP side by side in 3D',
   },
   {
     cluster: 'hub',
     lang: 'fr',
     path: '/fr/mm-studio/',
-    title: 'MM-STUDIO | Boîte à rythmes, synthé et platines DJ en ligne',
+    title: 'MM-STUDIO | Boîte à rythmes et synthé en ligne',
     description:
-      'Un studio 3D à jouer dans le navigateur : boîte à rythmes MM-RYTM avec P-locks, synthé MM-ARP avec arpégiateur, platines MM-DECKS. Gratuit, compatible MIDI.',
+      'Un studio 3D à jouer dans le navigateur : boîte à rythmes MM-RYTM avec P-locks et synthé MM-ARP avec arpégiateur. Gratuit, compatible MIDI.',
     h1: 'MM-STUDIO',
-    lead: 'MM-STUDIO by Maudite Machine · boîte à rythmes, synthé et platines DJ en 3D',
+    lead: 'MM-STUDIO by Maudite Machine · boîte à rythmes et synthé en 3D',
     sections: [
       {
         h2: null,
@@ -266,17 +266,17 @@ export const MM_STUDIO_PAGES = [
       },
     ],
     cta: { text: 'Ouvrir MM-STUDIO', href: `${SITE}/` },
-    imageAlt: 'MM-STUDIO by Maudite Machine : MM-RYTM, MM-ARP et MM-DECKS côte à côte en 3D',
+    imageAlt: 'MM-STUDIO by Maudite Machine : MM-RYTM et MM-ARP côte à côte en 3D',
   },
   {
     cluster: 'hub',
     lang: 'es',
     path: '/es/mm-studio/',
-    title: 'MM-STUDIO | Caja de ritmos, sintetizador y platos DJ online',
+    title: 'MM-STUDIO | Caja de ritmos y sintetizador online',
     description:
-      'Un estudio 3D para tocar en el navegador: caja de ritmos MM-RYTM con P-locks, sintetizador MM-ARP con arpegiador y platos MM-DECKS. Gratis, compatible con MIDI.',
+      'Un estudio 3D para tocar en el navegador: caja de ritmos MM-RYTM con P-locks y sintetizador MM-ARP con arpegiador. Gratis, compatible con MIDI.',
     h1: 'MM-STUDIO',
-    lead: 'MM-STUDIO by Maudite Machine · caja de ritmos, sintetizador y platos DJ en 3D',
+    lead: 'MM-STUDIO by Maudite Machine · caja de ritmos y sintetizador en 3D',
     sections: [
       {
         h2: null,
@@ -334,7 +334,7 @@ export const MM_STUDIO_PAGES = [
       },
     ],
     cta: { text: 'Abrir MM-STUDIO', href: `${SITE}/` },
-    imageAlt: 'MM-STUDIO by Maudite Machine: MM-RYTM, MM-ARP y MM-DECKS uno al lado del otro en 3D',
+    imageAlt: 'MM-STUDIO by Maudite Machine: MM-RYTM y MM-ARP uno al lado del otro en 3D',
   },
 
   /* ---------- MM-RYTM ---------- */
@@ -1054,6 +1054,23 @@ for (const page of MM_STUDIO_PAGES) {
   const faq = FAQ[page.path];
   if (faq) page.sections.splice(page.sections.indexOf(who), 0, { h2: FAQ_TITLE[page.lang], faq });
 }
+/*
+ * MM-DECKS retire du site (2026-11-28, Mika : "MMDECK enleve le du site et le mix aussi") : ses pages sortent (des
+ * redirections vers MM-STUDIO les remplacent, scripts/prerender-seo.mjs DECKS_GONE), et les phrases et liens qui le
+ * citent quittent les autres pages.
+ */
+export const DECKS_GONE = MM_STUDIO_PAGES.filter((p) => p.cluster === 'decks').map((p) => [p.path, p.lang === 'en' ? '/mm-studio/' : `/${p.lang}/mm-studio/`]);
+const DECKS_RE = /MM-DECKS|dj-decks|platines-dj|platos-dj|\bdecks?\b|platines|platos/i;
+for (let i = MM_STUDIO_PAGES.length - 1; i >= 0; i--) if (MM_STUDIO_PAGES[i].cluster === 'decks') MM_STUDIO_PAGES.splice(i, 1);
+for (const page of MM_STUDIO_PAGES) {
+  for (const sec of page.sections) {
+    if (sec.items) sec.items = sec.items.filter((t) => !DECKS_RE.test(t));
+    if (sec.paragraphs) sec.paragraphs = sec.paragraphs.filter((t) => !DECKS_RE.test(t));
+    if (sec.faq) sec.faq = sec.faq.filter((q) => !DECKS_RE.test(Array.isArray(q) ? q.join(' ') : JSON.stringify(q)));
+  }
+}
+for (const k of Object.keys(MM_STUDIO_FEATURES)) MM_STUDIO_FEATURES[k] = MM_STUDIO_FEATURES[k].filter((t) => !DECKS_RE.test(t));
+delete MM_STUDIO_FEATURES.decks;
 MM_STUDIO_PAGES.push(...PATTERN_PAGES);
 
 /** Les pages d'une meme famille (hub, rytm, arp, decks) : leurs hreflang. */

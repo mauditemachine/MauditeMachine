@@ -78,7 +78,7 @@ import {
   ARTIST_ID,
   artistScript,
 } from './seo-shared.mjs';
-import { MM_STUDIO_PAGES, MM_STUDIO_APP_ID, MM_STUDIO_MACHINES, MM_STUDIO_SHOTS, MM_STUDIO_FEATURES, MM_STUDIO_OG_ALT, clusterOf, englishOf } from './mm-studio-content.mjs';
+import { MM_STUDIO_PAGES, MM_STUDIO_APP_ID, MM_STUDIO_MACHINES, MM_STUDIO_SHOTS, MM_STUDIO_FEATURES, MM_STUDIO_OG_ALT, DECKS_GONE, clusterOf, englishOf } from './mm-studio-content.mjs';
 import { PATTERNS, midiOf, midiPath, imagePath, patternSvg, patternCheck } from './mm-studio-patterns.mjs';
 
 const DIST = join(ROOT, 'dist');
@@ -115,7 +115,7 @@ const ROUTES = ['/techrider/', '/presskit/', '/tracks/', '/mixtapes/', '/shows/'
  * rendu est le meme partout : leur texte reste a cote de #root.
  */
 /** Les pages du site hors de la machine (2026-11-27, src/pages/site/SiteShell.tsx) : #seo-static garde, sans coquille. */
-const SITE_PAGES = new Set(['/shows/', '/goodies/']);
+const SITE_PAGES = new Set(['/shows/', '/goodies/', '/tracks/', '/mixtapes/']);
 const REACT_PAGES = new Set(['/techrider/', '/radar/', '/plugins/', '/mm-rytm/play/', '/mm-arp/play/']);
 
 const indexPath = join(DIST, 'index.html');
@@ -378,10 +378,9 @@ const NAV = `<nav aria-label="Site">${ul(NAV_LINKS.map(([t, path]) => a(t, `${SI
 /** Les pages de MM-STUDIO (2026-10-11), en anglais : le hub et ses trois machines. */
 const STUDIO_LINKS = {
   en: [
-    ['MM-STUDIO: drum machine, synth and DJ decks in your browser', '/mm-studio/'],
+    ['MM-STUDIO: drum machine and synth in your browser', '/mm-studio/'],
     ['MM-RYTM drum machine', '/mm-studio/drum-machine/'],
     ['MM-ARP synth and arpeggiator', '/mm-studio/synth/'],
-    ['MM-DECKS DJ decks and mixer', '/mm-studio/dj-decks/'],
     // 2026-10-21 (audit SEO IMP5) : les motifs par style
     ['Drum patterns for 10 electronic styles, with MIDI files', '/mm-studio/drum-patterns/'],
   ],
@@ -542,7 +541,7 @@ function trackContent(t) {
     `<h2>More tracks</h2>${ul(related(t, 6, Boolean(album)).map((o) => a(o.title, trackUrl(o))))}`,
     `${h2('About Maudite Machine')}<p>${esc(BIO_SHORT.en)} ${a('Biography and press kit', `${SITE}/presskit/`)}</p>`,
     // 2026-10-21 (audit SEO IMP9) : le pont de l'artiste vers l'outil, la machine de cette page
-    `${h2('Make a beat in MM-STUDIO')}<p>${esc('Maudite Machine also built MM-STUDIO, the free drum machine, synth and DJ decks of this site.')} ${a('Play a dark disco drum pattern', `${SITE}/mm-studio/drum-patterns/dark-disco/`)} · ${a('All the drum patterns', `${SITE}/mm-studio/drum-patterns/`)}</p>`,
+    `${h2('Make a beat in MM-STUDIO')}<p>${esc('Maudite Machine also built MM-STUDIO, the free drum machine and synth of this site.')} ${a('Play a dark disco drum pattern', `${SITE}/mm-studio/drum-patterns/dark-disco/`)} · ${a('All the drum patterns', `${SITE}/mm-studio/drum-patterns/`)}</p>`,
     `<p>${a('All tracks and releases', `${SITE}/tracks/`)}</p>`,
   ].join('');
 }
@@ -812,7 +811,7 @@ function contentFor(route) {
         // 2026-10-11 : la machine de cette page, ses pages et ses machines
         h2('MM-STUDIO'),
         p(
-          'This home page is MM-STUDIO by Maudite Machine, a 3D studio you play in the browser for free: the MM-RYTM drum machine, the MM-ARP synth and the MM-DECKS DJ decks, all in time. Mika designed and built every machine, and MIDI controllers and the Roto-Control work with all of them. SHARE, in the header, turns your beat into a link that opens it for anyone.',
+          'This home page is MM-STUDIO by Maudite Machine, a 3D studio you play in the browser for free: the MM-RYTM drum machine and the MM-ARP synth, in time. Mika designed and built every machine, and MIDI controllers and the Roto-Control work with all of them. SHARE, in the header, turns your beat into a link that opens it for anyone.',
         ),
         ul(STUDIO_LINKS.en.map(([t, path]) => a(t, `${SITE}${path}`))),
         h2('Upcoming shows'),
@@ -948,7 +947,7 @@ function contentFor(route) {
       ].join('');
     case '/studio/': {
       return [
-        h1('Studio: MM-RYTM, MM-ARP and MM-DECKS by Maudite Machine'),
+        h1('Studio: MM-RYTM and MM-ARP by Maudite Machine'),
         STUDIO_PAGE.lead ? p(STUDIO_PAGE.lead) : '',
         ...asArray(STUDIO_PAGE.machines).map((m) =>
           [
@@ -1495,7 +1494,7 @@ function studioApp(page) {
     description: page.description,
     ...APP_COMMON,
     featureList: MM_STUDIO_FEATURES.hub,
-    hasPart: ['rytm', 'arp', 'decks'].map((c) => ({ '@id': machineAppId(c) })),
+    hasPart: ['rytm', 'arp'].map((c) => ({ '@id': machineAppId(c) })),
     ...(shots.length ? { screenshot: shots } : {}),
   };
 }
@@ -1719,7 +1718,7 @@ for (const route of ROUTES) {
   writePage(route.replace(/^\//, ''), html);
 }
 
-// Une page par morceau : /tracks/<morceau>/ (la machine ouvre TRACKS)
+// Une page par morceau : /tracks/<morceau>/ (la page Tracks & Mixtapes ouvre ce morceau)
 for (const t of DISCO) {
   const url = trackUrl(t);
   const image = await trackImage(t);
@@ -1730,7 +1729,7 @@ for (const t of DISCO) {
   ];
   let html = pageHead(baseHtml, { title: trackTitle(t), description: trackDescription(t), url, ogType: isEp(t) ? 'music.album' : 'music.song', image, extra });
   html = withContent(html, `/tracks/${t.id}/`, trackContent(t));
-  html = withBoot(html, t.title, `Maudite Machine · ${trackKind(t)} · ${t.year}`);
+  // 2026-11-28 : /tracks/<morceau>/ est la page Tracks & Mixtapes a part (src/pages/music), pas la machine
   html = toHead(html, trackJsonLd(t));
   writePage(join('tracks', t.id), html);
 }
@@ -1759,7 +1758,7 @@ for (const page of MM_STUDIO_PAGES) writePage(page.path.replace(/^\/|\/$/g, ''),
 // L'accueil : son contenu, les dates a venir, ses versions FR / ES et MM-STUDIO, dans dist/index.html meme ; son image
 // de partage est la carte MM-STUDIO (index.html), la photo de l'artiste si la carte manque (2026-10-21)
 const homeHtml = STUDIO_CARD ? baseHtml : setImage(baseHtml, OG_DEFAULT);
-const homeBoot = (html) => withBoot(html, 'MM-STUDIO', 'Free drum machine, synth and DJ decks in your browser. By Maudite Machine.');
+const homeBoot = (html) => withBoot(html, 'MM-STUDIO', 'Free drum machine and synth in your browser. By Maudite Machine.');
 writeFileSync(indexPath, toHead(withAlternates(withEvents(homeBoot(withContent(homeHtml, '/')))), HOME_APP), 'utf8');
 
 // 404.html (copie d'index.html, servie avec le statut 404 pour toute adresse
@@ -1785,6 +1784,8 @@ const REDIRECTS = [
   ['archives', '/'],
   ['v4', '/'],
   ['v2/radar', '/radar/'],
+  // MM-DECKS retire du site (2026-11-28) : ses pages renvoient a MM-STUDIO
+  ...DECKS_GONE.map(([from, to]) => [from.replace(/^\/|\/$/g, ''), to]),
 ];
 for (const [from, to] of REDIRECTS) {
   if (existsSync(join(DIST, from, 'index.html'))) continue;
