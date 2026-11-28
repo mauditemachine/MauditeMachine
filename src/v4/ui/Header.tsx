@@ -12,6 +12,7 @@
  * la refait ; au telephone, a cote du menu (ui/MobileHeader.tsx).
  */
 
+import { FULL_DESKTOP, fullPluginUrl } from '../state/fullPlugins';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { closeSection, focusMachine, openSection, openToggle, resetView } from '../actions';
 import type { Stage } from '../scene/renderer';
@@ -161,6 +162,31 @@ export const GoodiesButton: React.FC<{ compact?: boolean; onPick?: () => void }>
   );
 };
 
+/**
+ * VST3 dans l'en-tete (2026-11-28, Mika : "mettre dans le header pour le telecharger" ; "en mobile ... la possibilite
+ * d'avoir la page pour voir c'est quoi les full plugin a telecharger en vst3") : ouvre STUDIO, les deux full plugins et
+ * leur DOWNLOAD VST3. Au telephone (compact) : le mot VST3 seul.
+ */
+export const VstButton: React.FC<{ compact?: boolean; onPick?: () => void }> = ({ compact = false, onPick }) => {
+  const opened = useSyncExternalStore(section.subscribe, section.get, section.get);
+  return (
+    <button
+      type="button"
+      className={compact ? 'v4-vst-btn v4-vst-btn--compact' : 'v4-vst-btn'}
+      data-active={opened === 'studio' ? '1' : '0'}
+      aria-label="The full plugins MM-RYTM and MM-ARP: download the VST3, free"
+      data-press-button=""
+      onClick={() => {
+        onPick?.();
+        openSection('studio');
+      }}
+    >
+      {!compact && <FaIcon name="fa-solid fa-download" className="v4-vst-ico" />}
+      <span className="v4-vst-word">{compact ? 'VST3' : 'Download VST3'}</span>
+    </button>
+  );
+};
+
 /** Cmd sur un Mac (et l'iPad au clavier), Ctrl ailleurs : le titre du bouton UNDO. */
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? 'Cmd' : 'Ctrl';
 
@@ -266,7 +292,9 @@ const HeaderMachines: React.FC<{ onPick?: () => void }> = ({ onPick }) => {
           aria-label={it.aria}
           onClick={() => {
             onPick?.();
-            focusMachine(it.id);
+            // Sur ordi, la machine est le full plugin (2026-11-28, state/fullPlugins.ts)
+            if (FULL_DESKTOP && it.id !== 'all') window.location.assign(fullPluginUrl(it.id));
+            else focusMachine(it.id);
           }}
         >
           {it.label}
@@ -307,6 +335,7 @@ export const Header: React.FC<Props> = ({ getStage }) => {
         <ShareButton />
         <UndoButton />
         {VOYAGER && <HeaderMachines onPick={() => setMenu(false)} />}
+        <VstButton onPick={() => setMenu(false)} />
         <GoodiesButton onPick={() => setMenu(false)} />
         <button
           ref={btnRef}
