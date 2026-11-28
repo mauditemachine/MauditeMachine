@@ -620,8 +620,7 @@ public:
                 g.fillRect (c.x + 10.0f, c.y - 10, 3.2f, 20.0f);
             }
             const auto j = jogC (d);
-            art::draw (g, "jog.png", { j.x - 126, j.y - 126, 252, 252 }, gS);
-            art::draw (g, "jog-center.png", { j.x - 60, j.y - 60, 120, 120 }, gS);
+            art::draw (g, "jog.png", { j.x - 132, j.y - 132, 264, 264 }, gS); // le plateau chrome, fixe
         }
         // la table
         {
@@ -1064,43 +1063,45 @@ public:
         // les anneaux de LED du CUE et de PLAY
         ledRing (g, playC (d), kCueR, col::orange, deck.isPlaying() ? 1.0f : 0.0f);
         ledRing (g, cueC (d), kCueR, col::orange, t != nullptr && ! deck.isPlaying() ? blink : 0.0f);
-        // le plateau qui tourne : les billes dans leur gorge, le repere
+        // le jog en vinyle (option B) : le disque et son etiquette tournent avec la lecture (33 tours : 1,8 s par tour),
+        // le reflet de la lumiere reste fixe par-dessus, le verre du centre aussi
         const auto j = jogC (d);
-        const float rot = (float) (deck.getPositionSec() / 1.8 * MathConstants<double>::twoPi);
-        for (int i = 0; i < 16; ++i)
+        const float rot = (float) std::fmod (deck.getPositionSec() / 1.8, 1.0) * MathConstants<float>::twoPi;
         {
-            const float a = rot + MathConstants<float>::twoPi * i / 16.0f;
-            const float cx = j.x + 73 * std::sin (a), cy = j.y - 73 * std::cos (a);
-            art::draw (g, "ball.png", { cx - 16, cy - 16, 32, 32 }, gS);
+            const auto rec = art::raw ("jog-record.png");
+            const float w = (float) rec.getWidth() / 2.0f; // rendu a 2x : largeur logique
+            art::drawRotated (g, "jog-record.png", j.x, j.y, w, rec.getWidth() / 2.0f, rec.getHeight() / 2.0f, rot, gS);
         }
+        // le repere : un trait blanc sur le bord du disque, comme une gommette de DJ
         {
-            const float a = rot + MathConstants<float>::pi / 16.0f;
             Path m;
-            m.addRoundedRectangle (-2.2f, -97.0f, 4.4f, 12.0f, 1.5f);
-            g.setColour (Colour (0xfff2eee6).withAlpha (0.85f));
-            g.fillPath (m, AffineTransform::rotation (a).translated (j.x, j.y));
+            m.addRoundedRectangle (-2.0f, -104.0f, 4.0f, 15.0f, 1.5f);
+            g.setColour (Colour (0xfff2eee6).withAlpha (0.9f));
+            g.fillPath (m, AffineTransform::rotation (rot).translated (j.x, j.y));
         }
-        // l'avancement : une lueur orange dans la fente entre la bague et le plateau
+        art::draw (g, "jog-sheen.png", { j.x - 109, j.y - 109, 218, 218 }, gS);
+        // l'avancement : une lueur orange dans la fente entre le disque et le plateau
         if (t != nullptr && t->lengthSec() > 0)
         {
             const float frac = (float) jlimit (0.0, 1.0, deck.getPositionSec() / t->lengthSec());
             Path arc;
-            arc.addCentredArc (j.x, j.y, 101.0f, 101.0f, 0, 0, MathConstants<float>::twoPi * frac, true);
-            g.setColour (col::orange.withAlpha (0.25f));
-            g.strokePath (arc, PathStrokeType (5.0f));
+            arc.addCentredArc (j.x, j.y, 107.6f, 107.6f, 0, 0, MathConstants<float>::twoPi * frac, true);
+            g.setColour (col::orange.withAlpha (0.3f));
+            g.strokePath (arc, PathStrokeType (3.4f));
             g.setColour (col::orange);
-            g.strokePath (arc, PathStrokeType (2.2f));
+            g.strokePath (arc, PathStrokeType (1.4f));
         }
-        // le centre (verre noir) : SYNC
+        // le centre (verre noir) : SYNC ; toute l'etiquette est la touche SYNC
+        art::draw (g, "jog-center.png", { j.x - 31, j.y - 31, 62, 62 }, gS);
         const bool sync = deck.isSyncOn();
         if (sync)
         {
-            g.setGradientFill (ColourGradient (col::orange.withAlpha (0.22f), j.x, j.y, col::orange.withAlpha (0.0f), j.x + 42, j.y, true));
-            g.fillEllipse (j.x - 42, j.y - 42, 84, 84);
+            g.setGradientFill (ColourGradient (col::orange.withAlpha (0.35f), j.x, j.y, col::orange.withAlpha (0.0f), j.x + 22, j.y, true));
+            g.fillEllipse (j.x - 22, j.y - 22, 44, 44);
         }
-        text (g, "SYNC", j.x, j.y - 2, 17, 700, sync ? col::orange : Colour (0xff6f6b65), Justification::horizontallyCentred, 0.04f);
+        text (g, "SYNC", j.x, j.y - 4, 10, 700, sync ? col::orange : Colour (0xff8c8882), Justification::horizontallyCentred, 0.06f);
         if (t != nullptr && t->bpm > 0)
-            textTab (g, String (t->bpm * proc.pitchFactor (d), 1), j.x, j.y + 20, 11, 700, col::grey, Justification::horizontallyCentred);
+            textTab (g, String (t->bpm * proc.pitchFactor (d), 1), j.x, j.y + 8, 7.5f, 700, col::grey, Justification::horizontallyCentred);
         // le pitch
         const float pitch = deck.isSyncOn() ? jlimit (-1.0f, 1.0f, proc.syncedPitch (d)) : proc.apvts.getRawParameterValue (d == 0 ? "pitchA" : "pitchB")->load();
         const float py = jmap (pitch, -1.0f, 1.0f, kPitchTop, kPitchBot);

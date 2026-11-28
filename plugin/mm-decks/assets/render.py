@@ -219,82 +219,95 @@ def round_button(name, R=44):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Le jog : bague chromee, plateau en metal tourne (reflet en noeud papillon), le chemin des billes
-def jog():
-    R = 114 * S
-    m = 12 * S
-    N = 2 * R + 2 * m
+# Le jog en vinyle (option B, 2026-11-28, Mika : "le jog wheel n'est pas beau !") : un vrai disque noir qui tourne avec
+# la lecture, son etiquette orange MAUDITE MACHINE, un plateau chrome a points stroboscopiques, le reflet fixe par-dessus.
+#   jog.png        : le plateau (bague chromee, points, ombre portee), fixe, dans le fond de la face
+#   jog-record.png : le disque et son etiquette, tourne a chaque image autour de son centre
+#   jog-sheen.png  : le reflet de la lumiere sur les sillons, fixe, par-dessus le disque
+#   jog-center.png : le petit verre noir du centre (SYNC), fixe
+JOG_R, REC_R, LABEL_R, GLASS_R = 118, 107, 47, 22
+
+
+def _disc_grid(R, m):
+    N = int(2 * (R + m) * S)
     y, x = np.mgrid[0:N, 0:N].astype(np.float32) - N / 2 + 0.5
-    r = np.sqrt(x * x + y * y)
-    ang = np.arctan2(y, x)
-    alpha = np.clip(R - r + 0.5, 0, 1)
-    ringIn = 103 * S
-    plat = 99 * S
-    # metal tourne : stries concentriques (bruit en fonction du rayon) + reflet anisotrope
-    rn = rng.standard_normal(int(R) + 4).astype(np.float32)
-    rn = np.convolve(rn, np.ones(2) / 2, mode="same")
-    conc = np.interp(r, np.arange(len(rn)), rn)
-    bow = np.abs(np.cos(ang + 0.75)) ** 6
-    bow2 = np.abs(np.cos(ang - 0.6)) ** 10
-    # 1) la bague exterieure chromee
-    t = np.clip((r - ringIn) / (R - ringIn), 0, 1)
-    ring_h = np.maximum(np.sin(t * np.pi), 0) ** 0.7 * 6
-    ring_alb = np.array([0.50, 0.49, 0.47])[None, None, :] * (0.85 + 0.25 * bow + 0.05 * conc)[..., None]
-    ring = shade(ring_h, ring_alb, strength=1.5, spec=0.9, shin=60, env=0.5, amb=0.35)
-    # 2) le plateau : metal tourne sombre
-    plat_alb = np.array([0.15, 0.148, 0.145])[None, None, :] * (1 + 0.07 * conc)[..., None]
-    plat_rgb = plat_alb * 0.9 + (0.20 * bow + 0.10 * bow2)[..., None] * (1 + 0.25 * conc)[..., None] * np.array([0.92, 0.93, 0.95])[None, None, :]
-    # le creux des billes : une gorge plus sombre
-    groove = np.exp(-((r - 73 * S) ** 2) / (17 * S) ** 2)
-    plat_rgb = plat_rgb * (1 - 0.55 * groove)[..., None]
-    # 3) entre la bague et le plateau : une fente noire
-    gap = (r > plat) & (r < ringIn)
-    rgb = np.where((r >= ringIn)[..., None], ring, plat_rgb)
-    rgb = np.where(gap[..., None], np.array([0.02, 0.02, 0.02])[None, None, :], rgb)
-    # ombrage d'occlusion au bord du plateau
-    occ = np.clip((plat - r) / (8 * S), 0, 1)
-    rgb = np.where((r < plat)[..., None], rgb * (0.55 + 0.45 * occ)[..., None], rgb)
-    sh = drop_shadow(alpha, 0, int(6 * S), 7 * S, 0.9)
+    return N, x / S, y / S, np.sqrt(x * x + y * y) / S, np.arctan2(y, x)
+
+
+def jog():
+    jrng = np.random.default_rng(33)
+    # 1) le plateau chrome et ses points stroboscopiques
+    N, x, y, r, ang = _disc_grid(JOG_R, 14)
+    alpha = np.clip((JOG_R - r) * S + 0.5, 0, 1)
+    t = np.clip((r - 108) / (JOG_R - 108), 0, 1)
+    rim_h = np.maximum(np.sin(t * np.pi), 0) ** 0.5 * 3.5
+    rim_alb = np.array([0.56, 0.55, 0.53])[None, None, :] * (0.75 + 0.35 * np.abs(np.cos(ang + 0.75)) ** 6)[..., None]
+    rim = shade(rim_h * S, rim_alb, strength=1.4, spec=0.9, shin=60, env=0.5, amb=0.4)
+    dots = (np.cos(ang * 90) > 0.55) & (np.abs(r - 113) < 1.6)
+    rim = np.where(dots[..., None], rim * 0.35, rim)
+    rgb = np.where((r >= 108)[..., None], rim, 0.02)  # sous le disque : le noir de la fente
+    sh = drop_shadow(alpha, 0, int(7 * S), 8 * S, 0.9)
     c, a = composite(np.clip(rgb, 0, 1), alpha, sh)
     save(to_img(c, a), "jog.png")
-    # le capuchon central : bezel chrome et verre noir
-    Rc = 48 * S
-    Nc = 2 * Rc + 2 * m
-    y, x = np.mgrid[0:Nc, 0:Nc].astype(np.float32) - Nc / 2 + 0.5
-    r = np.sqrt(x * x + y * y)
-    ang = np.arctan2(y, x)
-    alpha = np.clip(Rc - r + 0.5, 0, 1)
-    bin_ = 42 * S
-    t = np.clip((r - bin_) / (Rc - bin_), 0, 1)
-    h = np.where(r >= bin_, np.sin(t * np.pi) * 3, -1.0)
-    alb = np.where((r >= bin_)[..., None], np.array([0.55, 0.54, 0.52])[None, None, :] * (0.8 + 0.3 * np.abs(np.cos(ang + 0.75)) ** 4)[..., None],
-                   np.array([0.02, 0.02, 0.022])[None, None, :] * np.ones_like(r)[..., None])
-    rgb = shade(h, alb, strength=1.6, spec=0.9, shin=60, env=0.45, amb=0.4)
-    # reflet du verre : un croissant doux en haut a gauche
-    gl = np.clip(1 - np.sqrt(((x + 10 * S) / (34 * S)) ** 2 + ((y + 16 * S) / (24 * S)) ** 2), 0, 1) ** 1.5
-    rgb = np.where((r < bin_)[..., None], rgb + (0.10 * gl)[..., None], rgb)
-    sh = drop_shadow(alpha, 0, int(3 * S), 3 * S, 0.8)
+
+    # 2) le disque : sillons fins, plages entre les morceaux, bord releve, etiquette orange (tourne)
+    N, x, y, r, ang = _disc_grid(REC_R, 2)
+    alpha = np.clip((REC_R - r) * S + 0.5, 0, 1)
+    groove = 0.5 + 0.5 * np.cos(r * S * np.pi)
+    wob = np.interp(r * 4, np.arange(REC_R * 4 + 8), jrng.standard_normal(REC_R * 4 + 8)) * 0.004
+    bands = np.zeros_like(r)
+    for rb in (62, 78, 92):
+        bands = np.maximum(bands, np.exp(-((r - rb) ** 2) / 0.8))
+    vin = 0.038 + 0.018 * groove * (1 - bands) + wob + 0.02 * bands
+    vinyl = np.dstack([vin, vin, vin * 1.03])
+    edge = np.exp(-((r - (REC_R - 1)) ** 2) / 1.5)
+    vinyl = vinyl + (0.06 * edge)[..., None]
+    paper = np.array([1.0, 0.416, 0.075])[None, None, :] * (0.9 + 0.012 * jrng.standard_normal(r.shape))[..., None]
+    paper = paper * (0.9 + 0.1 * np.clip(1 - r / LABEL_R, 0, 1))[..., None]
+    rec = np.where((r < LABEL_R)[..., None], paper, vinyl)
+    rec = np.where((np.abs(r - LABEL_R) < 0.6)[..., None], rec * 0.6, rec)  # le bord de l'etiquette
+    img = to_img(np.clip(rec, 0, 1), alpha)
+    # le texte de l'etiquette, en cercle
+    from PIL import ImageDraw, ImageFont
+    f = ImageFont.truetype(os.path.join(HERE, "..", "fonts", "SFProDisplay-Bold.otf"), 8 * S)
+    txt = "MAUDITE MACHINE  .  VRSTL RECORDS  .  "
+    widths = [f.getlength(ch) for ch in txt]
+    total = sum(widths)
+    cx = cy = img.size[0] / 2
+    rad = 35 * S
+    acc = 0.0
+    for i, ch in enumerate(txt):
+        a = -np.pi / 2 + 2 * np.pi * (acc + widths[i] / 2) / total
+        acc += widths[i]
+        ci = Image.new("RGBA", (24 * S, 24 * S), (0, 0, 0, 0))
+        ImageDraw.Draw(ci).text((12 * S, 12 * S), ch, font=f, fill=(20, 12, 8, 255), anchor="mm")
+        ci = ci.rotate(-np.degrees(a) - 90, resample=Image.BICUBIC)
+        img.alpha_composite(ci, (int(cx + rad * np.cos(a) - 12 * S), int(cy + rad * np.sin(a) - 12 * S)))
+    img.save(os.path.join(OUT, "jog-record.png"), optimize=True)
+
+    # 3) le reflet de la lumiere (fixe) : deux lobes sur les sillons, tres peu sur l'etiquette mate
+    lobes = np.abs(np.cos(ang + 0.85)) ** 14 * 0.34 + np.abs(np.cos(ang - 0.5)) ** 30 * 0.12
+    lobes = lobes * (0.6 + 0.4 * groove) * (1 - 0.5 * bands)
+    lobes = lobes + 0.06 * bands * np.abs(np.cos(ang + 0.85)) ** 4 + 0.12 * edge * np.abs(np.cos(ang + 0.8)) ** 3
+    lobes = np.where(r < LABEL_R, 0.05 * np.abs(np.cos(ang + 0.85)) ** 6, lobes)
+    sa = np.clip(lobes, 0, 1) * alpha
+    save(to_img(np.ones_like(np.dstack([r, r, r])) * np.array([0.92, 0.93, 0.96])[None, None, :], sa), "jog-sheen.png")
+
+    # 4) le verre noir du centre et sa bague chromee
+    m = 6
+    N, x, y, r, ang = _disc_grid(GLASS_R + 3, m)
+    alpha = np.clip((GLASS_R + 3 - r) * S + 0.5, 0, 1)
+    t = np.clip((r - GLASS_R) / 3, 0, 1)
+    h = np.where(r >= GLASS_R, np.sin(t * np.pi) * 3, -1.0)
+    chrome = np.array([0.6, 0.59, 0.57])[None, None, :] * (0.75 + 0.35 * np.abs(np.cos(ang + 0.75)) ** 4)[..., None]
+    blk = np.array([0.018, 0.018, 0.02])[None, None, :] * np.ones_like(r)[..., None]
+    alb = np.where((r >= GLASS_R)[..., None], chrome, blk)
+    rgb = shade(h * S, alb, strength=1.0, spec=0.9, shin=60, env=0.45, amb=0.45)
+    gl = np.clip(1 - np.sqrt(((x + GLASS_R * 0.25) / (GLASS_R * 0.75)) ** 2 + ((y + GLASS_R * 0.38) / (GLASS_R * 0.5)) ** 2), 0, 1) ** 1.6
+    rgb = np.where((r < GLASS_R)[..., None], rgb + (0.09 * gl)[..., None], rgb)
+    sh = drop_shadow(alpha, 0, int(2 * S), 2 * S, 0.7)
     c, a = composite(np.clip(rgb, 0, 1), alpha, sh)
     save(to_img(c, a), "jog-center.png")
-
-
-# La bille du jog : un dome noir brillant dans son trou
-def ball():
-    R = 12 * S
-    m = 4 * S
-    N = 2 * R + 2 * m
-    y, x = np.mgrid[0:N, 0:N].astype(np.float32) - N / 2 + 0.5
-    r = np.sqrt(x * x + y * y)
-    rb = 10.5 * S
-    alpha = np.clip(R - r + 0.5, 0, 1)
-    hole = (r > rb)
-    hgt = np.where(hole, -2.0 + (r - rb) / (R - rb) * 2.0, np.sqrt(np.clip(1 - (r / rb) ** 2, 0, 1)) * rb * 0.9)
-    alb = np.where(hole[..., None], np.array([0.03, 0.03, 0.03])[None, None, :] * np.ones_like(r)[..., None],
-                   np.array([0.07, 0.068, 0.066])[None, None, :] * np.ones_like(r)[..., None])
-    rgb = shade(hgt, alb, strength=1.0, spec=0.85, shin=55, env=0.35, amb=0.5)
-    sh = drop_shadow(alpha * 0, 0, 0, 1, 0)
-    c, a = composite(rgb, alpha, sh)
-    save(to_img(c, a), "ball.png")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -367,7 +380,6 @@ if __name__ == "__main__":
         pad(w, h, f"{n}-red.png", lit=(0.90, 0.16, 0.10))
     round_button("round.png")
     jog()
-    ball()
     fader_cap("fader.png")
     moog_knobs()
     for f in sorted(os.listdir(OUT)):
