@@ -763,6 +763,11 @@ public:
         }
         else if (t != nullptr)
             s = "MAUDITE MACHINE DECK";
+        else if (showList (d) && ! itemsFor (d).empty())
+        {
+            s = "CLICK A TRACK TO LOAD IT"; // la platine est vide : dire quoi faire
+            c = col::orange;
+        }
         text (g, s, x, 115 - OY, 10, 600, c, Justification::centredLeft, 0.22f);
     }
 
@@ -1620,10 +1625,14 @@ public:
                     paths.add (f.getFullPathName());
             if (paths.isEmpty())
                 return;
-            proc.addToLibrary (paths);
+            // v5 : la platine prend le premier morceau (un dossier : son premier), sauf si elle joue
+            // (Mika : "Toujours pas de waveforme quand on load une track !")
+            if (proc.addAndLoad (paths, d))
+                browsing[(size_t) d] = false;
             if (tabs[(size_t) d] >= 2)
                 tabs[(size_t) d] = 0;
             scroll[(size_t) d] = 0;
+            updateSearch();
             repaint();
         };
         const String patterns = "*" + MMDecksProcessor::audioExtensions().joinIntoString (";*") + ";*.m3u;*.m3u8";
@@ -1654,6 +1663,8 @@ public:
         const int row = (int) ((p.y - lb.getY()) / kRowH);
         const auto items = itemsFor (d);
         const int idx = scroll[(size_t) d] + row;
+        proc.log ("CLICK list deck " + String (d) + " row " + String (row) + " idx " + String (idx) + "/" + String ((int) items.size())
+                  + " x " + String (roundToInt (p.x - lb.getX())) + " clicks " + String (clicks) + (proc.decks[(size_t) d].isPlaying() ? " (playing)" : ""));
         if (idx >= (int) items.size() && clicks == 1 && tabs[(size_t) d] < 2)
         {
             chooseToAdd (d); // le vide sous la liste : ajouter
@@ -1812,43 +1823,33 @@ static int zoneAt (int x, int width)
     return 2;
 }
 
-void MMDecksEditor::fileDragEnter (const StringArray&, int x, int) { face->dropHighlight = zoneAt (x, getWidth()); face->repaint(); }
+void MMDecksEditor::fileDragEnter (const StringArray& files, int x, int)
+{
+    proc.log ("DRAG enter " + String (files.size()) + " : " + files.joinIntoString (" | "));
+    face->dropHighlight = zoneAt (x, getWidth());
+    face->repaint();
+}
 void MMDecksEditor::fileDragMove (const StringArray&, int x, int) { face->dropHighlight = zoneAt (x, getWidth()); face->repaint(); }
 void MMDecksEditor::fileDragExit (const StringArray&) { face->dropHighlight = -1; face->repaint(); }
 
 void MMDecksEditor::filesDropped (const StringArray& files, int x, int)
 {
     face->dropHighlight = -1;
-    const int zone = zoneAt (x, getWidth());
-    proc.addToLibrary (files);
-    if (zone < 2)
+    int zone = zoneAt (x, getWidth());
+    if (zone == 2)
     {
-        // la platine charge le premier morceau ; un dossier : son premier morceau par ordre alphabetique
-        String first;
-        for (auto& f : files)
-            if (MMDecksProcessor::audioExtensions().contains (File (f).getFileExtension(), true))
-            {
-                first = f;
-                break;
-            }
-        for (int i = 0; i < files.size() && first.isEmpty(); ++i)
-            if (File (files[i]).isDirectory())
-            {
-                auto inner = File (files[i]).findChildFiles (File::findFiles, true);
-                inner.sort();
-                for (auto& f : inner)
-                    if (MMDecksProcessor::audioExtensions().contains (f.getFileExtension(), true))
-                    {
-                        first = f.getFullPathName();
-                        break;
-                    }
-            }
-        if (first.isNotEmpty())
-        {
-            proc.loadIntoDeck (zone, first);
+        // sur la table : la premiere platine vide prend le premier morceau (v5)
+        zone = -1;
+        for (int d = 0; d < 2 && zone < 0; ++d)
+            if (proc.decks[(size_t) d].getTrack() == nullptr && ! proc.decks[(size_t) d].isLoading())
+                zone = d;
+        if (zone < 0)
+            proc.addToLibrary (files);
+        else if (proc.addAndLoad (files, zone))
             face->showDeck (zone);
-        }
     }
+    else if (proc.addAndLoad (files, zone, true)) // sur la platine : elle le prend, meme si elle joue
+        face->showDeck (zone);
     face->repaint();
 }
 } // namespace mmdecks

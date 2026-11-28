@@ -9,11 +9,28 @@
 #include "../src/PluginEditor.h"
 #include "../src/PluginProcessor.h"
 
+#if JUCE_LINUX
+ #include <dlfcn.h>
+#endif
+
 using namespace juce;
 
 namespace
 {
 int failures = 0;
+
+// Le banc n'est pas une application JUCE : Xlib quitterait a la moindre erreur X (xvfb sans gestionnaire de fenetres)
+void tolerateXErrors()
+{
+#if JUCE_LINUX
+    if (auto* x11 = dlopen ("libX11.so.6", RTLD_LAZY | RTLD_NOLOAD))
+    {
+        using Handler = int (*) (void*, void*);
+        if (auto set = (Handler (*) (Handler)) dlsym (x11, "XSetErrorHandler"))
+            set ([] (void*, void*) { return 0; });
+    }
+#endif
+}
 void check (bool ok, const String& what)
 {
     std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
@@ -372,6 +389,132 @@ int main (int argc, char** argv)
         ed.reset(); // la derniere fenetre : polices et images liberees ici, pas a la sortie de l'hote
         p3.reset();
         check (true, "fermeture : la face et le processeur se detruisent sans erreur");
+    }
+
+    // --- comme dans Ableton : une vraie fenetre a 70 %, les clics et le depot passent par le systeme (ComponentPeer),
+    //     un AIFF 24 bits (Mika : "Toujours pas de waveforme quand on load une track !") ---
+    {
+        const File aiff = music.getChildFile ("Dialecte.aiff");
+        {
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatReader> r (wav.createReaderFor (File (paths[1]).createInputStream().release(), true));
+            AudioBuffer<float> b (2, (int) r->lengthInSamples);
+            r->read (&b, 0, b.getNumSamples(), 0, true, true);
+            aiff.deleteFile();
+            AiffAudioFormat af;
+            std::unique_ptr<AudioFormatWriter> w (af.createWriterFor (aiff.createOutputStream().release(), r->sampleRate, 2, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        auto p4 = std::make_unique<mmdecks::MMDecksProcessor>();
+        p4->prepareToPlay (48000, 512);
+        std::unique_ptr<AudioProcessorEditor> ed (p4->createEditor());
+        const float s = 0.7f;
+        ed->setSize ((int) (mmdecks::MMDecksEditor::kW * s), (int) (mmdecks::MMDecksEditor::kH * s));
+        tolerateXErrors();
+        ed->addToDesktop (0);
+        ed->setVisible (true);
+        pump (200);
+        auto* peer = ed->getPeer();
+        check (peer != nullptr, "FENETRE : la face est dans une vraie fenetre");
+        int64 now = Time::currentTimeMillis();
+        auto osClick = [&] (Point<float> logical) {
+            const auto at = logical * s; // la face est mise a l'echelle dans la fenetre
+            const auto mouse = MouseInputSource::InputSourceType::mouse;
+            peer->handleMouseEvent (mouse, at, ModifierKeys(), MouseInputSource::defaultPressure, 0.0f, now += 400);
+            peer->handleMouseEvent (mouse, at, ModifierKeys (ModifierKeys::leftButtonModifier), MouseInputSource::defaultPressure, 0.0f, now += 10);
+            peer->handleMouseEvent (mouse, at, ModifierKeys(), MouseInputSource::defaultPressure, 0.0f, now += 60);
+            pump (20);
+        };
+        // 1. + ADD TRACKS (ou glisser sur la table) : la platine vide prend le morceau
+        p4->addToLibrary ({ aiff.getFullPathName() });
+        for (int i = 0; i < 400 && ! (p4->librarySnapshot().size() == 1 && p4->librarySnapshot()[0].analysed); ++i)
+            pump (50);
+        check (p4->librarySnapshot().size() == 1 && p4->librarySnapshot()[0].analysed && p4->librarySnapshot()[0].bpm > 0,
+               "AIFF 24 bits : lu et analyse (" + String (p4->librarySnapshot().empty() ? 0.0 : p4->librarySnapshot()[0].bpm, 1) + " BPM)");
+        {
+            pump (100);
+            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            const File png = out.getChildFile ("face-v5-empty.png");
+            png.deleteFile();
+            FileOutputStream os (png);
+            PNGImageFormat().writeImageToStream (img, os);
+        }
+        // 2. un vrai clic sur la 1re ligne de la liste de A
+        osClick ({ 16 + 26 + 120, 214 - 85 + 23 });
+        for (int i = 0; i < 400 && p4->decks[0].getTrack() == nullptr; ++i)
+            pump (50);
+        check (p4->decks[0].getTrack() != nullptr && p4->decks[0].getTrack()->waveBins() > 1000,
+               "FENETRE : un vrai clic sur le morceau le charge sur A, avec sa forme d'onde");
+        // 3. deposer un morceau sur la platine B (par le systeme)
+        ComponentPeer::DragInfo di;
+        di.files.add (paths[2]);
+        di.position = Point<int> ((int) ((604 + 620 + 8 + 300) * s), (int) (300 * s)); // le milieu de la platine B
+        peer->handleDragMove (di);
+        peer->handleDragDrop (di);
+        for (int i = 0; i < 400 && p4->decks[1].getTrack() == nullptr; ++i)
+            pump (50);
+        check (p4->decks[1].getTrack() != nullptr && p4->decks[1].getTrack()->path == paths[2],
+               "FENETRE : un morceau depose sur B s'y charge");
+        ed->removeFromDesktop();
+        ed.reset();
+        p4.reset();
+    }
+
+    // --- v5 : + ADD TRACKS et le depot sur la table chargent une platine (avant : TRACKS seulement, la platine restait vide) ---
+    {
+        const File aiff = music.getChildFile ("Dialecte.aiff"); // ecrit par le bloc precedent
+        const File folder = music.getChildFile ("Dossier");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        File (paths[1]).copyFileTo (folder.getChildFile ("b.wav"));
+        File (paths[0]).copyFileTo (folder.getChildFile ("a.wav"));
+        auto p5 = std::make_unique<mmdecks::MMDecksProcessor>();
+        p5->prepareToPlay (48000, 512);
+        std::unique_ptr<AudioProcessorEditor> ed (p5->createEditor());
+        const float s = 0.7f;
+        ed->setSize ((int) (mmdecks::MMDecksEditor::kW * s), (int) (mmdecks::MMDecksEditor::kH * s));
+        ed->addToDesktop (0);
+        ed->setVisible (true);
+        pump (200);
+        auto* peer = ed->getPeer();
+        // un dossier depose sur la table : la 1re platine vide (A) prend son premier morceau
+        ComponentPeer::DragInfo di;
+        di.files.add (folder.getFullPathName());
+        di.position = Point<int> ((int) ((604 + 300) * s), (int) (500 * s));
+        peer->handleDragMove (di);
+        peer->handleDragDrop (di);
+        for (int i = 0; i < 400 && p5->decks[0].getTrack() == nullptr; ++i)
+            pump (50);
+        check (p5->decks[0].getTrack() != nullptr && p5->decks[0].getTrack()->path == folder.getChildFile ("a.wav").getFullPathName()
+                   && p5->decks[0].getTrack()->waveBins() > 1000,
+               "TABLE : un dossier depose charge son premier morceau sur la platine vide (A), avec sa forme d'onde");
+        check (p5->librarySnapshot().size() == 2, "TABLE : tout le dossier arrive dans TRACKS");
+        // + ADD TRACKS sur B : B prend le morceau choisi
+        check (p5->addAndLoad ({ aiff.getFullPathName() }, 1), "+ ADD TRACKS sur B : le chargement part");
+        for (int i = 0; i < 400 && p5->decks[1].getTrack() == nullptr; ++i)
+            pump (50);
+        check (p5->decks[1].getTrack() != nullptr && p5->decks[1].getTrack()->path == aiff.getFullPathName() && p5->decks[1].getTrack()->waveBins() > 1000,
+               "+ ADD TRACKS sur B : l'AIFF est sur B, avec sa forme d'onde");
+        // une platine qui joue ne se fait pas remplacer par + ADD TRACKS
+        p5->decks[0].setPlaying (true);
+        check (! p5->addAndLoad ({ paths[2] }, 0) && p5->decks[0].getTrack()->path == folder.getChildFile ("a.wav").getFullPathName(),
+               "+ ADD TRACKS sur A qui joue : le morceau va dans TRACKS, A continue");
+        p5->decks[0].setPlaying (false);
+        {
+            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            const File png = out.getChildFile ("face-v5-load.png");
+            png.deleteFile();
+            FileOutputStream os (png);
+            PNGImageFormat().writeImageToStream (img, os);
+        }
+        // un fichier introuvable : l'en-tete le dit (plus de silence)
+        p5->loadIntoDeck (1, music.getChildFile ("nulle-part.wav").getFullPathName());
+        check (p5->deckError (1) == "FILE NOT FOUND", "fichier introuvable : FILE NOT FOUND dans l'en-tete");
+        ed->removeFromDesktop();
+        ed.reset();
+        p5.reset();
+        folder.deleteRecursively();
+        aiff.deleteFile();
     }
 
     // --- la face ---
