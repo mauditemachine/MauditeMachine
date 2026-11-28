@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 #include "Analysis.h"
+#include "Art.h"
 #include "FontData.h"
 
 namespace mmdecks
@@ -84,16 +85,10 @@ String fitText (const String& s, float maxW, float size, int weight, float track
     return t.trimEnd() + "...";
 }
 
-void screw (Graphics& g, float cx, float cy)
-{
-    g.setColour (Colour (0xff121110));
-    g.fillEllipse (cx - 6.5f, cy - 6.5f, 13, 13);
-    g.setGradientFill (ColourGradient (Colour (0xff6b6762), cx - 4, cy - 4, Colour (0xff2c2a27), cx + 4, cy + 4, false));
-    g.fillEllipse (cx - 5.2f, cy - 5.2f, 10.4f, 10.4f);
-    g.setColour (Colour (0xff151413));
-    g.fillRect (cx - 3.6f, cy - 0.8f, 7.2f, 1.6f);
-    g.fillRect (cx - 0.8f, cy - 3.6f, 1.6f, 7.2f);
-}
+// Pixels par unite logique pour les images des matieres (fixe par Face avant chaque dessin)
+float gS = 2.0f;
+
+void screw (Graphics& g, float cx, float cy) { art::draw (g, "screw.png", { cx - 8, cy - 8, 16, 16 }, gS); }
 
 // Le logotype (public/logo/mauditemachine-logotype.svg) dans la boite (x, y, h)
 void logo (Graphics& g, float x, float y, float h, Colour c)
@@ -130,22 +125,21 @@ void bracket (Graphics& g, float x0, float x1, float y, const String& label, flo
     text (g, label, mid, y + 0.5f, size, 700, Colour (0xffd8d2c6), Justification::horizontallyCentred, 0.22f);
 }
 
+// Un pad en caoutchouc (rendu par render.py a la taille de chaque usage) ; lit 0..1 l'allume, orange ou rouge
 void pad (Graphics& g, Rectangle<float> r, float lit, Colour litColour = col::orange)
 {
-    g.setColour (Colour (0x99000000));
-    g.fillRoundedRectangle (r.translated (0, 2.5f).expanded (1.0f), 4);
-    const Colour base = col::pad.interpolatedWith (litColour, lit);
-    g.setGradientFill (ColourGradient (base.brighter (0.12f), r.getX(), r.getY(), base.darker (0.25f), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, 3.5f);
-    g.setColour (col::padTop.interpolatedWith (litColour.brighter (0.4f), lit).withAlpha (0.8f));
-    g.fillRect (r.getX() + 3, r.getY() + 0.6f, r.getWidth() - 6, 1.2f);
-    g.setColour (Colour (0x66000000));
-    g.drawRoundedRectangle (r, 3.5f, 1.0f);
-    if (lit > 0.01f)
+    String kind = "pad";
+    float bw = 100, bh = 30;
+    if (r.getWidth() < 90)
     {
-        g.setColour (litColour.withAlpha (0.18f * lit));
-        g.fillRoundedRectangle (r.expanded (6), 8);
+        if (r.getHeight() <= 24) { kind = "padwide"; bw = 60; bh = 22; }
+        else if (r.getHeight() <= 29) { kind = "padsm"; bw = 44; bh = 28; }
+        else { kind = "padsq"; bw = 48; bh = 36; }
     }
+    const auto box = r.expanded (8.0f * r.getWidth() / bw, 8.0f * r.getHeight() / bh);
+    art::draw (g, kind + "-off.png", box, gS);
+    if (lit > 0.01f)
+        art::draw (g, kind + (litColour.getRed() > 200 && litColour.getGreen() < 90 ? "-red.png" : "-on.png"), box, gS, jlimit (0.0f, 1.0f, lit));
 }
 
 void pill (Graphics& g, Rectangle<float> r, const String& s, Colour edge, float edgeW = 1.3f, Colour txt = col::cream)
@@ -157,73 +151,135 @@ void pill (Graphics& g, Rectangle<float> r, const String& s, Colour edge, float 
     text (g, s, r.getCentreX(), r.getCentreY(), 15.5f, 500, txt, Justification::horizontallyCentred, 0.06f);
 }
 
-// Un bouton rotatif : v 0..1 sur 270 degres
-void knob (Graphics& g, float cx, float cy, float r, float v, bool orange = false, bool ticks = true)
+// L'ombre douce sous un bouton (fixe : la lumiere vient d'en haut a gauche)
+void knobShadow (Graphics& g, float cx, float cy, float r)
 {
-    const float a = MathConstants<float>::pi * (-0.75f + 1.5f * v);
-    if (ticks)
-    {
-        g.setColour (Colour (0xff77726a));
-        for (float t : { -0.75f, 0.75f })
-        {
-            const float aa = MathConstants<float>::pi * t;
-            const float r0 = r + 5, r1 = r + 10;
-            g.drawLine (cx + r0 * std::sin (aa), cy - r0 * std::cos (aa), cx + r1 * std::sin (aa), cy - r1 * std::cos (aa), 1.2f);
-        }
-        g.drawLine (cx, cy - r - 9, cx, cy - r - 4, 1.2f);
-    }
-    // ombre portee
-    g.setColour (Colour (0x88000000));
-    g.fillEllipse (cx - r - 2, cy - r + 3, 2 * r + 4, 2 * r + 4);
-    // la jupe
-    g.setGradientFill (ColourGradient (Colour (0xff3a3836), cx, cy - r, Colour (0xff111110), cx, cy + r, false));
-    g.fillEllipse (cx - r, cy - r, 2 * r, 2 * r);
-    const float rb = r * 0.86f;
-    if (orange)
-    {
-        // le capuchon orange crante (FILTER)
-        Path body;
-        const int teeth = 18;
-        for (int i = 0; i <= teeth * 2; ++i)
-        {
-            const float aa = MathConstants<float>::twoPi * i / (teeth * 2);
-            const float rr = (i % 2 == 0) ? rb : rb * 0.95f;
-            const float px = cx + rr * std::sin (aa), py = cy - rr * std::cos (aa);
-            if (i == 0) body.startNewSubPath (px, py); else body.lineTo (px, py);
-        }
-        body.closeSubPath();
-        g.setGradientFill (ColourGradient (Colour (0xfff07a3c), cx - rb * 0.4f, cy - rb * 0.6f, Colour (0xffa3330c), cx + rb * 0.3f, cy + rb, true));
-        g.fillPath (body);
-        g.setGradientFill (ColourGradient (Colour (0x40ffffff), cx, cy - rb, Colour (0x00ffffff), cx, cy, false));
-        g.fillEllipse (cx - rb * 0.8f, cy - rb * 0.85f, rb * 1.6f, rb * 1.2f);
-    }
-    else
-    {
-        g.setGradientFill (ColourGradient (Colour (0xff232221), cx - rb * 0.3f, cy - rb * 0.7f, Colour (0xff050505), cx + rb * 0.4f, cy + rb, true));
-        g.fillEllipse (cx - rb, cy - rb, 2 * rb, 2 * rb);
-        g.setColour (Colour (0x22ffffff));
-        g.drawEllipse (cx - rb + 0.5f, cy - rb + 0.5f, 2 * rb - 1, 2 * rb - 1, 1.0f);
-    }
-    // le trait
-    g.setColour (Colour (0xfff2eee6));
-    const float r0 = rb * (orange ? 0.35f : 0.42f), r1 = rb * 0.92f;
-    Path line;
-    line.startNewSubPath (cx + r0 * std::sin (a), cy - r0 * std::cos (a));
-    line.lineTo (cx + r1 * std::sin (a), cy - r1 * std::cos (a));
-    g.strokePath (line, PathStrokeType (r * 0.11f + 1.2f, PathStrokeType::mitered, PathStrokeType::rounded));
+    const float rr = r * 1.22f;
+    const float sx = cx + r * 0.06f, sy = cy + r * 0.14f;
+    ColourGradient grad (Colour (0x9a000000), sx, sy, Colour (0x00000000), sx + rr, sy, true);
+    grad.addColour (0.72, Colour (0x55000000));
+    g.setGradientFill (grad);
+    g.fillEllipse (sx - rr, sy - rr, 2 * rr, 2 * rr);
 }
 
-void faderCap (Graphics& g, float cx, float cy, float w = 56, float h = 24)
+// Un knob Moog (le k1 de MM-ARP, le PNG de Mika qui tourne en entier) : v 0..1 sur 270 degres ; r = rayon du disque
+void knob (Graphics& g, float cx, float cy, float r, float v, bool orange = false, bool = true)
+{
+    const float a = MathConstants<float>::pi * (-0.75f + 1.5f * v);
+    knobShadow (g, cx, cy, r);
+    // k1.png : 288 px, disque de rayon 120 autour de (142.1, 143.5), son repere d'origine a 30,3 degres
+    art::drawRotated (g, orange ? "k1-orange.png" : "k1.png", cx, cy, 288.0f * r / 120.0f, 142.1f, 143.5f, a - degreesToRadians (30.3f), gS);
+}
+
+// Le petit knob Moog (k3) : le corps tourne, le capuchon de metal reste fixe
+void knobSmall (Graphics& g, float cx, float cy, float r, float v)
+{
+    const float a = MathConstants<float>::pi * (-0.75f + 1.5f * v);
+    knobShadow (g, cx, cy, r);
+    const float w = 256.0f * r / 110.0f;
+    art::drawRotated (g, "k3.png", cx, cy, w, 129.83f, 128.52f, a, gS);
+    art::drawRotated (g, "k3-cap.png", cx, cy, w, 129.83f, 128.52f, 0.0f, gS);
+}
+
+// Le selecteur Moog (sel) : la poignee tourne vers 'angle', le capuchon reste fixe
+void selector (Graphics& g, float cx, float cy, float r, float angle)
+{
+    knobShadow (g, cx, cy, r * 0.9f);
+    const float w = 384.0f * r / 172.83f;
+    art::drawRotated (g, "sel.png", cx, cy, w, 190.36f, 190.16f, angle - degreesToRadians (59.65f), gS);
+    art::drawRotated (g, "sel-cap.png", cx, cy, w, 190.36f, 190.16f, 0.0f, gS);
+}
+
+// Les graduations autour d'un knob (sur la plaque, dessinees une fois)
+void knobScale (Graphics& g, float cx, float cy, float r, bool centre = false)
+{
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = MathConstants<float>::pi * (-0.75f + 0.15f * (float) i);
+        const bool ends = i == 0 || i == 10, major = ends || (centre && i == 5);
+        const float r0 = r + 3.5f, r1 = r + (ends ? 10.0f : 7.0f); // le haut reste court : l'etiquette est juste au-dessus
+        g.setColour (major ? Colour (0xffb9b3a8) : Colour (0xff77726a));
+        g.drawLine (cx + r0 * std::sin (a), cy - r0 * std::cos (a), cx + r1 * std::sin (a), cy - r1 * std::cos (a), major ? 1.5f : 1.1f);
+    }
+}
+
+// Une fente de fader ou de pitch creusee dans la plaque
+void slot (Graphics& g, float cx, float top, float bottom)
+{
+    const Rectangle<float> r (cx - 6.5f, top, 13.0f, bottom - top);
+    g.setColour (Colour (0x40ffffff)); // l'arete basse prend la lumiere
+    g.fillRoundedRectangle (r.translated (0, 1.2f), 4);
+    g.setColour (Colour (0xff050505));
+    g.fillRoundedRectangle (r, 4);
+    g.setGradientFill (ColourGradient (Colour (0xff000000), r.getX(), r.getY(), Colour (0xff1c1b1a), r.getX(), r.getY() + 14, false));
+    g.fillRoundedRectangle (r.reduced (1.2f), 3);
+    g.setColour (Colour (0xff0b0b0b));
+    g.fillRect (r.getCentreX() - 1.5f, r.getY() + 8, 3.0f, r.getHeight() - 16);
+}
+
+// Un creux dans la plaque (ecran, fenetre des crete-metres) : l'arete basse eclairee, le fond noir
+void recess (Graphics& g, Rectangle<float> r, float rad)
+{
+    g.setColour (Colour (0x30ffffff));
+    g.drawRoundedRectangle (r.translated (0, 1.0f).expanded (0.6f), rad, 1.1f);
+    g.setColour (Colour (0xff080808));
+    g.fillRoundedRectangle (r, rad);
+    g.setGradientFill (ColourGradient (Colour (0xcc000000), r.getX(), r.getY(), Colour (0x00000000), r.getX(), r.getY() + 7, false));
+    g.fillRoundedRectangle (r, rad);
+}
+
+// Un bouton rond en caoutchouc dans sa bague chromee (round.png : rayon 44, 10 de marge)
+void roundButton (Graphics& g, Point<float> c, float r)
+{
+    const float s = 108.0f * r / 44.0f;
+    art::draw (g, "round.png", { c.x - s / 2, c.y - s / 2, s, s }, gS);
+}
+
+// L'anneau de LED dans le caoutchouc d'un bouton rond (level 0..1), avec sa lueur
+void ledRing (Graphics& g, Point<float> c, float r, Colour colour, float level)
+{
+    const float rr = r * 0.86f - 4.5f;
+    if (level <= 0.01f)
+    {
+        g.setColour (colour.withAlpha (0.22f).interpolatedWith (Colour (0xff201c18), 0.5f));
+        g.drawEllipse (c.x - rr, c.y - rr, 2 * rr, 2 * rr, 2.6f);
+        return;
+    }
+    for (int i = 3; i >= 1; --i)
+    {
+        g.setColour (colour.withAlpha (0.09f * level));
+        g.drawEllipse (c.x - rr, c.y - rr, 2 * rr, 2 * rr, 2.6f + i * 3.5f);
+    }
+    g.setColour (colour.withAlpha (0.35f + 0.65f * level));
+    g.drawEllipse (c.x - rr, c.y - rr, 2 * rr, 2 * rr, 2.6f);
+    g.setColour (Colours::white.withAlpha (0.35f * level));
+    g.drawEllipse (c.x - rr, c.y - rr, 2 * rr, 2 * rr, 0.8f);
+}
+
+// Un segment de crete-metre : une petite lentille, eteinte ou allumee avec sa lueur
+void led (Graphics& g, Rectangle<float> r, Colour c, bool on)
+{
+    if (! on)
+    {
+        g.setGradientFill (ColourGradient (Colour (0xff24262b), r.getX(), r.getY(), Colour (0xff15161a), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle (r, 1.5f);
+        g.setColour (Colour (0x14ffffff));
+        g.fillRect (r.getX() + 1.5f, r.getY() + 1, r.getWidth() - 3, 1.2f);
+        return;
+    }
+    g.setColour (c.withAlpha (0.16f));
+    g.fillRoundedRectangle (r.expanded (3.5f), 4);
+    g.setGradientFill (ColourGradient (c.brighter (0.35f), r.getCentreX(), r.getY(), c.darker (0.15f), r.getCentreX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, 1.5f);
+    g.setColour (Colours::white.withAlpha (0.45f));
+    g.fillRect (r.getX() + 1.5f, r.getY() + 1, r.getWidth() - 3, 1.2f);
+}
+
+// Le bouchon de fader (fader.png : 58 x 26 et 8 de marge pour l'ombre)
+void faderCap (Graphics& g, float cx, float cy, float w = 58, float h = 26)
 {
     const Rectangle<float> r (cx - w / 2, cy - h / 2, w, h);
-    g.setColour (Colour (0xaa000000));
-    g.fillRoundedRectangle (r.translated (0, 4).expanded (2), 4);
-    g.setGradientFill (ColourGradient (Colour (0xff3a3937), r.getX(), r.getY(), Colour (0xff121212), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, 3.5f);
-    g.setColour (Colour (0xff0a0a0a));
-    g.fillRect (r.getX() + 5, cy - 2.4f, w - 10, 4.8f);
-    g.setColour (Colour (0xffeeeae2));
-    g.fillRect (r.getX() + 7, cy - 1.1f, w - 14, 2.2f);
+    art::draw (g, "fader.png", r.expanded (8.0f * w / 58.0f, 8.0f * h / 26.0f), gS);
 }
 
 String lengthText (double s)
@@ -278,7 +334,8 @@ public:
             case 2: return R (X (d, 52), 182, 108, 27);
             case 3: return R (X (d, 166), 182, 104, 27);
             case 4: return R (X (d, 398), 146, 74, 27); // KEYS
-            default: return R (X (d, 478), 146, 76, 27); // DONE
+            case 5: return R (X (d, 478), 146, 76, 27); // DONE
+            default: return R (X (d, 398), 182, 156, 27); // + ADD : des morceaux ou des dossiers
         }
     }
     static Point<float> padCentre (int d, int row, int i) { return { X (d, 140 + i * 115.0f), (row == 0 ? 542.0f : 620.0f) - OY }; }
@@ -320,6 +377,7 @@ public:
     {
         if (background.isNull() || bgScale != currentScale())
             renderBackground();
+        gS = bgScale;
         g.drawImage (background, getLocalBounds().toFloat());
         for (int d = 0; d < 2; ++d)
             paintDeck (g, d);
@@ -356,30 +414,31 @@ public:
         Graphics g (background);
         g.addTransform (AffineTransform::scale (bgScale));
         g.fillAll (col::bg);
-        Random rnd (1982);
-        auto panelFill = [&] (Rectangle<float> r) {
-            g.setColour (Colour (0xcc000000));
-            g.fillRoundedRectangle (r.translated (0, 8).expanded (4), 10);
-            g.setGradientFill (ColourGradient (Colour (0xff2a2826), r.getX(), r.getY(), Colour (0xff1d1c1a), r.getX(), r.getBottom(), false));
-            g.fillRoundedRectangle (r, 7);
-            // brossage
-            for (int i = 0; i < 900; ++i)
+        gS = bgScale;
+        // la table sous les plaques : un noir mat, un peu plus clair au centre
+        g.setGradientFill (ColourGradient (Colour (0xff171615), (float) getWidth() / 2, (float) getHeight() * 0.4f, Colour (0xff060606), 0, (float) getHeight(), true));
+        g.fillAll();
+        // une plaque d'aluminium brosse (render.py), son ombre portee, ses aretes
+        auto panelFill = [&] (Rectangle<float> r, const char* img) {
+            for (int i = 6; i >= 1; --i)
             {
-                const float y = r.getY() + rnd.nextFloat() * r.getHeight();
-                const float x = r.getX() + rnd.nextFloat() * r.getWidth() * 0.8f;
-                const float w = 40 + rnd.nextFloat() * 220;
-                g.setColour ((rnd.nextBool() ? Colours::white : Colours::black).withAlpha (0.018f + rnd.nextFloat() * 0.02f));
-                g.fillRect (x, y, jmin (w, r.getRight() - x - 2), 0.7f);
+                g.setColour (Colour (0x16000000));
+                g.fillRoundedRectangle (r.translated (0, 3.0f + i * 1.6f).expanded ((float) i * 1.8f), 8.0f + i * 1.8f);
             }
-            g.setColour (Colour (0x33ffffff));
-            g.drawRoundedRectangle (r.reduced (0.5f), 7, 1.0f);
-            g.setColour (Colour (0xff0e0d0c));
-            g.drawRoundedRectangle (r.expanded (0.8f), 7.5f, 1.4f);
+            {
+                Graphics::ScopedSaveState ss (g);
+                Path clip;
+                clip.addRoundedRectangle (r, 7);
+                g.reduceClipRegion (clip);
+                art::draw (g, img, r, gS);
+            }
+            g.setColour (Colour (0xff070707));
+            g.drawRoundedRectangle (r.expanded (0.7f), 7.5f, 1.4f);
         };
         for (int d = 0; d < 2; ++d)
         {
             const auto pr = R (kDeckX[d], kPanelTop, kDeckW, kPanelBottom - kPanelTop);
-            panelFill (pr);
+            panelFill (pr, "panel-deck.jpg");
             screw (g, X (d, 14), 105 - OY);
             screw (g, X (d, kDeckW - 14), 105 - OY);
             screw (g, X (d, 14), 1008 - OY);
@@ -388,6 +447,7 @@ public:
             logo (g, X (d, 520), 97 - OY, 27, Colour (0xffd6d0c4));
             // l'ecran
             const auto sb = screenBox (d);
+            recess (g, sb.expanded (7), 7);
             g.setColour (Colour (0xff0d0d0c));
             g.fillRoundedRectangle (sb.expanded (6), 6);
             g.setColour (col::screen);
@@ -420,10 +480,7 @@ public:
             text (g, "+", X (d, 509), 999 - OY, 22, 700, col::cream, Justification::horizontallyCentred);
             // la fente du pitch et ses graduations
             const float px = pitchX (d);
-            g.setColour (Colour (0xff0a0a0a));
-            g.fillRoundedRectangle (px - 6, kPitchTop - 12, 12, kPitchBot - kPitchTop + 24, 3);
-            g.setColour (Colour (0xff2b2a28));
-            g.drawRoundedRectangle (px - 6, kPitchTop - 12, 12, kPitchBot - kPitchTop + 24, 3, 1);
+            slot (g, px, kPitchTop - 12, kPitchBot + 12);
             for (int i = 0; i <= 16; ++i)
             {
                 const float y = kPitchTop + (kPitchBot - kPitchTop) * i / 16.0f;
@@ -431,19 +488,9 @@ public:
                 g.setColour (Colour (0xff8a857c));
                 g.fillRect (px + 22, y, longT ? 30.0f : 16.0f, 1.3f);
             }
-            // le CUE, PLAY et le plateau (sans ce qui tourne)
-            for (auto c : { cueC (d), playC (d) })
-            {
-                const float r = c == cueC (d) ? 43.0f : 41.0f;
-                g.setColour (Colour (0xaa000000));
-                g.fillEllipse (c.x - r - 3, c.y - r, 2 * r + 6, 2 * r + 8);
-                g.setGradientFill (ColourGradient (Colour (0xff302e2b), c.x, c.y - r, Colour (0xff121110), c.x, c.y + r, false));
-                g.fillEllipse (c.x - r, c.y - r, 2 * r, 2 * r);
-                g.setGradientFill (ColourGradient (Colour (0xff1e1d1b), c.x, c.y - r, Colour (0xff292725), c.x, c.y + r, false));
-                g.fillEllipse (c.x - r * 0.8f, c.y - r * 0.8f, r * 1.6f, r * 1.6f);
-                g.setColour (Colour (0x30ffffff));
-                g.drawEllipse (c.x - r * 0.8f, c.y - r * 0.8f, r * 1.6f, r * 1.6f, 1.0f);
-            }
+            // le CUE, PLAY (caoutchouc dans leur bague chromee) et le plateau (sans ce qui tourne)
+            roundButton (g, cueC (d), 43);
+            roundButton (g, playC (d), 41);
             text (g, "CUE", cueC (d).x, cueC (d).y, 14, 700, col::orange, Justification::horizontallyCentred, 0.12f);
             {
                 const auto c = playC (d);
@@ -455,19 +502,13 @@ public:
                 g.fillRect (c.x + 8.5f, c.y - 8, 2.6f, 16.0f);
             }
             const auto j = jogC (d);
-            g.setColour (Colour (0xbb000000));
-            g.fillEllipse (j.x - 116, j.y - 110, 232, 236);
-            g.setGradientFill (ColourGradient (Colour (0xff6e6b66), j.x - 80, j.y - 100, Colour (0xff1f1e1c), j.x + 80, j.y + 110, false));
-            g.fillEllipse (j.x - 112, j.y - 112, 224, 224);
-            g.setColour (Colour (0xff151413));
-            g.fillEllipse (j.x - 103, j.y - 103, 206, 206);
-            g.setGradientFill (ColourGradient (Colour (0xff1f1e1c), j.x, j.y - 100, Colour (0xff0c0c0b), j.x, j.y + 100, false));
-            g.fillEllipse (j.x - 99, j.y - 99, 198, 198);
+            art::draw (g, "jog.png", { j.x - 126, j.y - 126, 252, 252 }, gS);
+            art::draw (g, "jog-center.png", { j.x - 60, j.y - 60, 120, 120 }, gS);
         }
         // la table
         {
             const auto pr = R (kMixX, kPanelTop, kMixW, kPanelBottom - kPanelTop);
-            panelFill (pr);
+            panelFill (pr, "panel-mixer.jpg");
             screw (g, kMixX + 14, 105 - OY);
             screw (g, kMixX + kMixW - 14, 105 - OY);
             screw (g, kMixX + 14, 1008 - OY);
@@ -514,10 +555,11 @@ public:
                     text (g, rowNames[r], cx, kRowLabelY[r] - OY, 8.5f, 700, Colour (0xffc9c3b7), Justification::horizontallyCentred, 0.18f);
                 // le fader : fente et graduations
                 const float fx = faderX (c);
-                g.setColour (Colour (0xff0a0a0a));
-                g.fillRoundedRectangle (fx - 6, kFaderTop - 12, 12, kFaderBot - kFaderTop + 24, 3);
-                g.setColour (Colour (0xff2b2a28));
-                g.drawRoundedRectangle (fx - 6, kFaderTop - 12, 12, kFaderBot - kFaderTop + 24, 3, 1);
+                slot (g, fx, kFaderTop - 12, kFaderBot + 12);
+                for (int r = 0; r < 5; ++r)
+                    knobScale (g, cx, knobY (r), knobR (r), r >= 1);
+                // les fenetres des crete-metres
+                recess (g, Rectangle<float> (cx + 56 - 9, (728 - OY) - 16 * 20.5f + 3, 18, 16 * 20.5f + 3), 3);
                 for (int i = 0; i <= 10; ++i)
                 {
                     const float y = kFaderTop + (kFaderBot - kFaderTop) * i / 10.0f;
@@ -526,6 +568,13 @@ public:
                 }
             }
             text (g, "M", 1250, 334 - OY, 22, 700, Colour (0xffe3ddd1), Justification::horizontallyCentred);
+            knobScale (g, masterC().x, masterC().y, 27);
+            recess (g, Rectangle<float> (1240 - 10, (826 - OY) - 18 * 19.5f + 2, 48, 18 * 19.5f + 3), 3);
+            for (int i = 0; i < 7; ++i)
+                knobScale (g, fxKnobC (i).x, fxKnobC (i).y, 21);
+            recess (g, R (668, 134, 354, 92).expanded (2), 6);
+            roundButton (g, machinesC(), 34);
+            roundButton (g, syncC(), 30);
             text (g, "MASTER", 1250, 357 - OY, 8.5f, 700, Colour (0xffc9c3b7), Justification::horizontallyCentred, 0.18f);
             text (g, "MACHINES", machinesC().x, 872 - OY, 11.5f, 700, col::orange, Justification::horizontallyCentred, 0.2f);
             text (g, "SYNC", syncC().x, 872 - OY, 11.5f, 700, col::orange, Justification::horizontallyCentred, 0.2f);
@@ -597,14 +646,15 @@ public:
             text (g, s, x, 113 - OY, 9, 600, c, Justification::centredLeft, 0.22f);
         }
         // onglets
-        const String names[6] = { "TRACKS", "MIXTAPES", "FILES " + String (proc.filesCount()), "PLAYLISTS", "KEYS", "DONE" };
-        for (int i = 0; i < 6; ++i)
+        const String names[7] = { "TRACKS", "MIXTAPES", "FILES " + String (proc.filesCount()), "PLAYLISTS", "KEYS", "DONE", "+  ADD TRACKS" };
+        for (int i = 0; i < 7; ++i)
         {
             Colour edge = col::pillEdge;
             float w = 1.3f;
             if (i < 4 && tabs[(size_t) d] == i) { edge = Colour (0xffd2cdc3); w = 1.6f; }
             if (i == 4 && keysOn[(size_t) d]) { edge = col::orange; w = 1.6f; }
             if (i == 5) { edge = col::orange; w = doneOn[(size_t) d] ? 2.4f : 1.4f; }
+            if (i == 6) { edge = col::orange.withAlpha (0.8f); w = 1.4f; }
             pill (g, tabPill (d, i), names[i], edge, w);
         }
         // la liste
@@ -619,7 +669,7 @@ public:
         {
             const int tab = tabs[(size_t) d];
             text (g, tab == 2 ? "NO AUDIO FILES IN " + proc.getFilesRoot().getFileName().toUpperCase() + "  -  CLICK FILES TO PICK A FOLDER"
-                              : (tab == 3 ? "NO PLAYLISTS (.M3U) IN THE FILES FOLDER" : "DROP AUDIO FILES HERE"),
+                              : (tab == 3 ? "NO PLAYLISTS (.M3U) IN THE FILES FOLDER" : "CLICK HERE OR DROP FILES TO ADD TRACKS OR FOLDERS"),
                   lb.getCentreX(), lb.getCentreY(), 11, 700, Colour (0xff6d6963), Justification::horizontallyCentred, 0.2f);
         }
         for (int i = 0; i < visible; ++i)
@@ -685,62 +735,44 @@ public:
         pad (g, bendPad (d, 1), deck.getBend() > 0 ? 1.0f : 0.0f);
         pad (g, pitchPad (d, 0), pitchHeld == d * 2 ? 1.0f : 0.0f);
         pad (g, pitchPad (d, 1), pitchHeld == d * 2 + 1 ? 1.0f : 0.0f);
-        // lueurs du CUE et de PLAY
-        if (deck.isPlaying())
-        {
-            const auto c = playC (d);
-            g.setColour (col::orange.withAlpha (0.85f));
-            g.drawEllipse (c.x - 33, c.y - 33, 66, 66, 2.2f);
-        }
-        if (t != nullptr && ! deck.isPlaying())
-        {
-            const auto c = cueC (d);
-            g.setColour (col::orange.withAlpha (0.4f + 0.4f * blink));
-            g.drawEllipse (c.x - 35, c.y - 35, 70, 70, 2.0f);
-        }
-        // le plateau qui tourne
+        // les anneaux de LED du CUE et de PLAY
+        ledRing (g, playC (d), 41, col::orange, deck.isPlaying() ? 1.0f : 0.0f);
+        ledRing (g, cueC (d), 43, col::orange, t != nullptr && ! deck.isPlaying() ? blink : 0.0f);
+        // le plateau qui tourne : les billes dans leur gorge, le repere
         const auto j = jogC (d);
         const float rot = (float) (deck.getPositionSec() / 1.8 * MathConstants<double>::twoPi);
-        for (int i = 0; i < 20; ++i)
+        for (int i = 0; i < 16; ++i)
         {
-            const float a = rot + MathConstants<float>::twoPi * i / 20.0f;
+            const float a = rot + MathConstants<float>::twoPi * i / 16.0f;
             const float cx = j.x + 73 * std::sin (a), cy = j.y - 73 * std::cos (a);
-            g.setColour (Colour (0xff050505));
-            g.fillEllipse (cx - 12.5f, cy - 11.5f, 25, 25);
-            g.setGradientFill (ColourGradient (Colour (0xff4a4844), cx - 5, cy - 7, Colour (0xff0d0d0d), cx + 5, cy + 8, true));
-            g.fillEllipse (cx - 11, cy - 11, 22, 22);
-            g.setColour (Colour (0x55ffffff));
-            g.fillEllipse (cx - 5.5f, cy - 7.5f, 5, 3.5f);
+            art::draw (g, "ball.png", { cx - 16, cy - 16, 32, 32 }, gS);
         }
-        // l'avancement : un arc fin sur le bord du plateau
+        {
+            const float a = rot + MathConstants<float>::pi / 16.0f;
+            Path m;
+            m.addRoundedRectangle (-2.2f, -97.0f, 4.4f, 12.0f, 1.5f);
+            g.setColour (Colour (0xfff2eee6).withAlpha (0.85f));
+            g.fillPath (m, AffineTransform::rotation (a).translated (j.x, j.y));
+        }
+        // l'avancement : une lueur orange dans la fente entre la bague et le plateau
         if (t != nullptr && t->lengthSec() > 0)
         {
             const float frac = (float) jlimit (0.0, 1.0, deck.getPositionSec() / t->lengthSec());
             Path arc;
-            arc.addCentredArc (j.x, j.y, 107.5f, 107.5f, 0, 0, MathConstants<float>::twoPi * frac, true);
-            g.setColour (col::orange.withAlpha (0.9f));
+            arc.addCentredArc (j.x, j.y, 101.0f, 101.0f, 0, 0, MathConstants<float>::twoPi * frac, true);
+            g.setColour (col::orange.withAlpha (0.25f));
+            g.strokePath (arc, PathStrokeType (5.0f));
+            g.setColour (col::orange);
             g.strokePath (arc, PathStrokeType (2.2f));
         }
-        // le centre : SYNC
-        g.setGradientFill (ColourGradient (Colour (0xff8a8781), j.x - 30, j.y - 40, Colour (0xff2a2927), j.x + 30, j.y + 40, false));
-        g.fillEllipse (j.x - 47, j.y - 47, 94, 94);
-        g.setColour (Colour (0xff060606));
-        g.fillEllipse (j.x - 42, j.y - 42, 84, 84);
-        g.setColour (Colour (0xff2c2b29));
-        g.drawEllipse (j.x - 38, j.y - 38, 76, 76, 1.0f);
-        g.setColour (Colour (0xff77736c));
-        for (int i = 0; i < 4; ++i)
-        {
-            const float a = rot * 0.0f + MathConstants<float>::halfPi * i;
-            g.drawLine (j.x + 33 * std::sin (a), j.y - 33 * std::cos (a), j.x + 39 * std::sin (a), j.y - 39 * std::cos (a), 1.4f);
-        }
+        // le centre (verre noir) : SYNC
         const bool sync = deck.isSyncOn();
-        text (g, "SYNC", j.x, j.y, 15, 700, sync ? col::orange : Colour (0xff6f6b65), Justification::horizontallyCentred, 0.02f, true);
         if (sync)
         {
-            g.setColour (col::orange.withAlpha (0.7f));
-            g.drawEllipse (j.x - 44, j.y - 44, 88, 88, 1.6f);
+            g.setGradientFill (ColourGradient (col::orange.withAlpha (0.22f), j.x, j.y, col::orange.withAlpha (0.0f), j.x + 42, j.y, true));
+            g.fillEllipse (j.x - 42, j.y - 42, 84, 84);
         }
+        text (g, "SYNC", j.x, j.y, 15, 700, sync ? col::orange : Colour (0xff6f6b65), Justification::horizontallyCentred, 0.02f, true);
         if (t != nullptr && t->bpm > 0)
         {
             const double bpm = t->bpm * proc.pitchFactor (d);
@@ -752,7 +784,7 @@ public:
         const float px = pitchX (d);
         g.setColour (std::abs (pitch) < 0.004f ? col::yellow : Colour (0xff4a4227));
         g.fillRoundedRectangle (px - 43, (792 - OY) - 3.5f, 8, 7, 1.0f);
-        faderCap (g, px, py, 56, 24);
+        faderCap (g, px, py, 56, 25);
         if (std::abs (pitch) > 0.004f)
         {
             const String s = (pitch > 0 ? "+" : "") + String (pitch * MMDecksProcessor::kPitchRange * 100.0, 2) + "%";
@@ -783,14 +815,11 @@ public:
         for (int i = 0; i < 6; ++i)
             pad (g, timeBtn (i), i == ti ? 1.0f : 0.0f);
         for (int i = 0; i < 7; ++i)
-            knob (g, fxKnobC (i).x, fxKnobC (i).y, 21, pv ("fx" + String (i)));
+            knobSmall (g, fxKnobC (i).x, fxKnobC (i).y, 21, pv ("fx" + String (i)));
         {
             const int to = jlimit (0, 4, roundToInt (pv ("fxTo") * 4.0f));
             const auto c = fxToC();
-            // le bouton selecteur : pas de graduations min / max
-            const float a = fxToAngle (to);
-            const float v = (a / MathConstants<float>::pi + 0.75f) / 1.5f;
-            knob (g, c.x, c.y, 30, v, false, false);
+            selector (g, c.x, c.y, 30, fxToAngle (to));
         }
         for (int c = 0; c < 4; ++c)
         {
@@ -805,8 +834,7 @@ public:
                 const float thr = (float) s / 16.0f;
                 const bool on = lvl > thr + 0.001f;
                 const Colour onC = s >= 14 ? Colour (0xffe2412a) : (s >= 11 ? col::orange : Colour (0xffe9e2cf));
-                g.setColour (on ? onC : Colour (0xff2c2f36));
-                g.fillRoundedRectangle (mx - 6, y, 12, 14, 1.5f);
+                led (g, { mx - 6, y, 12, 14 }, onC, on);
             }
             faderCap (g, faderX (c), jmap (pv ("ch" + String (c + 1) + "fader"), 1.0f, 0.0f, kFaderTop, kFaderBot));
         }
@@ -820,20 +848,14 @@ public:
                 const float y = (826 - OY) - (i + 1) * 19.5f + 5;
                 const bool on = lvl > (float) i / 18.0f + 0.001f;
                 const Colour onC = i >= 16 ? Colour (0xffe2412a) : (i >= 12 ? col::orange : Colour (0xffe9e2cf));
-                g.setColour (on ? onC : Colour (0xff2c2f36));
-                g.fillRoundedRectangle (mx - 6.5f, y, 13, 14, 1.5f);
+                led (g, { mx - 6.5f, y, 13, 14 }, onC, on);
             }
         }
-        // MACHINES et SYNC
+        // MACHINES et SYNC : les boutons ronds (sur la plaque), leurs anneaux de LED et leurs signes
         {
             const auto m = machinesC();
             const bool any = proc.decks[0].isPlaying() || proc.decks[1].isPlaying();
-            g.setColour (Colour (0xaa000000));
-            g.fillEllipse (m.x - 36, m.y - 32, 72, 72);
-            g.setColour (Colour (0xffb5a02f).withAlpha (any ? 1.0f : 0.75f));
-            g.drawEllipse (m.x - 31, m.y - 31, 62, 62, 4.5f);
-            g.setColour (Colour (0xff131312));
-            g.fillEllipse (m.x - 27, m.y - 27, 54, 54);
+            ledRing (g, m, 34, Colour (0xffd9bd34), any ? 1.0f : 0.0f);
             Path tri;
             tri.addTriangle (m.x - 9, m.y - 6.5f, m.x - 9, m.y + 6.5f, m.x + 1, m.y);
             g.setColour (col::cream);
@@ -841,12 +863,7 @@ public:
             g.fillRect (m.x + 3, m.y - 6.5f, 2.2f, 13.0f);
             g.fillRect (m.x + 7, m.y - 6.5f, 2.2f, 13.0f);
             const auto s = syncC();
-            g.setColour (Colour (0xaa000000));
-            g.fillEllipse (s.x - 32, s.y - 28, 64, 64);
-            g.setColour (col::orange.withAlpha (proc.hostSync ? 1.0f : 0.8f));
-            g.drawEllipse (s.x - 27, s.y - 27, 54, 54, 4.0f);
-            g.setColour (proc.hostSync ? Colour (0xff3a1d0c) : Colour (0xff131312));
-            g.fillEllipse (s.x - 23, s.y - 23, 46, 46);
+            ledRing (g, s, 30, col::orange, proc.hostSync ? 1.0f : 0.0f);
             text (g, "SYNC", s.x, s.y, 8.5f, 700, proc.hostSync ? col::orange : col::cream, Justification::horizontallyCentred, 0.12f);
         }
     }
@@ -886,7 +903,7 @@ public:
         Target t;
         for (int d = 0; d < 2; ++d)
         {
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 7; ++i)
                 if (tabPill (d, i).contains (p)) { t.type = Hit::Tab; t.deck = d; t.index = i; return t; }
             if (listBox (d).contains (p)) { t.type = Hit::List; t.deck = d; return t; }
             for (int row = 0; row < 2; ++row)
@@ -1138,8 +1155,48 @@ public:
         }
         else if (i == 4)
             keysOn[(size_t) d] = ! keysOn[(size_t) d];
-        else
+        else if (i == 5)
             doneOn[(size_t) d] = ! doneOn[(size_t) d];
+        else
+            chooseToAdd (d);
+    }
+
+    // Clic sur l'ecran (+ ADD TRACKS ou le vide sous la liste) : des morceaux ou des dossiers a ajouter
+    void chooseToAdd (int d)
+    {
+        auto add = [this, d] (const Array<File>& files) {
+            StringArray paths;
+            for (auto& f : files)
+                if (f.exists())
+                    paths.add (f.getFullPathName());
+            if (paths.isEmpty())
+                return;
+            proc.addToLibrary (paths);
+            if (tabs[(size_t) d] >= 2)
+                tabs[(size_t) d] = 0;
+            scroll[(size_t) d] = 0;
+            repaint();
+        };
+        const String patterns = "*" + MMDecksProcessor::audioExtensions().joinIntoString (";*") + ";*.m3u;*.m3u8";
+       #if JUCE_MAC
+        // le Finder choisit des fichiers et des dossiers dans la meme fenetre
+        chooser = std::make_unique<FileChooser> ("MM-DECKS : add tracks or folders", proc.getFilesRoot(), patterns);
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectDirectories
+                                  | FileBrowserComponent::canSelectMultipleItems,
+                              [add] (const FileChooser& fc) { add (fc.getResults()); });
+       #else
+        PopupMenu m;
+        m.addItem (1, "Add tracks...");
+        m.addItem (2, "Add a folder...");
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (tabPill (d, 6).toNearestInt())), [this, add, patterns] (int r) {
+            if (r == 0)
+                return;
+            chooser = std::make_unique<FileChooser> (r == 1 ? "MM-DECKS : add tracks" : "MM-DECKS : add a folder", proc.getFilesRoot(), r == 1 ? patterns : String());
+            const int flags = FileBrowserComponent::openMode
+                              | (r == 1 ? FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems : FileBrowserComponent::canSelectDirectories);
+            chooser->launchAsync (flags, [add] (const FileChooser& fc) { add (fc.getResults()); });
+        });
+       #endif
     }
 
     void clickList (int d, Point<float> p, int clicks)
@@ -1148,6 +1205,11 @@ public:
         const int row = (int) ((p.y - lb.getY()) / kRowH);
         const auto items = itemsFor (d);
         const int idx = scroll[(size_t) d] + row;
+        if (idx >= (int) items.size() && clicks == 1 && tabs[(size_t) d] < 2)
+        {
+            chooseToAdd (d); // le vide sous la liste : ajouter
+            return;
+        }
         if (idx < 0 || idx >= (int) items.size())
             return;
         const auto& it = items[(size_t) idx];

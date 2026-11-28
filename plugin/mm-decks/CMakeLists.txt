@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # MM-DECKS, les platines et la table de mixage du site en plugin VST3 (2026-11-28). Face JUCE native, plate, d'apres
-# l'image de MM-DECKS ; glisser-deposer de fichiers audio sur les platines.
+# l'image de MM-DECKS, matieres realistes (assets/) ; glisser-deposer de fichiers audio sur les platines.
 project(MM_DECKS VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -32,6 +32,11 @@ juce_add_binary_data(mmdecks_fonts HEADER_NAME FontData.h NAMESPACE FontData SOU
   fonts/SFProDisplay-Medium.otf fonts/SFProDisplay-Semibold.otf fonts/SFProDisplay-Bold.otf)
 set_target_properties(mmdecks_fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# Les matieres de la face (assets/render.py : aluminium brosse, jog, pads, faders ; les knobs Moog de MM-ARP)
+file(GLOB MMDECKS_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/out/*.png ${CMAKE_CURRENT_SOURCE_DIR}/assets/out/*.jpg)
+juce_add_binary_data(mmdecks_art HEADER_NAME ArtData.h NAMESPACE ArtData SOURCES ${MMDECKS_ART})
+set_target_properties(mmdecks_art PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 set(MMDECKS_SOURCES src/PluginProcessor.cpp src/PluginEditor.cpp src/Deck.cpp)
 set(MMDECKS_DEFS
   JUCE_WEB_BROWSER=0
@@ -47,7 +52,7 @@ if(MM_FACE_TEST)
   juce_add_console_app(mmdecks_face_test PRODUCT_NAME "mmdecks_face_test")
   target_sources(mmdecks_face_test PRIVATE ${MMDECKS_SOURCES} tests/face_test.cpp)
   target_compile_definitions(mmdecks_face_test PRIVATE ${MMDECKS_DEFS} JUCE_STANDALONE_APPLICATION=1 JUCE_PLUGINHOST_VST3=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(mmdecks_face_test PRIVATE mmdecks_analysis mmdecks_fonts juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+  target_link_libraries(mmdecks_face_test PRIVATE mmdecks_analysis mmdecks_fonts mmdecks_art juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
   return()
 endif()
@@ -70,5 +75,5 @@ juce_add_plugin(MM_DECKS
 target_sources(MM_DECKS PRIVATE ${MMDECKS_SOURCES})
 target_compile_definitions(MM_DECKS PUBLIC ${MMDECKS_DEFS})
 target_link_libraries(MM_DECKS
-  PRIVATE mmdecks_analysis mmdecks_fonts juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_extra
+  PRIVATE mmdecks_analysis mmdecks_fonts mmdecks_art juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_extra
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
