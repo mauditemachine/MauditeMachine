@@ -10,7 +10,7 @@
 import type { SectionId } from '../theme';
 
 /** Les sections devenues des pages a part, hors de la machine : leur adresse. */
-const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/' };
+const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/', tracks: '/tracks/', mixtapes: '/mixtapes/' };
 
 let current: SectionId | null = null;
 /** changements depuis le chargement (revue) */

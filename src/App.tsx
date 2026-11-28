@@ -38,6 +38,8 @@ const WebArpPlugin = React.lazy(() => import('./v4/plugin/WebArpPlugin'));
 const ShowsStandalone = React.lazy(() => import('./pages/shows/ShowsPage'));
 // GOODIES aussi (2026-11-27, Mika : "je veux tout separer des machines")
 const GoodiesStandalone = React.lazy(() => import('./pages/goodies/GoodiesPage'));
+// Tracks et Mixtapes (2026-11-28, Mika : "une page dedie pour les track et mixtape") : page a part, sans three
+const MusicStandalone = React.lazy(() => import('./pages/music/MusicPage'));
 
 // Admin panels : lazy load (panels internes, ~1750 lignes hors du chunk principal)
 const Admin = React.lazy(() => import('./components/Admin'));
@@ -94,10 +96,10 @@ export default function App() {
 
           {/* 2026-10-02 (referencement) : chaque section de la machine a son
               adresse ; la machine s'ouvre sur elle (src/v4/state/sectionRoute.ts) */}
-          <Route path="/tracks" element={lazyEl(<V4App />)} />
+          <Route path="/tracks" element={lazyEl(<MusicStandalone />)} />
           {/* 2026-10-03 : une page par morceau (scripts/prerender-seo.mjs) ; la machine ouvre TRACKS */}
-          <Route path="/tracks/:track" element={lazyEl(<V4App />)} />
-          <Route path="/mixtapes" element={lazyEl(<V4App />)} />
+          <Route path="/tracks/:track" element={lazyEl(<MusicStandalone />)} />
+          <Route path="/mixtapes" element={lazyEl(<MusicStandalone />)} />
           {/* 2026-11-27 : SHOWS est une page a part (src/pages/shows/ShowsPage.tsx), plus un panneau de la machine */}
           <Route path="/shows" element={lazyEl(<ShowsStandalone />)} />
           <Route path="/contact" element={lazyEl(<V4App />)} />

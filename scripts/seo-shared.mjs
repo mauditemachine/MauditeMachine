@@ -127,7 +127,7 @@ export const OG_STUDIO_IMAGE = {
   width: 1200,
   height: 630,
   type: 'image/jpeg',
-  alt: 'MM-STUDIO by Maudite Machine: a free drum machine, synth and DJ decks you play in your browser',
+  alt: 'MM-STUDIO by Maudite Machine: a free drum machine and synth you play in your browser',
 };
 
 /**

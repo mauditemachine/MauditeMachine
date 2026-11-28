@@ -50,16 +50,8 @@ export const VOYAGER: boolean = (() => {
  * Jamais au telephone (2026-11-13, Mika : "supprime le deck, ne mets rien d'autre en mobile !") : la table s'arrete au
  * MM-ARP, TRACKS et MIXTAPES y ont leur lecteur (ui/sections/PhonePlayer.tsx).
  */
-export const DJ: boolean = (() => {
-  if (typeof window === 'undefined' || !VOYAGER || PORTRAIT || PLUGIN) return false;
-  try {
-    const q = new URLSearchParams(window.location.search).get('dj');
-    if (q === '1' || q === '0') window.sessionStorage.setItem('mm.v4.dj', q);
-    return window.sessionStorage.getItem('mm.v4.dj') !== '0';
-  } catch {
-    return true;
-  }
-})();
+// 2026-11-28, Mika : "MMDECK enleve le du site et le mix aussi" : MM-DECKS et sa table de mixage ne sont plus montes.
+export const DJ: boolean = false;
 
 /**
  * Le MM-BASS (2026-10-07, Mika : "un prototype de generateur de bassline,
