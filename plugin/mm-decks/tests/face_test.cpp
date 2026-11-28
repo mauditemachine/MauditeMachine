@@ -1,6 +1,7 @@
 // MM-DECKS : le banc sans hote. Fabrique des morceaux de test (kick a un tempo connu, accord connu), les charge comme
 // Ableton le ferait (glisser-deposer = addToLibrary + loadIntoDeck), verifie le tempo et la tonalite trouves, le son
-// des platines et de chaque effet (pas de NaN, pas d'emballement), puis capture la face en PNG.
+// des platines et de chaque effet (pas de NaN, pas d'emballement), les HOT CUES, REC DECK / REC MIX, le LOOPER, puis
+// capture la face en PNG.
 //   mmdecks_face_test <dossier de sortie>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_extra/juce_gui_extra.h>
@@ -220,6 +221,97 @@ int main (int argc, char** argv)
         check (d < 0.05, "SYNC : les temps de B tombent sur ceux de A (ecart " + String (d, 3) + " temps)");
     }
 
+    // la forme d'onde est calculee au chargement (l'ecran l'affiche des qu'un morceau arrive)
+    check (proc->decks[0].getTrack()->waveBins() > 1000 && proc->decks[1].getTrack()->waveBins() > 1000,
+           "forme d'onde : " + String (proc->decks[0].getTrack()->waveBins()) + " colonnes sur A");
+
+    // --- HOT CUES : on pose sur la grille, on y revient en jouant ---
+    proc->decks[0].seekSeconds (6.0);
+    block();
+    proc->decks[0].hotCuePress (0);
+    const double h0 = proc->decks[0].hotCueSec (0);
+    check (h0 >= 5.5 && h0 <= 6.5, "HOT CUE 1 pose sur la grille (" + String (h0, 3) + " s)");
+    for (int i = 0; i < 150; ++i)
+        block();
+    proc->decks[0].hotCuePress (0);
+    block();
+    {
+        const double back = proc->decks[0].getPositionSec() - h0;
+        check (back >= 0 && back < 0.02 && proc->decks[0].isPlaying(), "HOT CUE 1 : la lecture y revient (" + String (back * 1000, 1) + " ms)");
+    }
+    proc->rememberCues (0);
+
+    // --- REC DECK A et REC MIX : un WAV dans ~/Music/MM-DECKS, avec du son ---
+    proc->toggleRecMix();
+    proc->toggleRecDeck (0);
+    check (proc->isRecMix() && proc->isRecDeck (0), "REC MIX et REC DECK A enregistrent");
+    for (int i = 0; i < 300; ++i)
+    {
+        block();
+        pump (2);
+    }
+    proc->toggleRecDeck (0);
+    const File recA = proc->lastRecording;
+    proc->toggleRecMix();
+    const File recM = proc->lastRecording;
+    {
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        for (auto f : { recA, recM })
+        {
+            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+            bool ok = r != nullptr;
+            float lvl = 0;
+            double sec = 0;
+            if (ok)
+            {
+                sec = (double) r->lengthInSamples / r->sampleRate;
+                AudioBuffer<float> rb (2, (int) r->lengthInSamples);
+                r->read (&rb, 0, (int) r->lengthInSamples, 0, true, true);
+                lvl = rms (rb);
+            }
+            check (ok && std::abs (sec - 300 * 512 / 48000.0) < 0.05 && lvl > 0.02f,
+                   "enregistre : " + f.getFileName() + " (" + String (sec, 2) + " s, niveau " + String (lvl, 3) + ")");
+        }
+    }
+
+    // --- LOOPER : 1 mesure au tempo de A, calee sur un temps, puis elle tourne seule ---
+    setP (*proc, "looperBars", 0.0f);
+    proc->looper.press (mmdecks::Looper::Rec);
+    int blocks = 0;
+    for (; blocks < 1000 && proc->looper.getState() != mmdecks::Looper::Playing; ++blocks)
+        block();
+    {
+        const double want = 4 * 60.0 / 124.0;
+        check (proc->looper.getState() == mmdecks::Looper::Playing && std::abs (proc->looper.getLengthSec() - want) < 0.01,
+               "LOOPER : une mesure enregistree (" + String (proc->looper.getLengthSec(), 3) + " s pour " + String (want, 3) + ")");
+    }
+    proc->decks[0].setPlaying (false);
+    proc->decks[1].setPlaying (false);
+    for (int i = 0; i < 20; ++i)
+        block();
+    float alone = 0;
+    for (int i = 0; i < 100; ++i)
+    {
+        block();
+        alone = jmax (alone, rms (buf));
+    }
+    check (alone > 0.02f && finite (buf), "LOOPER : la boucle joue seule, platines arretees (" + String (alone, 3) + ")");
+    proc->looper.press (mmdecks::Looper::PlayStop);
+    for (int i = 0; i < 4; ++i)
+        block();
+    check (proc->looper.getState() == mmdecks::Looper::Stopped && rms (buf) < 0.001f, "LOOPER : PLAY l'arrete");
+    proc->looper.press (mmdecks::Looper::PlayStop);
+    block();
+    proc->looper.press (mmdecks::Looper::Rec); // overdub
+    block();
+    check (proc->looper.getState() == mmdecks::Looper::Overdub, "LOOPER : REC pendant qu'elle joue = OVERDUB");
+    proc->looper.press (mmdecks::Looper::Clear);
+    block();
+    check (proc->looper.getState() == mmdecks::Looper::Empty, "LOOPER : CLEAR l'efface");
+    proc->decks[0].setPlaying (true);
+    proc->decks[1].setPlaying (true);
+
     // la bibliotheque de la capture (titres de l'image de reference)
     struct T { const char* name; double bpm, root; bool minor; };
     const T more[] = { { "Cephal", 124, 174.6, true }, { "Tati Cardi Ep", 127, 155.6, false }, { "Nortkele", 128, 207.6, true } };
@@ -250,11 +342,23 @@ int main (int argc, char** argv)
             pump (50);
         check (p2->librarySnapshot().size() == proc->librarySnapshot().size(), "etat : la bibliotheque revient");
         check (p2->decks[0].getTrack() != nullptr && p2->decks[1].getTrack() != nullptr, "etat : les deux platines rechargent leur morceau");
+        check (p2->decks[0].getTrack() != nullptr && std::abs (p2->decks[0].hotCueSec (0) - h0) < 0.001, "etat : le HOT CUE 1 de A revient");
     }
 
     // --- la face ---
     setP (*proc, "pitchB", 0.5f);
     setP (*proc, "fxTime", 1 / 5.0f);
+    // pour l'image : deux HOT CUES de plus sur A et une boucle de 2 mesures qui tourne
+    proc->decks[0].seekSeconds (12.0);
+    block();
+    proc->decks[0].hotCuePress (1);
+    proc->decks[0].seekSeconds (18.0);
+    block();
+    proc->decks[0].hotCuePress (2);
+    setP (*proc, "looperBars", 1 / 3.0f);
+    proc->looper.press (mmdecks::Looper::Rec);
+    for (int i = 0; i < 1000 && proc->looper.getState() != mmdecks::Looper::Playing; ++i)
+        block();
     for (int i = 0; i < 20; ++i)
         block();
     {
@@ -281,6 +385,8 @@ int main (int argc, char** argv)
         PNGImageFormat().writeImageToStream (small, os2);
     }
     proc.reset();
+    recA.deleteFile(); // les enregistrements arrivent aussi dans TRACKS : on les garde jusqu'ici
+    recM.deleteFile();
     std::cout << (failures == 0 ? "TOUT EST BON" : String (failures) + " ECHEC(S)") << std::endl;
     return failures == 0 ? 0 : 1;
 }

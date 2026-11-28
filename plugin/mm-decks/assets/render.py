@@ -102,7 +102,7 @@ def composite(rgb, alpha, shadow):
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Aluminium brosse anodise graphite (les plaques)
-def brushed_panel(w, h, name, base=(0.205, 0.198, 0.19)):
+def brushed_panel(w, h, name, base=(0.083, 0.081, 0.078)):
     W, H = w * S, h * S
     n = rng.standard_normal((H, W)).astype(np.float32)
     fine = blur1d(n, 220, axis=1)  # stries longues horizontales
@@ -115,9 +115,10 @@ def brushed_panel(w, h, name, base=(0.205, 0.198, 0.19)):
     y, x = np.mgrid[0:H, 0:W].astype(np.float32)
     # reflet large d'un plafonnier : une bande diagonale douce + un degrade du haut vers le bas
     u = (x / W) * 0.65 + (y / H) * 0.35
-    sheen = 0.06 * np.exp(-((u - 0.33) ** 2) / 0.02) + 0.03 * np.exp(-((u - 0.78) ** 2) / 0.05)
-    grad = 0.035 * (1 - y / H)
-    lum = 1 + 0.055 * fine + 0.03 * grain + 0.02 * rows
+    sheen = 0.045 * np.exp(-((u - 0.33) ** 2) / 0.02) + 0.02 * np.exp(-((u - 0.78) ** 2) / 0.05)
+    grad = 0.02 * (1 - y / H)
+    # alu noir (v3, Mika : "le bg alu brosse mais noir !") : les stries plus marquees pour rester visibles dans le sombre
+    lum = 1 + 0.12 * fine + 0.06 * grain + 0.03 * rows
     rgb = np.array(base, np.float32)[None, None, :] * lum[..., None] + (sheen + grad)[..., None] * (1 + 0.6 * fine[..., None] * 0.15)
     # chanfrein des bords : clair en haut / a gauche, sombre en bas / a droite
     mask, d = rounded_mask(W, H, 7 * S)
@@ -125,7 +126,7 @@ def brushed_panel(w, h, name, base=(0.205, 0.198, 0.19)):
     edge = 1 - b
     top = (y < H / 2) & True
     light_edge = np.where((x + y * 0.6) < (W + H) * 0.45, 0.16, -0.12)
-    rgb = rgb + (edge * light_edge)[..., None]
+    rgb = rgb + (edge * light_edge * 0.8)[..., None]
     rgb = rgb * (0.82 + 0.18 * np.clip(d / (1.2 * S), 0, 1))[..., None]
     save(to_img(rgb), name)
 
@@ -354,10 +355,13 @@ def moog_knobs():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    for f in os.listdir(OUT) if os.path.isdir(OUT) else []:
+        os.remove(os.path.join(OUT, f))  # rien de perime n'est embarque
     brushed_panel(580, 930, "panel-deck.jpg")
-    brushed_panel(790, 930, "panel-mixer.jpg")
+    brushed_panel(620, 930, "panel-mixer.jpg")
     screw()
-    for (w, h, n) in ((100, 30, "pad"), (48, 36, "padsq"), (44, 28, "padsm"), (60, 22, "padwide")):
+    # v3 (Mika : "les boutons plus gros on voit rien !") : HOT CUE 116 x 58, moyens 70 x 40, carres 56 x 40, petits 40 x 28
+    for (w, h, n) in ((116, 58, "padhot"), (70, 40, "padmd"), (56, 40, "padsq"), (40, 28, "padsm")):
         pad(w, h, f"{n}-off.png")
         pad(w, h, f"{n}-on.png", lit=(0.95, 0.45, 0.13))
         pad(w, h, f"{n}-red.png", lit=(0.90, 0.16, 0.10))

@@ -1,6 +1,6 @@
 #pragma once
-// MM-DECKS : la face du VST3, plate, dessinee au trait d'apres l'image de MM-DECKS du site (DECK A, MIXER, DECK B).
-// Toutes les cotes sont celles de l'image de reference (2000 de large) ; la fenetre se met a l'echelle.
+// MM-DECKS : la face du VST3 (DECK A, MIXER, DECK B), en alu brosse noir. Toutes les cotes sont en unites logiques
+// (1828 x 945) ; la fenetre se met a l'echelle et s'ouvre a la taille de l'ecran (v3, 2026-11-28).
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 
@@ -25,7 +25,7 @@ public:
     void fileDragExit (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
 
-    static constexpr int kW = 2000, kH = 945;
+    static constexpr int kW = 1828, kH = 945;
 
 private:
     void timerCallback() override;
