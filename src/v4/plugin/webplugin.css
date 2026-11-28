@@ -15,18 +15,19 @@ html.mm-webplugin-page #root {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 20;
+  z-index: 30;
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 40px;
+  gap: 14px;
+  height: 48px;
   padding: 0 16px;
-  background: rgba(11, 11, 12, 0.82);
+  box-sizing: border-box;
+  background: #0b0b0c;
   border-bottom: 1px solid rgba(246, 241, 231, 0.1);
   color: #f6f1e7;
-  font: 500 12px/1 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-  letter-spacing: 0.06em;
-  backdrop-filter: blur(6px);
+  font: 600 11px/1 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .mm-webplugin-bar a {
@@ -34,50 +35,178 @@ html.mm-webplugin-page #root {
   text-decoration: none;
 }
 
-.mm-webplugin-bar a:hover,
-.mm-webplugin-bar a:focus-visible {
-  color: #f2c230;
-}
-
 .mm-webplugin-home {
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  display: inline-flex;
+  flex: 0 0 auto;
 }
 
-.mm-webplugin-name {
+.mm-webplugin-home img {
+  display: block;
+  height: 23px;
+  width: auto;
+}
+
+.mm-webplugin-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid rgba(246, 241, 231, 0.16);
+  border-radius: 999px;
+}
+
+.mm-webplugin-switch a {
+  padding: 7px 14px;
+  border-radius: 999px;
+  color: rgba(246, 241, 231, 0.7);
+}
+
+.mm-webplugin-switch a:hover {
+  color: #f6f1e7;
+}
+
+.mm-webplugin-switch a[aria-current='page'] {
+  background: #f6f1e7;
+  color: #0b0b0c;
+}
+
+/* L'etat du son : dans l'en-tete, jamais sur la face */
+.mm-webplugin-status {
   flex: 1 1 auto;
   min-width: 0;
+  text-align: center;
+}
+
+.mm-webplugin-bar .mm-webplugin-notice {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: rgba(246, 241, 231, 0.62);
+  font: inherit;
+  letter-spacing: 0.1em;
 }
 
-.mm-webplugin-links {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+.mm-webplugin-bar .mm-webplugin-notice[data-warn='1'] {
+  color: #f2c230;
 }
 
-.mm-webplugin-bar .mm-webplugin-get,
-.mm-webplugin-phone .mm-webplugin-get {
+.mm-webplugin-bar .mm-webplugin-notice a {
+  color: #f2c230;
+  text-decoration: underline;
+}
+
+.mm-webplugin-bar .mm-webplugin-get {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 14px;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px;
   border-radius: 999px;
   background: #f2c230;
   color: #0b0b0c;
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  white-space: nowrap;
 }
 
 .mm-webplugin-bar .mm-webplugin-get:hover,
 .mm-webplugin-bar .mm-webplugin-get:focus-visible {
   background: #ff6a13;
   color: #fff;
+}
+
+.mm-webplugin-burger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid rgba(246, 241, 231, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: #f6f1e7;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.mm-webplugin-burger:hover,
+.mm-webplugin-burger[data-open='1'] {
+  border-color: #f2c230;
+}
+
+.mm-webplugin-bars {
+  display: grid;
+  gap: 3px;
+  width: 16px;
+}
+
+.mm-webplugin-bars i {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 0.2s, opacity 0.2s;
+}
+
+.mm-webplugin-burger[data-open='1'] .mm-webplugin-bars i:nth-child(1) {
+  transform: translateY(5px) rotate(45deg);
+}
+
+.mm-webplugin-burger[data-open='1'] .mm-webplugin-bars i:nth-child(2) {
+  opacity: 0;
+}
+
+.mm-webplugin-burger[data-open='1'] .mm-webplugin-bars i:nth-child(3) {
+  transform: translateY(-5px) rotate(-45deg);
+}
+
+/* Le menu du site (le MENU de l'en-tete), plein ecran sous l'en-tete */
+.mm-webplugin-menu {
+  position: fixed;
+  inset: 48px 0 0;
+  z-index: 29;
+  overflow-y: auto;
+  padding: 40px;
+  background: #0b0b0c;
+}
+
+.mm-webplugin-menu[hidden] {
+  display: none;
+}
+
+.mm-webplugin-menu ol {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.mm-webplugin-menu li {
+  border-bottom: 1px solid #1d1d20;
+}
+
+.mm-webplugin-menu a {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  padding: 14px 0;
+  color: #f6f1e7;
+  text-decoration: none;
+  font: 900 clamp(34px, 5vw, 64px)/1 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  text-transform: uppercase;
+}
+
+.mm-webplugin-menu a:hover {
+  color: #f2c230;
+}
+
+.mm-webplugin-menu a span {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: rgba(246, 241, 231, 0.5);
 }
 
 .mm-webplugin-phone {
@@ -113,34 +242,18 @@ html.mm-webplugin-page #root {
   color: rgba(246, 241, 231, 0.62);
 }
 
-/* Le son (WebArpPlugin.tsx, WebRytmPlugin.tsx) : cliquer pour le lancer (sans prendre le clic), ou le moteur pas encore en
-   ligne. Venu de arp/web/webarp.css (2026-11-25) : les deux pages s'en servent */
-.mm-webplugin-notice {
+/* La face dans son cadre (2026-11-28, WebPlugin.tsx Framed) : sous l'en-tete, aux proportions du VST3, centree */
+.mm-webplugin-stage {
   position: fixed;
-  top: 52px;
-  left: 50%;
-  z-index: 21;
-  max-width: calc(100% - 32px);
-  box-sizing: border-box;
-  margin: 0;
-  padding: 8px 16px;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background: rgba(11, 11, 12, 0.82);
-  border: 1px solid rgba(246, 241, 231, 0.14);
-  color: #f6f1e7;
-  font: 500 12px/1.4 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-  letter-spacing: 0.06em;
-  text-align: center;
-  pointer-events: none;
-  backdrop-filter: blur(6px);
+  inset: 48px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0b0c;
 }
 
-.mm-webplugin-notice[data-warn='1'] {
-  border-color: rgba(242, 194, 48, 0.5);
-  pointer-events: auto;
-}
-
-.mm-webplugin-notice a {
-  color: #f2c230;
+.mm-webplugin-frame {
+  display: block;
+  border: 0;
+  background: #0b0b0c;
 }

@@ -95,7 +95,7 @@ export const SiteShell: React.FC<{ current: string; children: React.ReactNode }>
             </li>
           ))}
           <li>
-            <a href="/" className="mms-menu-machines">
+            <a href="/?m=rytm" className="mms-menu-machines">
               <span className="mms-menu-num" aria-hidden="true">
                 {String(SITE_NAV.length + 1).padStart(2, '0')}
               </span>

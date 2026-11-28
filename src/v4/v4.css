@@ -6736,3 +6736,65 @@ html:has(body.v4-active.v4-light) {
  * desktop !") ---------- les liens dans l'en-tete des 1400 px (PR #36, #38) sont retires : le bouton MENU et le menu
  * plein ecran sur toutes les tailles, l'arrivee (logo puis menu) inchangee.
  */
+
+/* ---------- DOWNLOAD VST3 dans l'en-tete (2026-11-28, Header.tsx VstButton) : ouvre STUDIO, les full plugins ---------- */
+
+.v4-root .v4-vst-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--yellow);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yellow);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.v4-root .v4-vst-btn:hover,
+.v4-root .v4-vst-btn[data-active='1'] {
+  background: var(--yellow);
+  color: #0c0b09;
+}
+
+.v4-root .v4-vst-btn:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 2px;
+}
+
+.v4-root .v4-vst-ico {
+  font-size: 12px;
+}
+
+@media (max-width: 1023px) {
+  .v4-root .v4-header .v4-vst-word {
+    display: none;
+  }
+  .v4-root .v4-header .v4-vst-btn {
+    justify-content: center;
+    width: 38px;
+    padding: 0;
+  }
+}
+
+/* Au telephone : VST3 en petite pastille, avant le cadeau (c'est elle qui pousse la rangee a droite) */
+.v4-root .v4-mhead .v4-vst-btn--compact {
+  height: 40px;
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.v4-root .v4-mhead .v4-vst-btn--compact + .v4-goodies-btn--compact {
+  margin-left: 0;
+}
