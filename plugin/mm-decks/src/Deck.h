@@ -2,6 +2,7 @@
 // MM-DECKS : une platine. Le morceau decode en memoire (stereo, a sa frequence), lu a vitesse variable (pitch facon
 // vinyle), CUE, PLAY, boucles 1/2/4/8 temps calees sur la grille, BEND, jog (nudge en lecture, scratch a l'arret),
 // SYNC, et le sampler (SMPL capture 4 temps, PLAY les rejoue par dessus).
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -21,6 +22,10 @@ struct TrackData
     juce::String path, title;
     double bpm = 0, firstBeat = 0;
     juce::String key;
+    // la forme d'onde de l'ecran : kWaveRate tranches par seconde, 4 octets chacune (crete, basses, mediums, aigus)
+    static constexpr double kWaveRate = 150.0;
+    std::vector<uint8_t> wave;
+    int waveBins() const { return (int) (wave.size() / 4); }
 
     double lengthSec() const { return numSamples / sampleRate; }
     double beatSec() const { return bpm > 0 ? 60.0 / bpm : 0.5; }
@@ -55,6 +60,16 @@ public:
     bool hasSample() const { return std::atomic_load (&sample) != nullptr; }
     bool isSamplePlaying() const { return samplePos.load() >= 0; }
     void seekSeconds (double s);
+    // HOT CUES : vide = la pose (calee sur la grille), posee = y saute et joue ; clear l'efface
+    static constexpr int kHotCues = 4;
+    void hotCuePress (int i);
+    void hotCueClear (int i) { if (i >= 0 && i < kHotCues) hotCues[(size_t) i] = -1.0; }
+    double hotCueSec (int i) const; // -1 si vide
+    std::array<double, kHotCues> getHotCues() const;
+    void setHotCues (const std::array<double, kHotCues>& secs);
+    double getCueSec() const;
+    double getLoopStartSec() const;
+    double getLoopEndSec() const;
 
     double getPositionSec() const;
     double getRateFactor() const { return lastRate; } // la vitesse effective (pitch, bend, jog), 1 = d'origine
@@ -86,6 +101,8 @@ private:
     std::atomic<double> jogPending { 0 }; // revolutions a appliquer
     std::atomic<double> samplePos { -1 };
     std::atomic<double> lastRate { 1 };
+    std::array<std::atomic<double>, kHotCues> hotCues { { -1.0, -1.0, -1.0, -1.0 } }; // en echantillons du morceau
+    double snapToGrid (const TrackData& t, double p) const;
     double hostSr = 44100, bendSm = 0, jogSpeed = 0;
 };
 } // namespace mmdecks

@@ -1,8 +1,9 @@
 #pragma once
 // MM-DECKS en VST3 (2026-11-28, Mika : "fais [MM-DECKS] en vst plat avec exactement le meme design que je peux importer
 // directement dans ableton et y glisser deposer des tracks pour que je puisse les mixer").
-// Un effet audio stereo : voie 1 (RYTM) = l'entree de la piste, voie 2 (ARP) = l'entree sidechain, voie 3 = DECK A,
-// voie 4 = DECK B. La sortie = MASTER.
+// Un effet audio stereo. Depuis la v3 (2026-11-28, Mika : "MIX doit avoir deux faders") la table n'a plus que les
+// voies A et B (les reglages "ch3*" et "ch4*") ; l'entree de la piste passe telle quelle dans le master, le sidechain
+// n'est plus mixe (les reglages ch1* / ch2* restent pour les anciens projets, sans effet). La sortie = MASTER.
 #include <array>
 #include <atomic>
 #include <map>
@@ -14,6 +15,7 @@
 
 #include "Deck.h"
 #include "Dsp.h"
+#include "Looper.h"
 
 namespace mmdecks
 {
@@ -33,6 +35,8 @@ public:
     bool start (const juce::File& f, double sr);
     juce::File stop(); // rend le fichier ecrit
     bool isRecording() const { return active.load() != nullptr; }
+    double elapsedSec() const { return isRecording() ? (juce::Time::currentTimeMillis() - started.load()) / 1000.0 : 0.0; }
+    juce::File currentFile() const { return file; }
     void write (const float* L, const float* R, int n);
 
 private:
@@ -41,6 +45,7 @@ private:
     juce::CriticalSection lock;
     std::atomic<juce::AudioFormatWriter::ThreadedWriter*> active { nullptr };
     juce::File file;
+    std::atomic<juce::int64> started { 0 };
 };
 
 class MMDecksProcessor : public juce::AudioProcessor
@@ -92,9 +97,17 @@ public:
     void toggleRecMix();
     bool isRecDeck (int d) const { return recDeck[(size_t) d]->isRecording(); }
     bool isRecMix() const { return recMix->isRecording(); }
+    double recDeckSec (int d) const { return recDeck[(size_t) d]->elapsedSec(); }
+    double recMixSec() const { return recMix->elapsedSec(); }
+    juce::File lastRecording; // le dernier fichier ecrit (REC DECK / REC MIX)
+    std::atomic<int> editorWidth { 0 }; // la taille de la fenetre, gardee avec le projet
     static juce::File recordingsFolder();
 
     void machinesPlayPause(); // MACHINES : les deux platines ensemble
+    Looper looper;
+    static const int kLooperBars[4];
+    // les HOT CUES de chaque morceau, gardes par chemin (et dans l'etat du projet)
+    void rememberCues (int d);
     std::atomic<bool> hostSync { false }; // SYNC de la table : les platines en SYNC suivent le tempo d'Ableton
 
     float pitchFactor (int d) const; // 1 + pitch, SYNC compris
@@ -128,6 +141,7 @@ private:
     std::array<juce::String, 2> loadError;
     std::array<juce::String, 2> deckPaths;
     std::array<double, 2> restorePos { { 0, 0 } };
+    std::map<juce::String, std::array<double, Deck::kHotCues>> cueMemory; // sous libLock
     std::array<juce::CriticalSection, 2> deckLoadLock;
     std::atomic<int> scanGeneration { 0 };
 
@@ -151,6 +165,8 @@ private:
         std::atomic<float>* fxTime = nullptr;
         std::atomic<float>* fxTo = nullptr;
         std::array<std::atomic<float>*, 2> pitch {};
+        std::atomic<float>* looperBars = nullptr;
+        std::atomic<float>* looperLevel = nullptr;
     } p;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MMDecksProcessor)

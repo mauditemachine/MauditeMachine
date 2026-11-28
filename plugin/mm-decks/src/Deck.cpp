@@ -35,6 +35,8 @@ void Deck::setTrack (TrackPtr t)
     loopEnd = -1;
     loopBeatsActive = 0;
     retired = std::atomic_exchange (&track, t);
+    for (auto& h : hotCues)
+        h = -1.0;
     cuePos = 0.0;
     pendingSeek = 0.0;
     loading = false;
@@ -70,15 +72,7 @@ void Deck::cueDown()
     else
     {
         // pose le CUE au temps le plus proche (grille), sinon a la position
-        double c = p;
-        if (t->bpm > 0)
-        {
-            const double beat = t->beatSec() * t->sampleRate, first = t->firstBeat * t->sampleRate;
-            const double k = std::round ((p - first) / beat);
-            const double snapped = first + k * beat;
-            if (std::abs (snapped - p) < beat * 0.25 && snapped >= 0)
-                c = snapped;
-        }
+        const double c = snapToGrid (*t, p);
         cuePos = c;
         pendingSeek = c;
     }
@@ -92,6 +86,83 @@ void Deck::cueUp()
         playing = false;
         pendingSeek = cuePos.load();
     }
+}
+
+double Deck::snapToGrid (const TrackData& t, double p) const
+{
+    if (t.bpm <= 0)
+        return p;
+    const double beat = t.beatSec() * t.sampleRate, first = t.firstBeat * t.sampleRate;
+    const double k = std::round ((p - first) / beat);
+    const double snapped = first + k * beat;
+    return std::abs (snapped - p) < beat * 0.25 && snapped >= 0 ? snapped : p;
+}
+
+void Deck::hotCuePress (int i)
+{
+    auto t = getTrack();
+    if (t == nullptr || i < 0 || i >= kHotCues)
+        return;
+    const double h = hotCues[(size_t) i].load();
+    if (h < 0)
+    {
+        hotCues[(size_t) i] = snapToGrid (*t, pos.load());
+        return;
+    }
+    // hors de la boucle en cours : on en sort
+    const double ls = loopStart.load(), le = loopEnd.load();
+    if (ls >= 0 && (h < ls || h >= le))
+    {
+        loopStart = -1;
+        loopEnd = -1;
+        loopBeatsActive = 0;
+    }
+    pendingSeek = h;
+    cuePreview = false;
+    playing = true;
+}
+
+double Deck::hotCueSec (int i) const
+{
+    auto t = getTrack();
+    if (t == nullptr || i < 0 || i >= kHotCues || hotCues[(size_t) i].load() < 0)
+        return -1;
+    return hotCues[(size_t) i].load() / t->sampleRate;
+}
+
+std::array<double, Deck::kHotCues> Deck::getHotCues() const
+{
+    std::array<double, kHotCues> out {};
+    for (int i = 0; i < kHotCues; ++i)
+        out[(size_t) i] = hotCueSec (i);
+    return out;
+}
+
+void Deck::setHotCues (const std::array<double, kHotCues>& secs)
+{
+    auto t = getTrack();
+    if (t == nullptr)
+        return;
+    for (int i = 0; i < kHotCues; ++i)
+        hotCues[(size_t) i] = secs[(size_t) i] >= 0 ? juce::jlimit (0.0, (double) t->numSamples - 1, secs[(size_t) i] * t->sampleRate) : -1.0;
+}
+
+double Deck::getCueSec() const
+{
+    auto t = getTrack();
+    return t != nullptr ? cuePos.load() / t->sampleRate : 0.0;
+}
+
+double Deck::getLoopStartSec() const
+{
+    auto t = getTrack();
+    return t != nullptr && loopStart.load() >= 0 ? loopStart.load() / t->sampleRate : -1.0;
+}
+
+double Deck::getLoopEndSec() const
+{
+    auto t = getTrack();
+    return t != nullptr && loopEnd.load() >= 0 ? loopEnd.load() / t->sampleRate : -1.0;
 }
 
 void Deck::loopBeats (int beats)

@@ -10,10 +10,11 @@ namespace mmdecks
 {
 const double MMDecksProcessor::kFxTimes[6] = { 0.25, 0.5, 0.75, 1.0, 2.0, 4.0 };
 const char* MMDecksProcessor::kFxTimeNames[6] = { "1/4", "1/2", "3/4", "1", "2", "4" };
+const int MMDecksProcessor::kLooperBars[4] = { 1, 2, 4, 8 };
 
 namespace
 {
-const char* kChNames[4] = { "1 RYTM", "2 ARP", "3 A", "4 B" };
+const char* kChNames[4] = { "OLD 1", "OLD 2", "A", "B" };
 const char* kFxNames[7] = { "OVERDRIVE", "CRUSH", "CHORUS", "FLANGER", "TRANS", "DUB ECHO", "REVERB" };
 
 juce::String chId (int c, const char* what) { return "ch" + juce::String (c + 1) + what; }
@@ -39,15 +40,65 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
     for (int i = 0; i < 7; ++i)
         f01 ("fx" + String (i), kFxNames[i], 0.0f);
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "fxTime", 1 }, "FX TIME", StringArray { "1/4", "1/2", "3/4", "1", "2", "4" }, 1));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "fxTo", 1 }, "FX TO", StringArray { "1", "2", "3", "4", "ALL" }, 4));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "fxTo", 1 }, "FX TO", StringArray { "ALL (1)", "ALL (2)", "A", "B", "ALL" }, 4));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "pitchA", 1 }, "DECK A PITCH", NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "pitchB", 1 }, "DECK B PITCH", NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    // v3 (toujours en fin de liste)
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "looperBars", 1 }, "LOOPER BARS", StringArray { "1", "2", "4", "8" }, 2));
+    f01 ("looperLevel", "LOOPER LEVEL", 0.8f);
     return l;
 }
 
 // Decode un fichier en 16 bits stereo, et en meme temps sa version mono ramenee vers ~11 kHz pour l'analyse
+// La forme d'onde de l'ecran : par tranche, la crete et l'energie des basses (< 200 Hz), des mediums et des aigus (> 3 kHz)
+struct WaveBuilder
+{
+    explicit WaveBuilder (double sr) : per (juce::jmax (1, (int) std::lround (sr / TrackData::kWaveRate)))
+    {
+        aLo = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 200.0f / (float) sr);
+        aHi = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 3000.0f / (float) sr);
+    }
+    void add (float x)
+    {
+        lo += aLo * (x - lo);
+        lp3 += aHi * (x - lp3);
+        const float hi = x - lp3, mid = lp3 - lo;
+        pk = juce::jmax (pk, std::abs (x));
+        bl = juce::jmax (bl, std::abs (lo));
+        bm = juce::jmax (bm, std::abs (mid));
+        bh = juce::jmax (bh, std::abs (hi));
+        if (++count >= per)
+            flush();
+    }
+    void flush()
+    {
+        v.insert (v.end(), { pk, bl, bm, bh });
+        pk = bl = bm = bh = 0;
+        count = 0;
+    }
+    std::vector<uint8_t> bytes()
+    {
+        if (count > 0)
+            flush();
+        float top[4] = { 1e-4f, 1e-4f, 1e-4f, 1e-4f };
+        for (size_t i = 0; i < v.size(); ++i)
+            top[i % 4] = juce::jmax (top[i % 4], v[i]);
+        std::vector<uint8_t> out (v.size());
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            // chaque bande a sa propre echelle, la crete garde la sienne ; une racine pour voir les passages calmes
+            const float x = std::sqrt (juce::jlimit (0.0f, 1.0f, v[i] / top[i % 4]));
+            out[i] = (uint8_t) juce::jlimit (0, 255, (int) std::lround (x * 255.0f));
+        }
+        return out;
+    }
+    int per, count = 0;
+    float aLo = 0, aHi = 0, lo = 0, lp3 = 0, pk = 0, bl = 0, bm = 0, bh = 0;
+    std::vector<float> v;
+};
+
 bool decodeFile (juce::AudioFormatManager& fm, const juce::File& f, TrackData& t, std::vector<float>* monoDec, double& monoSr,
-                 juce::String& error)
+                 juce::String& error, bool withWave = false)
 {
     std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
     if (r == nullptr)
@@ -71,6 +122,9 @@ bool decodeFile (juce::AudioFormatManager& fm, const juce::File& f, TrackData& t
         monoDec->assign ((size_t) (len / d), 0.0f);
     const int block = 65536;
     juce::AudioBuffer<float> buf (2, block);
+    std::unique_ptr<WaveBuilder> wb;
+    if (withWave)
+        wb = std::make_unique<WaveBuilder> (r->sampleRate);
     for (juce::int64 pos = 0; pos < len; pos += block)
     {
         const int n = (int) juce::jmin ((juce::int64) block, len - pos);
@@ -82,6 +136,8 @@ bool decodeFile (juce::AudioFormatManager& fm, const juce::File& f, TrackData& t
         {
             t.left[(size_t) (pos + i)] = (int16_t) juce::jlimit (-32768, 32767, (int) std::lround (L[i] * 32767.0f));
             t.right[(size_t) (pos + i)] = (int16_t) juce::jlimit (-32768, 32767, (int) std::lround (R[i] * 32767.0f));
+            if (wb != nullptr)
+                wb->add (0.5f * (L[i] + R[i]));
             if (monoDec != nullptr)
             {
                 const juce::int64 k = (pos + i) / d;
@@ -90,6 +146,8 @@ bool decodeFile (juce::AudioFormatManager& fm, const juce::File& f, TrackData& t
             }
         }
     }
+    if (wb != nullptr)
+        t.wave = wb->bytes();
     return true;
 }
 
@@ -131,6 +189,7 @@ bool Recorder::start (const juce::File& f, double sr)
     thread.startThread();
     writer = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (w.release(), thread, 32768);
     file = f;
+    started = juce::Time::currentTimeMillis();
     const juce::ScopedLock sl (lock);
     active = writer.get();
     return true;
@@ -186,7 +245,7 @@ public:
                     haveCache = true;
                 }
         }
-        if (! decodeFile (proc.formats, file, *t, haveCache ? nullptr : &mono, monoSr, error))
+        if (! decodeFile (proc.formats, file, *t, haveCache ? nullptr : &mono, monoSr, error, true))
         {
             {
                 const juce::ScopedLock sl (proc.libLock);
@@ -217,6 +276,10 @@ public:
             proc.decks[(size_t) deck].setTrack (t);
             if (start > 0)
                 proc.decks[(size_t) deck].seekSeconds (start);
+            const juce::ScopedLock sl2 (proc.libLock);
+            auto it = proc.cueMemory.find (t->path);
+            if (it != proc.cueMemory.end())
+                proc.decks[(size_t) deck].setHotCues (it->second);
         }
         {
             const juce::ScopedLock sl (proc.libLock);
@@ -309,6 +372,8 @@ MMDecksProcessor::MMDecksProcessor()
     p.fxTo = apvts.getRawParameterValue ("fxTo");
     p.pitch[0] = apvts.getRawParameterValue ("pitchA");
     p.pitch[1] = apvts.getRawParameterValue ("pitchB");
+    p.looperBars = apvts.getRawParameterValue ("looperBars");
+    p.looperLevel = apvts.getRawParameterValue ("looperLevel");
     filesRoot = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
     startScan();
 }
@@ -350,6 +415,16 @@ void MMDecksProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& s : strips)
         s.prepare (sr);
     fx.prepare (sr, maxBlock);
+    looper.prepare (sr);
+}
+
+void MMDecksProcessor::rememberCues (int d)
+{
+    auto t = decks[(size_t) d].getTrack();
+    if (t == nullptr)
+        return;
+    const juce::ScopedLock sl (libLock);
+    cueMemory[t->path] = decks[(size_t) d].getHotCues();
 }
 
 float MMDecksProcessor::pitchFactor (int d) const
@@ -417,31 +492,17 @@ void MMDecksProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             chL[c] = work.getWritePointer (c * 2);
             chR[c] = work.getWritePointer (c * 2 + 1);
         }
-        // voie 1 : l'entree de la piste ; voie 2 : le sidechain
+        // l'entree de la piste : telle quelle dans le master (voie 0 du tampon de travail, sans reglage)
         auto in = getBusBuffer (buffer, true, 0);
         if (in.getNumChannels() > 0)
         {
             juce::FloatVectorOperations::copy (chL[0], in.getReadPointer (0, offset), n);
             juce::FloatVectorOperations::copy (chR[0], in.getReadPointer (juce::jmin (1, in.getNumChannels() - 1), offset), n);
         }
-        if (getBusCount (true) > 1)
-        {
-            auto sc = getBusBuffer (buffer, true, 1);
-            if (sc.getNumChannels() > 0)
-            {
-                juce::FloatVectorOperations::copy (chL[1], sc.getReadPointer (0, offset), n);
-                juce::FloatVectorOperations::copy (chR[1], sc.getReadPointer (juce::jmin (1, sc.getNumChannels() - 1), offset), n);
-            }
-        }
-        // voies 3 et 4 : les platines
-        for (int d = 0; d < 2; ++d)
-        {
-            decks[(size_t) d].render (chL[2 + d], chR[2 + d], n, pitchFactor (d));
-            recDeck[(size_t) d]->write (chL[2 + d], chR[2 + d], n);
-        }
 
-        // le tempo des effets et de l'ecran : la platine qui joue le plus fort, sinon Ableton
-        double bpm = hostBpm.load();
+        // le tempo des effets, du LOOPER et de l'ecran : la platine qui joue le plus fort, sinon Ableton ; le LOOPER
+        // part sur le prochain temps de cette platine (lu avant qu'elle avance)
+        double bpm = hostBpm.load(), toBeat = -1;
         {
             float best = 0;
             for (int d = 0; d < 2; ++d)
@@ -449,22 +510,32 @@ void MMDecksProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 {
                     const double b = decks[(size_t) d].effectiveBpm (pitchFactor (d));
                     const float lvl = faderToGain (p.fader[(size_t) (2 + d)]->load()) + 0.001f;
+                    const double ph = decks[(size_t) d].beatPhase();
                     if (b > 0 && lvl > best)
                     {
                         best = lvl;
                         bpm = b;
+                        toBeat = ph >= 0 ? (ph < 1e-6 ? 0.0 : (1.0 - ph)) * 60.0 / b * sr : -1;
                     }
                 }
         }
         shownBpm = bpm;
+
+        // voies A et B : les platines
+        for (int d = 0; d < 2; ++d)
+        {
+            decks[(size_t) d].render (chL[2 + d], chR[2 + d], n, pitchFactor (d));
+            recDeck[(size_t) d]->write (chL[2 + d], chR[2 + d], n);
+        }
+
         const int timeIdx = juce::jlimit (0, 5, (int) p.fxTime->load());
         const double fxSec = kFxTimes[timeIdx] * 60.0 / juce::jmax (40.0, bpm);
         float amt[7];
         for (int i = 0; i < 7; ++i)
             amt[i] = p.fx[(size_t) i]->load();
-        const int fxTo = juce::jlimit (0, 4, (int) p.fxTo->load());
+        const int fxTo = juce::jlimit (0, 4, (int) p.fxTo->load()); // 2 = A, 3 = B, le reste = ALL
 
-        for (int c = 0; c < 4; ++c)
+        for (int c = 2; c < 4; ++c)
         {
             strips[(size_t) c].process (chL[c], chR[c], n, p.gain[(size_t) c]->load(), p.hi[(size_t) c]->load(), p.mid[(size_t) c]->load(),
                                         p.low[(size_t) c]->load(), p.filter[(size_t) c]->load(), p.fader[(size_t) c]->load());
@@ -478,16 +549,21 @@ void MMDecksProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         float* outR = buffer.getWritePointer (buffer.getNumChannels() > 1 ? 1 : 0, offset);
         const float mg = masterKnobToGain (p.master->load());
         float pkL = 0, pkR = 0;
-        // le master : la somme des voies, effets en ALL, gain MASTER, ecretage doux au-dela de 0 dBFS
-        float* mL = work.getWritePointer (0);
-        float* mR = work.getWritePointer (1);
+        // le master : l'entree + A + B, effets en ALL, le LOOPER par-dessus, gain MASTER, ecretage doux au-dela de 0 dBFS
+        float* mL = chL[1];
+        float* mR = chR[1];
         for (int i = 0; i < n; ++i)
         {
-            mL[i] = chL[0][i] + chL[1][i] + chL[2][i] + chL[3][i];
-            mR[i] = chR[0][i] + chR[1][i] + chR[2][i] + chR[3][i];
+            mL[i] = chL[0][i] + chL[2][i] + chL[3][i];
+            mR[i] = chR[0][i] + chR[2][i] + chR[3][i];
         }
-        if (fxTo == 4)
+        if (fxTo != 2 && fxTo != 3)
             fx.process (mL, mR, n, amt, fxSec, bpm);
+        // le LOOPER enregistre le mix sans lui-meme (chL[0] sert de copie) et s'y ajoute
+        juce::FloatVectorOperations::copy (chL[0], mL, n);
+        juce::FloatVectorOperations::copy (chR[0], mR, n);
+        looper.process (chL[0], chR[0], mL, mR, n, kLooperBars[juce::jlimit (0, 3, (int) p.looperBars->load())], bpm, toBeat,
+                        masterKnobToGain (p.looperLevel->load()));
         for (int i = 0; i < n; ++i)
         {
             float l = mL[i] * mg, r = mR[i] * mg;
@@ -692,7 +768,10 @@ void MMDecksProcessor::toggleRecDeck (int d)
     {
         const auto f = r.stop();
         if (f.existsAsFile())
+        {
+            lastRecording = f;
             addToLibrary ({ f.getFullPathName() });
+        }
         return;
     }
     const auto name = "MM-DECKS Deck " + juce::String (d == 0 ? "A " : "B ") + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %Hh%M %S") + ".wav";
@@ -705,7 +784,10 @@ void MMDecksProcessor::toggleRecMix()
     {
         const auto f = recMix->stop();
         if (f.existsAsFile())
+        {
+            lastRecording = f;
             addToLibrary ({ f.getFullPathName() });
+        }
         return;
     }
     const auto name = "MM-DECKS Mix " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %Hh%M %S") + ".wav";
@@ -755,8 +837,30 @@ void MMDecksProcessor::getStateInformation (juce::MemoryBlock& dest)
             e->setAttribute ("sync", decks[(size_t) d].isSyncOn() ? 1 : 0);
         }
     }
+    {
+        // les HOT CUES : ceux des platines (a jour) et ceux gardes pour les autres morceaux
+        auto* cues = root.createNewChildElement ("CUES");
+        const juce::ScopedLock sl (libLock);
+        auto mem = cueMemory;
+        for (int d = 0; d < 2; ++d)
+            if (auto t = decks[(size_t) d].getTrack())
+                mem[t->path] = decks[(size_t) d].getHotCues();
+        for (auto& [path, c] : mem)
+        {
+            bool any = false;
+            for (double x : c)
+                any = any || x >= 0;
+            if (! any)
+                continue;
+            auto* e = cues->createNewChildElement ("C");
+            e->setAttribute ("path", path);
+            for (int i = 0; i < Deck::kHotCues; ++i)
+                e->setAttribute ("h" + juce::String (i), c[(size_t) i]);
+        }
+    }
     root.setAttribute ("filesRoot", filesRoot.getFullPathName());
     root.setAttribute ("hostSync", hostSync.load() ? 1 : 0);
+    root.setAttribute ("editorW", editorWidth.load());
     copyXmlToBinary (root, dest);
 }
 
@@ -787,6 +891,17 @@ void MMDecksProcessor::setStateInformation (const void* data, int size)
             library.push_back (it);
         }
     }
+    if (auto* cues = xml->getChildByName ("CUES"))
+    {
+        const juce::ScopedLock sl (libLock);
+        for (auto* e : cues->getChildIterator())
+        {
+            std::array<double, Deck::kHotCues> c {};
+            for (int i = 0; i < Deck::kHotCues; ++i)
+                c[(size_t) i] = e->getDoubleAttribute ("h" + juce::String (i), -1.0);
+            cueMemory[e->getStringAttribute ("path")] = c;
+        }
+    }
     for (auto* e : xml->getChildWithTagNameIterator ("DECK"))
     {
         const int d = e->getIntAttribute ("i");
@@ -799,6 +914,7 @@ void MMDecksProcessor::setStateInformation (const void* data, int size)
         }
     }
     hostSync = xml->getIntAttribute ("hostSync") != 0;
+    editorWidth = xml->getIntAttribute ("editorW");
     const juce::File root (xml->getStringAttribute ("filesRoot"));
     if (root.isDirectory() && root != filesRoot)
         setFilesRoot (root);
