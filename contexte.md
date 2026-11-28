@@ -152,3 +152,15 @@ docs/reports/2026-11-09-plugin-mm-arp.md (une section par publication).
 - Regle : une refonte n'est "faite" que si elle est la page PAR DEFAUT du
   build publie ; une maquette derriere un drapeau d'URL ne compte pas
   (Mika, 2026-11-20 : "t'as rien branle", il ne voyait rien changer).
+
+---
+
+## 7. Plugin MM-DECKS (VST3 macOS + Windows, 28 nov 2026)
+
+Mika : "fais [MM-DECKS] en vst plat avec exactement le meme design que je peux importer directement dans ableton et y glisser deposer des tracks pour que je puisse les mixer". MM-DECKS reste hors du site (Studio = RYTM + ARP).
+
+- Code : `plugin/mm-decks` (JUCE 8.0.9, face native dessinee au trait d'apres l'image de reference, pas de WebView ni de npm). `src/Deck.*` (platine : 16 bits en memoire, pitch facon vinyle, CUE, boucles, BEND, jog, SYNC, sampler), `src/Dsp.h` (voie : GAIN, EQ a coupure, FILTER bipolaire ; 7 effets), `src/Analysis.*` (tempo, grille sur le kick, tonalite Camelot), `src/PluginProcessor.*`, `src/PluginEditor.*` (cotes de l'image, 2000 x 945, mise a l'echelle).
+- Effet audio : voie 1 RYTM = entree de la piste, voie 2 ARP = sidechain, voies 3 et 4 = DECK A et B. Glisser-deposer (Finder ou navigateur d'Ableton) sur une platine = charge, sur la table = TRACKS. REC DECK / REC MIX : `~/Music/MM-DECKS`.
+- CI : `.github/workflows/plugin-decks.yml` (banc Linux `tests/face_test.cpp` sous xvfb, Mac universel signe ad hoc, Windows x64 /MT), release fixe `mm-decks-latest`. Installation Mika :
+  `curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm-decks-latest/update.sh | bash`
+- Polices : SF Pro Display du site converties de woff2 en otf (`plugin/mm-decks/fonts`), embarquees.
