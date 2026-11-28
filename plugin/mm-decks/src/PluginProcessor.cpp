@@ -252,6 +252,7 @@ public:
                 proc.loadError[(size_t) deck] = error;
             }
             proc.decks[(size_t) deck].setLoading (false);
+            proc.log ("  -> deck " + juce::String (deck) + " ERROR " + error + " : " + file.getFullPathName());
             return jobHasFinished;
         }
         if (shouldExit())
@@ -285,6 +286,8 @@ public:
             const juce::ScopedLock sl (proc.libLock);
             proc.loadError[(size_t) deck] = {};
         }
+        proc.log ("  -> deck " + juce::String (deck) + " OK " + juce::String (t->lengthSec(), 1) + " s, " + juce::String (t->wave.size())
+                  + " octets de forme d'onde, " + juce::String (t->bpm, 1) + " BPM : " + t->path);
         auto a = alive;
         auto* pp = &proc;
         const juce::String path = t->path;
@@ -350,6 +353,12 @@ MMDecksProcessor::MMDecksProcessor()
       apvts (*this, nullptr, "PARAMS", makeLayout())
 {
     formats.registerBasicFormats();
+#ifdef JucePlugin_VersionString
+    const juce::String version (JucePlugin_VersionString);
+#else
+    const juce::String version ("banc");
+#endif
+    logger.reset (juce::FileLogger::createDefaultAppLogger ("MM-DECKS", "MM-DECKS.log", "MM-DECKS " + version + " (" __DATE__ " " __TIME__ ")", 256 * 1024));
 #if ! JUCE_MAC && JUCE_USE_MP3AUDIOFORMAT
     // (sur Mac, CoreAudio lit deja le MP3)
 #endif
@@ -652,10 +661,55 @@ void MMDecksProcessor::applyAnalysis (const juce::String& path, double bpm, doub
                     it.played = true;
 }
 
+void MMDecksProcessor::log (const juce::String& line)
+{
+    if (logger != nullptr)
+        logger->logMessage (juce::Time::getCurrentTime().formatted ("%H:%M:%S ") + line);
+}
+
+juce::String MMDecksProcessor::firstAudioIn (const juce::StringArray& paths)
+{
+    for (auto& f : paths)
+        if (audioExtensions().contains (juce::File (f).getFileExtension(), true) && juce::File (f).existsAsFile())
+            return f;
+    for (auto& f : paths)
+        if (juce::File (f).isDirectory())
+        {
+            auto inner = juce::File (f).findChildFiles (juce::File::findFiles, true);
+            inner.sort();
+            for (auto& g : inner)
+                if (audioExtensions().contains (g.getFileExtension(), true))
+                    return g.getFullPathName();
+        }
+    return {};
+}
+
+bool MMDecksProcessor::addAndLoad (const juce::StringArray& paths, int d, bool evenIfPlaying)
+{
+    addToLibrary (paths);
+    log ("ADD " + juce::String (paths.size()) + " -> deck " + juce::String (d) + " : " + paths.joinIntoString (" | "));
+    if (d < 0 || d > 1 || (decks[(size_t) d].isPlaying() && ! evenIfPlaying))
+        return false;
+    const auto first = firstAudioIn (paths);
+    if (first.isEmpty())
+        return false;
+    loadIntoDeck (d, first);
+    return true;
+}
+
 void MMDecksProcessor::loadIntoDeck (int d, const juce::String& path)
 {
-    if (d < 0 || d > 1 || ! juce::File (path).existsAsFile())
+    if (d < 0 || d > 1)
         return;
+    log ("LOAD deck " + juce::String (d) + " : " + path);
+    if (! juce::File (path).existsAsFile())
+    {
+        // jamais en silence : l'en-tete de la platine le dit
+        const juce::ScopedLock sl (libLock);
+        loadError[(size_t) d] = "FILE NOT FOUND";
+        log ("  -> FILE NOT FOUND");
+        return;
+    }
     addToLibrary ({ path });
     deckPaths[(size_t) d] = path;
     decks[(size_t) d].setLoading (true);

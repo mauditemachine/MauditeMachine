@@ -80,6 +80,13 @@ public:
     static juce::StringArray audioExtensions();
     void addToLibrary (const juce::StringArray& paths);
     void loadIntoDeck (int deck, const juce::String& path);
+    // v5 : + ADD TRACKS ou un depot (Mika : "Toujours pas de waveforme quand on load une track !") : les morceaux vont
+    // dans TRACKS et la platine prend le premier (un dossier : son premier morceau), sauf si elle joue (evenIfPlaying :
+    // un depot sur la platine elle-meme la remplace toujours). Rend vrai si un chargement part.
+    bool addAndLoad (const juce::StringArray& paths, int deck, bool evenIfPlaying = false);
+    static juce::String firstAudioIn (const juce::StringArray& paths);
+    // le journal des chargements (~/Library/Logs/MM-DECKS/MM-DECKS.log sur Mac) : de quoi comprendre un "ca ne charge pas"
+    void log (const juce::String& line);
     std::vector<LibItem> librarySnapshot() const;
     std::vector<LibItem> filesSnapshot() const;
     std::vector<LibItem> playlistsSnapshot() const;
@@ -129,6 +136,7 @@ private:
     friend class AnalyseJob;
 
     juce::AudioFormatManager formats;
+    std::unique_ptr<juce::FileLogger> logger;
     juce::ThreadPool loadPool { 2 }, analysisPool { 1 };
     juce::TimeSliceThread writerThread { "MM-DECKS rec" };
     std::array<std::unique_ptr<Recorder>, 2> recDeck;
