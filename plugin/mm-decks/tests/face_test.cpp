@@ -345,6 +345,35 @@ int main (int argc, char** argv)
         check (p2->decks[0].getTrack() != nullptr && std::abs (p2->decks[0].hotCueSec (0) - h0) < 0.001, "etat : le HOT CUE 1 de A revient");
     }
 
+    // --- la liste de l'ecran : un clic sur un morceau le charge (comme sur le site), puis la face se ferme proprement ---
+    {
+        auto p3 = std::make_unique<mmdecks::MMDecksProcessor>();
+        p3->prepareToPlay (48000, 512);
+        p3->addToLibrary ({ paths[0] });
+        for (int i = 0; i < 400 && ! (p3->librarySnapshot().size() == 1 && p3->librarySnapshot()[0].analysed); ++i)
+            pump (50);
+        std::unique_ptr<AudioProcessorEditor> ed (p3->createEditor());
+        ed->setSize (mmdecks::MMDecksEditor::kW, mmdecks::MMDecksEditor::kH);
+        pump (100);
+        auto* faceC = ed->getChildComponent (0);
+        auto click = [&] (Point<float> at) {
+            auto src = Desktop::getInstance().getMainMouseSource();
+            const auto now = Time::getCurrentTime();
+            MouseEvent down (src, at, ModifierKeys (ModifierKeys::leftButtonModifier), 1.0f, 0, 0, 0, 0, faceC, faceC, now, at, now, 1, false);
+            faceC->mouseDown (down);
+            MouseEvent up (src, at, ModifierKeys(), 1.0f, 0, 0, 0, 0, faceC, faceC, now, at, now, 1, false);
+            faceC->mouseUp (up);
+        };
+        click ({ 16 + 26 + 120, 214 - 85 + 23 }); // la 1re ligne de la liste de la platine A
+        for (int i = 0; i < 400 && p3->decks[0].getTrack() == nullptr; ++i)
+            pump (50);
+        check (p3->decks[0].getTrack() != nullptr && p3->decks[0].getTrack()->waveBins() > 1000,
+               "LISTE : un clic sur le morceau le charge sur la platine A, avec sa forme d'onde");
+        ed.reset(); // la derniere fenetre : polices et images liberees ici, pas a la sortie de l'hote
+        p3.reset();
+        check (true, "fermeture : la face et le processeur se detruisent sans erreur");
+    }
+
     // --- la face ---
     setP (*proc, "pitchB", 0.5f);
     setP (*proc, "fxTime", 1 / 5.0f);
@@ -375,6 +404,14 @@ int main (int argc, char** argv)
         FileOutputStream os (png);
         PNGImageFormat().writeImageToStream (img, os);
         check (png.getSize() > 10000, "face capturee : " + png.getFullPathName());
+        {
+            // la meme a 2x (ecran Retina), pour les images montrees a Mika
+            const auto img2 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            const File p2 = out.getChildFile ("face@2x.png");
+            p2.deleteFile();
+            FileOutputStream o2 (p2);
+            PNGImageFormat().writeImageToStream (img2, o2);
+        }
 
         ed->setSize (mmdecks::MMDecksEditor::kW * 64 / 100, mmdecks::MMDecksEditor::kH * 64 / 100);
         pump (100);

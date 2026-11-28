@@ -3,6 +3,7 @@
 // Moog sont les PNG de MM-ARP). Chaque image est reduite une fois a la taille ou elle s'affiche (par moities, puis le
 // reste) et gardee en cache : les rotations ne font plus qu'un filtrage bilineaire sur une image a la bonne taille.
 #include <map>
+#include <memory>
 #include <tuple>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -13,10 +14,31 @@ namespace mmdecks::art
 {
 using namespace juce;
 
+// Les caches vivent tant qu'une fenetre du plugin est ouverte : release() les vide quand la derniere se ferme, pour
+// qu'aucune image ne soit detruite a la sortie de l'hote, apres JUCE (2026-11-28, Mika : erreur en quittant Ableton)
+struct Caches
+{
+    std::map<String, Image> raw;
+    std::map<std::tuple<String, int, int>, Image> sized;
+};
+inline std::unique_ptr<Caches>& cachesSlot()
+{
+    static std::unique_ptr<Caches> c;
+    return c;
+}
+inline Caches& caches()
+{
+    auto& c = cachesSlot();
+    if (c == nullptr)
+        c = std::make_unique<Caches>();
+    return *c;
+}
+inline void release() { cachesSlot().reset(); }
+
 // L'image d'origine, par son nom de fichier (assets/out/<name>)
 inline Image raw (const String& name)
 {
-    static std::map<String, Image> cache;
+    auto& cache = caches().raw;
     if (auto it = cache.find (name); it != cache.end())
         return it->second;
     Image img;
@@ -37,7 +59,7 @@ inline Image raw (const String& name)
 // L'image reduite a w x h pixels (cache par nom et taille)
 inline Image sized (const String& name, int w, int h)
 {
-    static std::map<std::tuple<String, int, int>, Image> cache;
+    auto& cache = caches().sized;
     w = jmax (1, w);
     h = jmax (1, h);
     const auto key = std::make_tuple (name, w, h);

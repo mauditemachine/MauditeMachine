@@ -29,10 +29,19 @@ const Colour orange (0xffff6a13), yellow (0xffffd75e), red (0xffe2412a);
 const Colour screen (0xff000000), pill (0xff0c0c0c);
 } // namespace col
 
+// Les polices de la face : gardees tant qu'une fenetre est ouverte, liberees quand la derniere se ferme. Un
+// Typeface::Ptr statique serait detruit a la sortie de l'hote apres le registre de polices de JUCE (macOS) : plantage
+// en quittant Ableton (2026-11-28, Mika : "quand je quitte ableton live j'ai un message d'erreur").
+std::array<Typeface::Ptr, 3>& typefaceSlots()
+{
+    static std::array<Typeface::Ptr, 3> tf;
+    return tf;
+}
+
 Typeface::Ptr typeface (int weight)
 {
-    static Typeface::Ptr tf[3];
-    const int i = weight >= 700 ? 2 : weight >= 600 ? 1 : 0;
+    auto& tf = typefaceSlots();
+    const auto i = (size_t) (weight >= 700 ? 2 : weight >= 600 ? 1 : 0);
     if (tf[i] == nullptr)
     {
         if (i == 2) tf[i] = Typeface::createSystemTypefaceFor (FontData::SFProDisplayBold_otf, FontData::SFProDisplayBold_otfSize);
@@ -448,8 +457,9 @@ public:
     // la table
     static Rectangle<float> fxScreen() { return R (MX (30), 134, 300, 84); }
     static Rectangle<float> timeBtn (int i) { return R (MX (344 + i * 44.0f), 162, 40, 28); }
-    static Point<float> fxKnobC (int i) { return { MX (56 + i * 62.0f), 274 - OY }; }
-    static Point<float> fxToC() { return { MX (540), 270 - OY }; }
+    static constexpr float kFxR = 29.0f; // le rayon des knobs d'effets
+    static Point<float> fxKnobC (int i) { return { MX (52 + i * 66.0f), 278 - OY }; } // v4 : plus gros (Mika)
+    static Point<float> fxToC() { return { MX (556), 272 - OY }; }
     static constexpr float kFaderTop = 800 - OY, kFaderBot = 975 - OY;
     static float faderX (int c) { return kChX[c] - 12; }
     static Point<float> masterC() { return { MX (430), 400 - OY }; }
@@ -477,6 +487,13 @@ public:
     {
         auto& deck = proc.decks[(size_t) d];
         return browsing[(size_t) d] || (deck.getTrack() == nullptr && ! deck.isLoading());
+    }
+
+    // l'ecran de la platine revient au morceau (glisser-deposer sur la platine)
+    void showDeck (int d)
+    {
+        browsing[(size_t) d] = false;
+        updateSearch();
     }
 
     void updateSearch()
@@ -627,10 +644,10 @@ public:
             const char* fxn[7] = { "OVERDRIVE", "CRUSH", "CHORUS", "FLANGER", "TRANS", "DUB ECHO", "REVERB" };
             for (int i = 0; i < 7; ++i)
             {
-                text (g, fxn[i], fxKnobC (i).x, 244 - OY, 8.5f, 700, labelC, Justification::horizontallyCentred, 0.12f);
-                knobScale (g, fxKnobC (i).x, fxKnobC (i).y, 21);
+                text (g, fxn[i], fxKnobC (i).x, 231 - OY, 9.5f, 700, labelC, Justification::horizontallyCentred, 0.12f);
+                knobScale (g, fxKnobC (i).x, fxKnobC (i).y, kFxR);
             }
-            bracket (g, MX (30), MX (450), 316 - OY, "EFFECTS");
+            bracket (g, MX (20), MX (484), 318 - OY, "EFFECTS");
             // FX TO : A, ALL, B
             const auto ft = fxToC();
             const char* tl[3] = { "A", "ALL", "B" };
@@ -640,7 +657,7 @@ public:
                 const float a = degreesToRadians (ta[i]);
                 text (g, tl[i], ft.x + 45 * std::sin (a), ft.y - 45 * std::cos (a), 12, 700, i == 1 ? col::orange : labelC, Justification::horizontallyCentred, 0.1f);
             }
-            text (g, "FX TO", ft.x, 316 - OY, 11, 700, labelC, Justification::horizontallyCentred, 0.2f);
+            text (g, "FX TO", ft.x, 318 - OY, 11, 700, labelC, Justification::horizontallyCentred, 0.2f);
             // les voies A et B
             const char* rowNames[5] = { "GAIN", "HI", "MID", "LOW", "FILTER" };
             for (int c = 0; c < 2; ++c)
@@ -989,7 +1006,11 @@ public:
             g.fillRect (row.getX(), row.getY(), row.getWidth(), 1.0f);
             const float alpha = it.played && ! loaded ? 0.55f : 1.0f;
             text (g, fitText (it.title, 330, 17, 700), row.getX() + 14, y + 16, 17, 700, col::bone.withAlpha (alpha));
-            text (g, fitText (it.sub, 330, 13, 500), row.getX() + 14, y + 33, 13, 500, col::dim.withMultipliedAlpha (alpha));
+            if (sure[(size_t) d] == it.path && Time::getMillisecondCounterHiRes() - sureAt[(size_t) d] < 2500.0)
+                text (g, String ("DECK ") + (d == 0 ? "A" : "B") + " IS PLAYING: CLICK AGAIN TO LOAD", row.getX() + 14, y + 33, 11, 700, col::orange,
+                      Justification::centredLeft, 0.1f);
+            else
+                text (g, fitText (it.sub, 330, 13, 500), row.getX() + 14, y + 33, 13, 500, col::dim.withMultipliedAlpha (alpha));
             if (it.bpm > 0)
                 textTab (g, String (roundToInt (it.bpm)), row.getX() + 412, y + 22, 17, 700, col::bone.withAlpha (alpha), Justification::right);
             else if (! it.analysed && tabs[(size_t) d] < 2)
@@ -1114,7 +1135,7 @@ public:
         for (int i = 0; i < 6; ++i)
             pad (g, timeBtn (i), i == ti ? 1.0f : 0.0f);
         for (int i = 0; i < 7; ++i)
-            knobSmall (g, fxKnobC (i).x, fxKnobC (i).y, 21, pv ("fx" + String (i)));
+            knobSmall (g, fxKnobC (i).x, fxKnobC (i).y, kFxR, pv ("fx" + String (i)));
         selector (g, fxToC().x, fxToC().y, 30, fxToAngle (jlimit (0, 4, roundToInt (pv ("fxTo") * 4.0f))));
         for (int c = 0; c < 2; ++c)
         {
@@ -1297,7 +1318,7 @@ public:
         for (int i = 0; i < 6; ++i)
             if (timeBtn (i).expanded (3).contains (p)) { t.type = Hit::Time; t.index = i; return t; }
         for (int i = 0; i < 7; ++i)
-            if (inCircle (p, fxKnobC (i), 26)) { t.type = Hit::Knob; t.param = "fx" + String (i); return t; }
+            if (inCircle (p, fxKnobC (i), kFxR + 4)) { t.type = Hit::Knob; t.param = "fx" + String (i); return t; }
         if (inCircle (p, fxToC(), 36)) { t.type = Hit::FxTo; t.param = "fxTo"; return t; }
         if (inCircle (p, masterC(), 33)) { t.type = Hit::Knob; t.param = "master"; return t; }
         if (inCircle (p, looperLevelC(), 27)) { t.type = Hit::Knob; t.param = "looperLevel"; return t; }
@@ -1657,13 +1678,30 @@ public:
             File (it.path).revealToUser(); // sc : montrer le fichier
             return;
         }
-        if (x > 456 || clicks > 1)
-        {
-            proc.loadIntoDeck (d, it.path);
-            browsing[(size_t) d] = false; // l'ecran passe au morceau qui se charge
-            updateSearch();
-        }
         selected[(size_t) d] = it.path;
+        // un clic charge le morceau, comme sur le site (Mika : "la waveforme ne charge pas") ; si la platine joue,
+        // un second clic le confirme (DECK A IS PLAYING: CLICK AGAIN TO LOAD)
+        auto& deck = proc.decks[(size_t) d];
+        if (clicks > 1 && ! deck.isPlaying())
+            return; // le premier clic l'a deja charge
+        auto t = deck.getTrack();
+        if (t != nullptr && t->path == it.path)
+        {
+            browsing[(size_t) d] = false; // deja sur la platine : on revient a sa forme d'onde
+            updateSearch();
+            return;
+        }
+        const double now = Time::getMillisecondCounterHiRes();
+        if (deck.isPlaying() && ! (sure[(size_t) d] == it.path && now - sureAt[(size_t) d] < 2500.0))
+        {
+            sure[(size_t) d] = it.path;
+            sureAt[(size_t) d] = now;
+            return;
+        }
+        sure[(size_t) d] = {};
+        proc.loadIntoDeck (d, it.path);
+        browsing[(size_t) d] = false; // l'ecran passe au morceau qui se charge
+        updateSearch();
     }
 
     // clavier : Espace = PLAY de la derniere platine touchee
@@ -1697,7 +1735,8 @@ private:
     std::array<double, 2> zoom { { 8.0, 8.0 } };
     std::array<const TrackData*, 2> lastTrack { { nullptr, nullptr } };
     std::array<OverviewCache, 2> overview;
-    std::array<String, 2> selected;
+    std::array<String, 2> selected, sure; // sure : le morceau a recliquer pour remplacer celui qui joue
+    std::array<double, 2> sureAt { { 0, 0 } };
     std::array<float, 2> wheelAcc { { 0, 0 } };
     std::array<float, 2> meterLevel {};
     std::array<float, 2> masterLevel {};
@@ -1714,22 +1753,35 @@ MMDecksEditor::MMDecksEditor (MMDecksProcessor& p) : AudioProcessorEditor (p), p
 {
     face = std::make_unique<Face> (p);
     addAndMakeVisible (*face);
+    ++liveEditors;
     setResizable (true, true);
-    setResizeLimits (kW * 35 / 100, kH * 35 / 100, kW, kH);
+    setResizeLimits (kW * 35 / 100, kH * 35 / 100, kW * 125 / 100, kH * 125 / 100);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
-    // la taille gardee avec le projet, sinon 70 % ; jamais plus grande que l'ecran (Mika : "j'arrive pas a tout voir")
-    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kW * 70 / 100;
+    // la taille gardee avec le projet, sinon la plus grande qui tient dans l'ecran, jusqu'a 100 % (Mika : "le plugin
+    // devrait s'ouvrir plus grand par defaut") ; jamais plus grande que l'ecran (Mika : "j'arrive pas a tout voir")
+    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kW;
     if (auto* dsp = Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = dsp->userArea;
-        w = jmin (w, (int) (area.getWidth() * 0.96), (int) (area.getHeight() * 0.88 * kW / kH));
+        w = jmin (w, (int) (area.getWidth() * 0.97), (int) ((area.getHeight() - 40) * kW / kH));
     }
-    w = jlimit (kW * 35 / 100, kW, w);
+    w = jlimit (kW * 35 / 100, kW * 125 / 100, w);
     setSize (w, w * kH / kW);
     startTimerHz (30);
 }
 
-MMDecksEditor::~MMDecksEditor() { stopTimer(); }
+MMDecksEditor::~MMDecksEditor()
+{
+    stopTimer();
+    face.reset();
+    // la derniere fenetre fermee : les polices et les images partent maintenant, pas a la sortie de l'hote
+    if (--liveEditors == 0)
+    {
+        for (auto& tf : typefaceSlots())
+            tf = nullptr;
+        art::release();
+    }
+}
 
 void MMDecksEditor::paint (Graphics& g) { g.fillAll (Colour (0xff070707)); }
 
@@ -1770,13 +1822,31 @@ void MMDecksEditor::filesDropped (const StringArray& files, int x, int)
     proc.addToLibrary (files);
     if (zone < 2)
     {
-        // la platine charge le premier morceau
+        // la platine charge le premier morceau ; un dossier : son premier morceau par ordre alphabetique
+        String first;
         for (auto& f : files)
             if (MMDecksProcessor::audioExtensions().contains (File (f).getFileExtension(), true))
             {
-                proc.loadIntoDeck (zone, f);
+                first = f;
                 break;
             }
+        for (int i = 0; i < files.size() && first.isEmpty(); ++i)
+            if (File (files[i]).isDirectory())
+            {
+                auto inner = File (files[i]).findChildFiles (File::findFiles, true);
+                inner.sort();
+                for (auto& f : inner)
+                    if (MMDecksProcessor::audioExtensions().contains (f.getFileExtension(), true))
+                    {
+                        first = f.getFullPathName();
+                        break;
+                    }
+            }
+        if (first.isNotEmpty())
+        {
+            proc.loadIntoDeck (zone, first);
+            face->showDeck (zone);
+        }
     }
     face->repaint();
 }
