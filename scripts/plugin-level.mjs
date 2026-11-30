@@ -84,8 +84,8 @@ async function measure(kind) {
       W.__sent = {};
       W.__got = {};
       const pm = n.port.postMessage.bind(n.port);
-      n.port.postMessage = (m, t) => { const k = (m && m.type) || '?'; W.__sent[k] = (W.__sent[k] || 0) + 1; return pm(m, t); };
-      n.port.addEventListener('message', (e) => { const k = (e.data && e.data.type) || '?'; W.__got[k] = (W.__got[k] || 0) + 1; });
+      n.port.postMessage = (m, t) => { const k = (m && m.type) || '?'; W.__sent[k] = (W.__sent[k] || 0) + 1; if (k === 'run') (W.__runs = W.__runs || []).push(`${Math.round(performance.now())}:${m.on}`); return pm(m, t); };
+      n.port.addEventListener('message', (e) => { const k = (e.data && e.data.type) || '?'; W.__got[k] = (W.__got[k] || 0) + 1; if (k === 'tick') W.__tick = JSON.stringify(e.data).slice(0, 300); });
       return n;
     };
     W.AudioWorkletNode.prototype = O.prototype;
@@ -118,8 +118,8 @@ async function measure(kind) {
   await page.waitForTimeout(2000);
   await page.evaluate(() => { window.__rec.on = true; });
   await page.waitForTimeout(SECS * 1000);
-  const d = await page.evaluate(() => { const r = window.__rec; r.on = false; return { sr: r.sr, L: r.L.flat(), R: r.R.flat(), sent: window.__sent, got: window.__got }; });
-  const diag = `envoye ${JSON.stringify(d.sent)} recu ${JSON.stringify(d.got)} erreurs ${JSON.stringify(errs.slice(0, 4))}`;
+  const d = await page.evaluate(() => { const r = window.__rec; r.on = false; return { sr: r.sr, L: r.L.flat(), R: r.R.flat(), sent: window.__sent, got: window.__got, runs: window.__runs, tick: window.__tick, now: Math.round(performance.now()) }; });
+  const diag = `runs ${JSON.stringify(d.runs)} now ${d.now} tick ${d.tick} envoye ${JSON.stringify(d.sent)} recu ${JSON.stringify(d.got)} erreurs ${JSON.stringify(errs.slice(0, 4))}`;
   await browser.close();
   const L = Float64Array.from(d.L), R = Float64Array.from(d.R);
   let pk = 0, ss = 0;
