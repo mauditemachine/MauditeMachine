@@ -69,7 +69,9 @@ function lufs(L, R, fs) {
 async function measure(kind) {
   const browser = await chromium.launch({ args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
-  page.on('pageerror', (e) => console.log(`[${kind}] pageerror`, String(e).slice(0, 200)));
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e).slice(0, 160)));
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
   await page.addInitScript(() => {
     const W = window;
     W.__nodes = [];
@@ -78,6 +80,12 @@ async function measure(kind) {
     W.AudioWorkletNode = function (c, name, opts) {
       const n = new O(c, name, opts);
       W.__nodes.push(n);
+      // diagnostic : ce que la face envoie au moteur, ce que le moteur repond
+      W.__sent = {};
+      W.__got = {};
+      const pm = n.port.postMessage.bind(n.port);
+      n.port.postMessage = (m, t) => { const k = (m && m.type) || '?'; W.__sent[k] = (W.__sent[k] || 0) + 1; return pm(m, t); };
+      n.port.addEventListener('message', (e) => { const k = (e.data && e.data.type) || '?'; W.__got[k] = (W.__got[k] || 0) + 1; });
       return n;
     };
     W.AudioWorkletNode.prototype = O.prototype;
@@ -110,7 +118,8 @@ async function measure(kind) {
   await page.waitForTimeout(2000);
   await page.evaluate(() => { window.__rec.on = true; });
   await page.waitForTimeout(SECS * 1000);
-  const d = await page.evaluate(() => { const r = window.__rec; r.on = false; return { sr: r.sr, L: r.L.flat(), R: r.R.flat() }; });
+  const d = await page.evaluate(() => { const r = window.__rec; r.on = false; return { sr: r.sr, L: r.L.flat(), R: r.R.flat(), sent: window.__sent, got: window.__got }; });
+  const diag = `envoye ${JSON.stringify(d.sent)} recu ${JSON.stringify(d.got)} erreurs ${JSON.stringify(errs.slice(0, 4))}`;
   await browser.close();
   const L = Float64Array.from(d.L), R = Float64Array.from(d.R);
   let pk = 0, ss = 0;
@@ -118,7 +127,7 @@ async function measure(kind) {
     pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
     ss += L[i] * L[i] + R[i] * R[i];
   }
-  return { kind, seconds: +(L.length / d.sr).toFixed(1), peak: db(pk), rms: db(Math.sqrt(ss / (2 * Math.max(1, L.length)))), lufs: lufs(L, R, d.sr) };
+  return { kind, seconds: +(L.length / d.sr).toFixed(1), peak: db(pk), rms: db(Math.sqrt(ss / (2 * Math.max(1, L.length)))), lufs: lufs(L, R, d.sr), diag };
 }
 
 const rows = [];
@@ -132,6 +141,7 @@ for (const k of ['rytm', 'arp']) {
 }
 const f = (v) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
 const lines = rows.map((r) => (r.error ? `MM-${r.kind.toUpperCase()} : ${r.error}` : `MM-${r.kind.toUpperCase()} : crete ${f(r.peak)} dBFS, RMS ${f(r.rms)} dBFS, ${f(r.lufs)} LUFS (${r.seconds} s)`));
+for (const r of rows) if (r.diag) lines.push(`MM-${r.kind.toUpperCase()} diag : ${r.diag}`);
 for (const l of lines) {
   console.log(l);
   if (process.env.GITHUB_ACTIONS) console.log(`::notice title=plugin-level::${l}`);
