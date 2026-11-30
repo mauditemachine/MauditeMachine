@@ -79,6 +79,8 @@ async function measure(kind) {
     const O = W.AudioWorkletNode;
     W.AudioWorkletNode = function (c, name, opts) {
       const n = new O(c, name, opts);
+      if (!/^mm-(arp|rytm)-engine$/.test(name)) return n; // les autres worklets du site (contexte muet)
+      n.__mmEngine = true;
       W.__nodes.push(n);
       // diagnostic : ce que la face envoie au moteur, ce que le moteur repond
       W.__sent = {};
@@ -92,7 +94,7 @@ async function measure(kind) {
     const oc = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (dst, ...r) {
       // le dernier noeud avant les enceintes (le moteur, ou son gain de sortie), pas le contexte muet du site
-      if (dst instanceof AudioDestinationNode && !W.__rec && (this instanceof O || this.__mmFromEngine)) {
+      if (dst instanceof AudioDestinationNode && !W.__rec && (this.__mmEngine || this.__mmFromEngine)) {
         const sp = this.context.createScriptProcessor(4096, 2, 2);
         const rec = (W.__rec = { L: [], R: [], on: false, sr: this.context.sampleRate });
         sp.onaudioprocess = (e) => {
@@ -103,7 +105,7 @@ async function measure(kind) {
         oc.call(this, sp);
         oc.call(sp, dst);
       }
-      if (this instanceof O && !(dst instanceof AudioDestinationNode)) dst.__mmFromEngine = true;
+      if ((this.__mmEngine || this.__mmFromEngine) && !(dst instanceof AudioDestinationNode)) dst.__mmFromEngine = true;
       return oc.call(this, dst, ...r);
     };
   });
