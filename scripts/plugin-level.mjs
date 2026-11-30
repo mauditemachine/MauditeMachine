@@ -86,7 +86,7 @@ async function measure(kind) {
       W.__sent = {};
       W.__got = {};
       const pm = n.port.postMessage.bind(n.port);
-      n.port.postMessage = (m, t) => { const k = (m && m.type) || '?'; W.__sent[k] = (W.__sent[k] || 0) + 1; if (k === 'program') W.__prog = JSON.stringify(m).slice(0, 900); if (k === 'run') (W.__runs = W.__runs || []).push(`${Math.round(performance.now())}:${m.on}`); return pm(m, t); };
+      n.port.postMessage = (m, t) => { const k = (m && m.type) || '?'; W.__sent[k] = (W.__sent[k] || 0) + 1; if (k === 'program') { W.__progMsg = m; W.__prog = JSON.stringify(m).slice(0, 300); } if (k === 'run') (W.__runs = W.__runs || []).push(`${Math.round(performance.now())}:${m.on}`); return pm(m, t); };
       n.port.addEventListener('message', (e) => { const k = (e.data && e.data.type) || '?'; W.__got[k] = (W.__got[k] || 0) + 1; if (k === 'tick') { const t = e.data.tele; W.__tick = `head ${Array.from(t).slice(0, 12).join(',')} voices ${t[59]} tail ${Array.from(t).slice(64).join(',')} peak ${JSON.stringify(e.data.peak)}`; } });
       return n;
     };
@@ -114,9 +114,17 @@ async function measure(kind) {
   await page.keyboard.press('Shift');
   await page.waitForFunction(() => window.__nodes.length > 0 && !!window.__rec, null, { timeout: 60000 });
   await page.waitForTimeout(8000); // programme, samples de la banque, reverb
-  await page.evaluate(() => {
+  await page.evaluate((k) => {
+    // MM-ARP : un nouveau visiteur n'a pas de suite d'accords (prog vide, rien ne joue) ; on pose quatre pads, le son
+    // du patch par defaut de la face, comme quand on clique les pads du site
+    const m = window.__progMsg;
+    if (k === 'arp' && m && typeof m.json === 'string') {
+      const o = JSON.parse(m.json);
+      if (!Array.isArray(o.prog) || o.prog.length === 0) o.prog = [0, 5, 3, 4];
+      for (const n of window.__nodes) n.port.postMessage({ type: 'program', json: JSON.stringify(o) });
+    }
     for (const n of window.__nodes) n.port.postMessage({ type: 'run', on: true });
-  });
+  }, kind);
   await page.waitForTimeout(2000);
   await page.evaluate(() => { window.__rec.on = true; });
   await page.waitForTimeout(SECS * 1000);
