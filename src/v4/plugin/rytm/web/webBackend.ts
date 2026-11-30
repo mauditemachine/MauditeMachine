@@ -23,6 +23,7 @@
 import FOUND from 'virtual:rytm-samples';
 import { isolateStorage } from '../../arp/web/storage';
 import workletUrl from './rytmEngine.worklet.js?url';
+import { connectAtLevel } from '../../webLevel';
 
 type Fn = (o: unknown) => void;
 type Obj = Record<string, unknown>;
@@ -204,7 +205,7 @@ async function startAudio(): Promise<void> {
     const ch = new MessageChannel();
     worker.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
     node.port.postMessage({ type: 'renderer', port: ch.port2 }, [ch.port2]);
-    node.connect(c.destination);
+    connectAtLevel(c, node, 'rytm');
     port = node.port;
     for (const q of queue) port.postMessage(q, 'bytes' in q ? [q.bytes.buffer] : []);
     queue.length = 0;
