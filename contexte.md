@@ -1,7 +1,7 @@
 # CONTEXTE : mauditemachine.com
 
 Fichier maitre de l'etat en ligne et des chantiers recents, lu au demarrage par **Claude Code** (`CLAUDE.md`) et **Antigravity / Gemini** (`AGENTS.md`).
-Derniere mise a jour : **30 novembre 2026**.
+Derniere mise a jour : **1er decembre 2026**.
 
 Regle : quand un chantier modifie ce qui est decrit ici (machines, routes, SEO, dates, press kit), mettre ce fichier a jour dans la meme PR.
 
@@ -26,6 +26,9 @@ Regle : quand un chantier modifie ce qui est decrit ici (machines, routes, SEO, 
   - `DJ = false` (`src/v4/state/focus.ts`) : plus de MM-DECKS ni de table de mixage sur la table (la pastille DECKS disparait, `?m=decks` ne l'ouvre plus). Le code `src/v4/dj/` reste dans le depot, non monte.
   - SEO : pages `/mm-studio/dj-decks/` (EN/FR/ES) redirigees vers MM-STUDIO (`DECKS_GONE`, `scripts/mm-studio-content.mjs`), textes, `llms.txt`, meta et press kit en ligne (`public/press/index.html`, `scripts/press-pages.mjs`) sans MM-DECKS.
   - `/tracks/`, `/tracks/<morceau>/`, `/mixtapes/` : page a part `src/pages/music/MusicPage.tsx` (+ `musicData.ts`, `music.css`, coquille `SiteShell`, lecteur `AudioPlayerContext` de la v2, sans three). Ordi (900 px et plus) : lecteur en haut puis Tracks et Mixtapes cote a cote ; telephone : une liste par page, lien vers l'autre. `section.ts` `STANDALONE` y envoie TRACKS et MIXTAPES depuis la machine ; prerendu sans coquille ni preload (`SITE_PAGES`).
+- **STUDIO simplifie (1er dec 2026, Mika : "par defaut en desktop ca doit jouer le full plugin donc on doit meme pas voir le bouton! pour les download RYTM et ARP je veux un seul lien qui se placerait en haut de la page toujours bouton orange et une seule page details pour les deux pugins" ; "je ne veux plus Ask about lessons je donne pas de cours pour l'instant")** :
+  - `Studio.tsx` : en haut, un seul DOWNLOAD VST3 orange (`/download/`, les deux plugins) + DETAILS, colle en haut du panneau au defilement (`.v4-studio-top`) ; les cartes MM-RYTM / MM-ARP sans bouton ; plus de PLAY THE FULL PLUGIN ; plus de section cours (Lessons, "Ask about a lesson", `STUDIO.lessons`, descriptions SEO EN/FR/ES).
+  - Une seule page details : section `vst3`, `/vst3/` (`PluginPage.tsx`, `src/data/vstPages.json` = `plugins[]`), titre PLUGINS sous STUDIO dans le fil d'Ariane, meme DOWNLOAD VST3 colle en haut, puis les deux plugins et le formulaire courriel. `/mm-rytm/` et `/mm-arp/` redirigent vers `/vst3/` (`REDIRECTS` de `prerender-seo.mjs`), sitemap et `llms.txt` a jour. Les full plugins (`/mm-rytm/play/`, `/mm-arp/play/`) ne changent pas.
 - **Full plugins par defaut sur ordi (28 nov 2026, Mika : "par defaut sur le site en desktop mettre de toute facon les full plugins et mettre dans le header pour le telecharger je ne veux pas de popup par dessus. en mobile mettre par defaut les version light" ; "le plugin est un peu coupe en haut et en bas")** :
   - `src/v4/state/fullPlugins.ts` (branche dans `index.tsx`) : sur ordi (souris, 768 px et plus), des que la table 3D serait seule a l'ecran (fin de l'arrivee logo puis menu, `?m=`, section fermee), depart vers `/mm-rytm/play/` ou `/mm-arp/play/` selon la machine. Les sections (Studio, Press, Contact...) s'ouvrent toujours sur la table. Pastilles RYTM / ARP de l'en-tete : vers le full plugin. `?light=1` (retenu pour l'onglet) ou `?debug=1` gardent la table. Telephone inchange : versions light.
   - `/mm-rytm/play/` et `/mm-arp/play/` (`plugin/WebPlugin.tsx`) : en-tete du site (logo, RYTM | ARP, etat du son dans l'en-tete, DOWNLOAD VST3 vers `/download/?p=...`, MENU des pages) ; plus de bulle sur la face. La face est dans une iframe (`?frame=1`) aux proportions exactes de la fenetre du VST3 (RYTM 1200 x 731, ARP 1100 x 704), centree sous l'en-tete : jamais coupee.

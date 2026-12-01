@@ -140,7 +140,6 @@ export const MASSIVE_LINK = {
 /** STUDIO (puce de la vue eclatee, revision 4) : le texte du brief, en anglais. */
 export const STUDIO = {
   setup: 'Synths and grooveboxes, a studio built for production and live sets.',
-  lessons: ['Ableton Live production, one to one, remote or in person.', 'Over 70 students since 2010. Beginners welcome.'],
   print: 'Posters, stickers, waterproof menus, apparel, produced in house.',
 } as const;
 

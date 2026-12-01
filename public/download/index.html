@@ -264,7 +264,7 @@
       </div>
       <p class="small" id="win-soon" hidden></p>
       <p class="small">The installers are not signed by Apple or Microsoft yet, hence the extra click the first time. Any VST3 host: Ableton Live, Bitwig, Reaper, Cubase, FL Studio. Logic Pro needs Audio Units, not available yet.</p>
-      <p class="small">Free to use in your music, commercial releases included. Please share the plugin page, <a id="share" href="/mm-rytm/">mauditemachine.com/mm-rytm</a>, rather than the installer itself. <a id="zip" href="https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm-public/MM-RYTM-VST3.zip">Both installers in one zip</a>.</p>
+      <p class="small">Free to use in your music, commercial releases included. Please share the plugin page, <a id="share" href="/vst3/">mauditemachine.com/vst3</a>, rather than the installer itself. <a id="zip" href="https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm-public/MM-RYTM-VST3.zip">Both installers in one zip</a>.</p>
 
 
       <footer class="small">
@@ -304,9 +304,6 @@
           for (var j = 0; j < els.length; j++) els[j].textContent = txt;
         };
         put('.pkg', name + '-Installer-Mac.pkg');
-        var share = document.getElementById('share');
-        share.href = '/' + name.toLowerCase() + '/';
-        share.textContent = 'mauditemachine.com/' + name.toLowerCase();
         put('.exe', name + '-Installer-Windows.exe');
         put('.vst', name + '.vst3');
 

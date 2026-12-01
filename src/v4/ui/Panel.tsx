@@ -199,8 +199,7 @@ export const Panel: React.FC<Props> = ({ mobile, panelRef }) => {
         <Press active={active === 'press'} focusable={s === 'press'} />
         <Shows active={active === 'shows'} focusable={s === 'shows'} />
         <Contact active={active === 'contact'} focusable={s === 'contact'} />
-        <PluginPage id="mmrytm" active={active === 'mmrytm'} focusable={s === 'mmrytm'} />
-        <PluginPage id="mmarp" active={active === 'mmarp'} focusable={s === 'mmarp'} />
+        <PluginPage active={active === 'vst3'} focusable={s === 'vst3'} />
         <Goodies active={active === 'goodies'} focusable={s === 'goodies'} />
         <Merch active={active === 'merch'} focusable={s === 'merch'} />
         <Studio active={active === 'studio'} focusable={s === 'studio'} />
