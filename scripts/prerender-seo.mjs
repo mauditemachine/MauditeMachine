@@ -106,7 +106,7 @@ const STATIC_LANG = 'en';
 // (src/v4/state/sectionRoute.ts) et sa page statique, avec son contenu en
 // HTML lisible sans JavaScript (moteurs, reseaux sociaux, assistants IA).
 // 2026-10-04 : /radar/ (la page Radar de la v2), meme principe que /techrider/.
-const ROUTES = ['/techrider/', '/presskit/', '/tracks/', '/mixtapes/', '/shows/', '/contact/', '/goodies/', '/merch/', '/studio/', '/radar/', '/plugins/', '/mm-rytm/', '/mm-arp/', '/mm-rytm/play/', '/mm-arp/play/'];
+const ROUTES = ['/techrider/', '/presskit/', '/tracks/', '/mixtapes/', '/shows/', '/contact/', '/goodies/', '/merch/', '/studio/', '/radar/', '/plugins/', '/vst3/', '/mm-rytm/play/', '/mm-arp/play/'];
 
 /**
  * Les pages React de la v2 (fiche technique, Radar) rendent leur propre
@@ -303,9 +303,9 @@ const COVERS = GOODIES.filter((g) => g.category === 'cover');
 /** Les plugins VST3 gratuits (public/data/vst.json, docs/vst-download.md) : leurs pages /mm-rytm/ et /mm-arp/. */
 const VST = readJson('public/data/vst.json', {});
 const VST_LIVE = Boolean(VST.emailjsTemplateId) && asArray(VST.plugins).length > 0;
-/** Les pages des plugins (2026-11-25, src/data/vstPages.json, les memes textes que PluginPage.tsx). */
-const VST_PAGES = readJson('src/data/vstPages.json', {});
-const VST_ROUTE = { '/mm-rytm/': 'mmrytm', '/mm-arp/': 'mmarp' };
+/** La page des plugins /vst3/ (2026-12-01, src/data/vstPages.json, les memes textes que PluginPage.tsx ; avant
+ * /mm-rytm/ et /mm-arp/, redirigees). */
+const VST_PAGES = asArray(readJson('src/data/vstPages.json', {}).plugins);
 const vstOf = (id) => asArray(VST.plugins).find((v) => v.id === id) ?? {};
 const SOCIALS = loadSocials();
 /** Les profils officiels (src/v4/data/socials.ts), sinon les liens du press kit. */
@@ -321,8 +321,7 @@ const MERCH_NOTE = tsString(V4_DATA, /export const MERCH_NOTE = '([^'\\]*)'/);
 const MASSIVE_HREF = tsString(V4_DATA, /MASSIVE_LINK = \{\s*href:\s*'(https:\/\/[^']+)'/);
 const STUDIO = (() => {
   const block = V4_DATA.match(/export const STUDIO = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const lessons = [...(block.match(/lessons:\s*\[([^\]]*)\]/)?.[1] ?? '').matchAll(/'([^'\\]*)'/g)].map((m) => m[1]);
-  return { setup: tsString(block, /setup:\s*'([^'\\]*)'/), lessons, print: tsString(block, /print:\s*'([^'\\]*)'/) };
+  return { setup: tsString(block, /setup:\s*'([^'\\]*)'/), print: tsString(block, /print:\s*'([^'\\]*)'/) };
 })();
 
 /*
@@ -794,8 +793,7 @@ const PAGE_NAMES = {
   '/merch/': 'Merch',
   '/studio/': 'Studio',
   '/radar/': 'Radar',
-  '/mm-rytm/': 'MM-RYTM plugin',
-  '/mm-arp/': 'MM-ARP plugin',
+  '/vst3/': 'MM-RYTM and MM-ARP plugins',
   '/mm-rytm/play/': 'Play MM-RYTM',
   '/mm-arp/play/': 'Play MM-ARP',
 };
@@ -895,26 +893,23 @@ function contentFor(route) {
         p(C.techIntro),
         ...C.tech.map(([t, items]) => h2(t) + (RIDER_FORMATS[t] ? p(RIDER_FORMATS[t]) : '') + ul(items.filter((x) => x !== RIDER_FORMATS[t]).map(esc))),
       ].join('');
-    case '/mm-rytm/':
-    case '/mm-arp/': {
-      const pg = VST_PAGES[VST_ROUTE[route]] ?? {};
-      const v = vstOf(pg.plugin);
-      const os = asArray(v.platforms).length ? asArray(v.platforms) : ['macOS'];
+    case '/vst3/': {
       return [
-        h1(`${v.name ?? ''}, free ${String(v.kind ?? 'plugin').toLowerCase()} VST3 plugin by Maudite Machine`),
-        p(`Free VST3 plugin for ${os.join(' and ')}.`),
-        p(pg.lead ?? ''),
-        h2('What it does'),
-        ul(asArray(pg.features).map(esc)),
-        h2('Get it'),
-        p('Free, sent by email from this page. An installer for each system: a .pkg for macOS 11 or later (Apple Silicon and Intel), a .exe for Windows 10 or 11 (64-bit) where listed. Any VST3 host: Ableton Live, Bitwig, Reaper, Cubase, FL Studio.'),
-        pg.web ? `<p>${a('Play the full plugin in your browser (desktop)', `${SITE}${pg.web}`)}</p>` : '',
+        h1('MM-RYTM and MM-ARP, free VST3 plugins by Maudite Machine'),
+        `<p>${a('Download the VST3 plugins (Mac and Windows, free)', `${SITE}${STUDIO_PAGE.download ?? '/download/'}`)}</p>`,
+        ...VST_PAGES.map((pg) => {
+          const v = vstOf(pg.plugin);
+          const os = asArray(v.platforms).length ? asArray(v.platforms) : ['macOS'];
+          return [h2(`${pg.name}, free ${String(v.kind ?? 'plugin').toLowerCase()} VST3 plugin`), p(`Free VST3 plugin for ${os.join(' and ')}.`), p(pg.lead ?? ''), ul(asArray(pg.features).map(esc))].join('');
+        }),
+        h2('Get them'),
+        p('Free. An installer for each system: a .pkg for macOS 11 or later (Apple Silicon and Intel), a .exe for Windows 10 or 11 (64-bit). Any VST3 host: Ableton Live, Bitwig, Reaper, Cubase, FL Studio.'),
       ].join('');
     }
     case '/mm-rytm/play/':
-      return [h1('MM-RYTM, the plugin in your browser'), p('The full MM-RYTM drum machine plugin, with the face and the sound of the VST3. Desktop only.'), `<p>${a('Get the VST3, free', `${SITE}/mm-rytm/`)}</p>`].join('');
+      return [h1('MM-RYTM, the plugin in your browser'), p('The full MM-RYTM drum machine plugin, with the face and the sound of the VST3. Desktop only.'), `<p>${a('Get the VST3, free', `${SITE}/vst3/`)}</p>`].join('');
     case '/mm-arp/play/':
-      return [h1('MM-ARP, the plugin in your browser'), p('The full MM-ARP synth and arpeggiator plugin, with the face and the sound of the VST3. Desktop only.'), `<p>${a('Get the VST3, free', `${SITE}/mm-arp/`)}</p>`].join('');
+      return [h1('MM-ARP, the plugin in your browser'), p('The full MM-ARP synth and arpeggiator plugin, with the face and the sound of the VST3. Desktop only.'), `<p>${a('Get the VST3, free', `${SITE}/vst3/`)}</p>`].join('');
     case '/goodies/': {
       const groups = [
         ['wallpaper-desktop', 'Desktop wallpapers'],
@@ -948,19 +943,12 @@ function contentFor(route) {
     case '/studio/': {
       return [
         h1('Studio: MM-RYTM and MM-ARP by Maudite Machine'),
+        STUDIO_PAGE.download ? `<p>${a('Download the VST3 plugins (Mac and Windows, free)', `${SITE}${STUDIO_PAGE.download}`)}</p>` : '',
         STUDIO_PAGE.lead ? p(STUDIO_PAGE.lead) : '',
-        ...asArray(STUDIO_PAGE.machines).map((m) =>
-          [
-            h2(`${m.name}, ${m.kind}`),
-            p(m.text),
-            m.download ? `<p>${a(`Download the ${m.name} VST3 (Mac and Windows, free)`, `${SITE}${m.download}`)}</p>` : '',
-            m.page ? `<p>${a(`${m.name} plugin page`, `${SITE}${m.page}`)}</p>` : '',
-          ].join(''),
-        ),
+        ...asArray(STUDIO_PAGE.machines).map((m) => [h2(`${m.name}, ${m.kind}`), p(m.text)].join('')),
+        STUDIO_PAGE.details ? `<p>${a('MM-RYTM and MM-ARP plugin details', `${SITE}${STUDIO_PAGE.details}`)}</p>` : '',
         `<p>${a('MM-STUDIO: play the machines in your browser', `${SITE}/mm-studio/`)}</p>`,
         STUDIO.setup ? h2('The setup') + p(STUDIO.setup) : '',
-        STUDIO.lessons.length ? h2('Ableton Live lessons') + STUDIO.lessons.map(p).join('') : '',
-        `<p>${a('Ask about a lesson', `${SITE}/contact/`)}</p>`,
         STUDIO.print ? h2('Print and merch production') + p(STUDIO.print) + (MASSIVE_HREF ? `<p>${a('massivemedias.com', MASSIVE_HREF)}</p>` : '') : '',
       ].join('');
     }
@@ -1666,24 +1654,25 @@ const writePage = (dirRel, html) => {
 };
 
 /** Les plugins (2026-11-25) : un SoftwareApplication gratuit (offre a 0), ses systemes, l'auteur. */
-function vstJsonLd(route, url, description) {
-  const pg = VST_PAGES[VST_ROUTE[route]] ?? {};
-  const v = vstOf(pg.plugin);
-  const os = asArray(v.platforms).length ? asArray(v.platforms).map((x) => String(x).replace(/ \(beta\)$/, '')) : ['macOS'];
-  return ld({
-    '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    name: v.name,
-    applicationCategory: 'MultimediaApplication',
-    applicationSubCategory: 'VST3 plugin',
-    operatingSystem: os.join(', '),
-    description,
-    url,
-    image: `${SITE}${pg.image ?? ''}`,
-    isAccessibleForFree: true,
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-    author: { '@type': 'MusicGroup', name: 'Maudite Machine', url: `${SITE}/` },
-  });
+function vstJsonLd(url) {
+  return VST_PAGES.map((pg) => {
+    const v = vstOf(pg.plugin);
+    const os = asArray(v.platforms).length ? asArray(v.platforms).map((x) => String(x).replace(/ \(beta\)$/, '')) : ['macOS'];
+    return ld({
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: v.name ?? pg.name,
+      applicationCategory: 'MultimediaApplication',
+      applicationSubCategory: 'VST3 plugin',
+      operatingSystem: os.join(', '),
+      description: pg.lead,
+      url,
+      image: `${SITE}${pg.image ?? ''}`,
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      author: { '@type': 'MusicGroup', name: 'Maudite Machine', url: `${SITE}/` },
+    });
+  }).join('');
 }
 
 for (const route of ROUTES) {
@@ -1713,7 +1702,7 @@ for (const route of ROUTES) {
   if (route === '/mixtapes/') html = toHead(html, mixtapesJsonLd());
   if (route === '/contact/') html = toHead(html, contactJsonLd(url, title, description));
   if (route === '/radar/') html = toHead(html, radarJsonLd(url, title, description));
-  if (VST_ROUTE[route]) html = toHead(html, vstJsonLd(route, url, description));
+  if (route === '/vst3/') html = toHead(html, vstJsonLd(url));
 
   writePage(route.replace(/^\//, ''), html);
 }
@@ -1786,6 +1775,9 @@ const REDIRECTS = [
   ['v2/radar', '/radar/'],
   // MM-DECKS retire du site (2026-11-28) : ses pages renvoient a MM-STUDIO
   ...DECKS_GONE.map(([from, to]) => [from.replace(/^\/|\/$/g, ''), to]),
+  // Une seule page pour les deux plugins (2026-12-01)
+  ['mm-rytm', '/vst3/'],
+  ['mm-arp', '/vst3/'],
 ];
 for (const [from, to] of REDIRECTS) {
   if (existsSync(join(DIST, from, 'index.html'))) continue;

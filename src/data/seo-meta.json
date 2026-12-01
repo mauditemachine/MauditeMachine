@@ -42,7 +42,7 @@
     },
     "/studio": {
       "title": "Studio: MM-RYTM, MM-ARP and Free VST3 | Maudite Machine",
-      "description": "The Maudite Machine studio: the MM-RYTM drum machine and MM-ARP synth as free VST3 plugins for Mac and Windows, and Ableton Live lessons with Mika."
+      "description": "The Maudite Machine studio: the MM-RYTM drum machine and MM-ARP synth as free VST3 plugins for Mac and Windows."
     },
     "/radar": {
       "title": "Radar: New Releases Picked by Maudite Machine",
@@ -52,13 +52,9 @@
       "title": "Studio Plugins & Synthesizers | Maudite Machine",
       "description": "Virtual instruments and audio plugins in Maudite Machine studio setup: analog synthesizers, dynamic compressors, saturation and spatial modulation."
     },
-    "/mm-rytm": {
-      "title": "MM-RYTM, Free Drum Machine VST3 Plugin (Mac and Windows) | Maudite Machine",
-      "description": "MM-RYTM is a free drum machine VST3 plugin for Mac and Windows by Maudite Machine: 16 tracks, synth and sample layers, parameter locks, conditional trigs, FX and LFOs. Play it in your browser or get it by email."
-    },
-    "/mm-arp": {
-      "title": "MM-ARP, Free Synth and Arpeggiator VST3 Plugin for Mac | Maudite Machine",
-      "description": "MM-ARP is a free synth and arpeggiator VST3 plugin for Mac by Maudite Machine: two oscillators, a sub, a ladder filter, chord pads, chorus, delay and reverb. Play it online or get it by email."
+    "/vst3": {
+      "title": "MM-RYTM and MM-ARP, Free VST3 Plugins (Mac and Windows) | Maudite Machine",
+      "description": "MM-RYTM drum machine and MM-ARP synth and arpeggiator: free VST3 plugins for Mac and Windows by Maudite Machine. 16 tracks, parameter locks, ladder filter, chord pads, FX. Free download."
     },
     "/mm-rytm/play": {
       "title": "MM-RYTM, Play the Plugin in Your Browser | Maudite Machine",
@@ -112,7 +108,7 @@
     },
     "/studio": {
       "title": "Studio : MM-RYTM, MM-ARP et VST3 gratuits | Maudite Machine",
-      "description": "Le studio de Maudite Machine : la boîte à rythmes MM-RYTM et le synthé MM-ARP en plugins VST3 gratuits pour Mac et Windows et les cours Ableton Live avec Mika."
+      "description": "Le studio de Maudite Machine : la boîte à rythmes MM-RYTM et le synthé MM-ARP en plugins VST3 gratuits pour Mac et Windows."
     },
     "/radar": {
       "title": "Radar : nouveautés choisies par Maudite Machine",
@@ -166,7 +162,7 @@
     },
     "/studio": {
       "title": "Estudio: MM-RYTM, MM-ARP y VST3 gratis | Maudite Machine",
-      "description": "El estudio de Maudite Machine: la caja de ritmos MM-RYTM y el sintetizador MM-ARP como plugins VST3 gratis para Mac y Windows y clases de Ableton Live con Mika."
+      "description": "El estudio de Maudite Machine: la caja de ritmos MM-RYTM y el sintetizador MM-ARP como plugins VST3 gratis para Mac y Windows."
     },
     "/radar": {
       "title": "Radar: novedades elegidas por Maudite Machine",

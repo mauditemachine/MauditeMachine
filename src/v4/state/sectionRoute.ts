@@ -21,10 +21,12 @@ export const SECTION_ROUTES: Readonly<Partial<Record<SectionId, string>>> = {
   contact: '/contact/',
   merch: '/merch/',
   studio: '/studio/',
-  // Les pages des plugins (2026-11-25) : presentation, VST3 gratuit, la machine en ligne
-  mmrytm: '/mm-rytm/',
-  mmarp: '/mm-arp/',
+  // La page des plugins (2026-12-01, Mika : "une seule page details pour les deux plugins") : MM-RYTM et MM-ARP
+  vst3: '/vst3/',
 };
+
+/** Les anciennes pages des plugins (2026-11-25 au 2026-12-01) ouvrent la page commune. */
+const OLD_ROUTES: Readonly<Record<string, SectionId>> = { '/mm-rytm/': 'vst3', '/mm-arp/': 'vst3' };
 
 /** Les sections que l'on ouvre en ouvrant d'abord la machine (puces du PCB). */
 export const HOOD_SECTIONS: readonly SectionId[] = ['goodies', 'merch', 'studio'];
@@ -40,6 +42,7 @@ export function sectionFromPath(path: string): SectionId | null {
   // ne fait pas la difference)
   const p = (path.endsWith('/') ? path : `${path}/`).toLowerCase();
   for (const [id, route] of Object.entries(SECTION_ROUTES)) if (route === p) return id as SectionId;
+  if (OLD_ROUTES[p]) return OLD_ROUTES[p];
   if (/^\/tracks\/[a-z0-9-]+\/$/.test(p)) return 'tracks';
   return null;
 }

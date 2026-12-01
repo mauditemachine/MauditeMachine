@@ -39,7 +39,7 @@ export type PageLinkId = PageId | 'studio' | 'goodies';
  * leur plugin (PluginPage.tsx) ; GOODIES (tout ce qui est gratuit, les machines a jouer comprises) passe en grand
  * titre, avec son badge FREE. Les machines a jouer : les pastilles RYTM / ARP / DECKS de l'en-tete et GOODIES.
  * 2026-11-28 (Mika : "faut reunir rytm arp et deckmix dans Studio !") : MM-RYTM et MM-ARP laissent la place a STUDIO
- * (Studio.tsx : les trois machines et les VST3 a telecharger) ; /mm-rytm/ et /mm-arp/ restent, ouvertes depuis STUDIO.
+ * (Studio.tsx : les trois machines et les VST3 a telecharger) ; /vst3/ (les deux plugins) s'ouvre depuis STUDIO.
  */
 /** Les liens du menu qui ouvrent une section (et pas une page de la machine, actions.page). */
 export const isSectionLink = (id: PageLinkId): boolean => id === 'studio' || id === 'goodies';

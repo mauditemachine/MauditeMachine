@@ -18,8 +18,8 @@ import './webplugin.css';
 export type WebPluginKind = 'rytm' | 'arp';
 
 const INFO: Record<WebPluginKind, { name: string; title: string; vst: string; phone: string; play: string; download: string }> = {
-  rytm: { name: 'MM-RYTM', title: 'MM-RYTM, play the plugin in your browser | Maudite Machine', vst: '/mm-rytm/', phone: '/?m=mm-rytm', play: '/mm-rytm/play/', download: '/download/?p=rytm' },
-  arp: { name: 'MM-ARP', title: 'MM-ARP, play the plugin in your browser | Maudite Machine', vst: '/mm-arp/', phone: '/?m=mm-arp', play: '/mm-arp/play/', download: '/download/?p=arp' },
+  rytm: { name: 'MM-RYTM', title: 'MM-RYTM, play the plugin in your browser | Maudite Machine', vst: '/vst3/', phone: '/?m=mm-rytm', play: '/mm-rytm/play/', download: '/download/?p=rytm' },
+  arp: { name: 'MM-ARP', title: 'MM-ARP, play the plugin in your browser | Maudite Machine', vst: '/vst3/', phone: '/?m=mm-arp', play: '/mm-arp/play/', download: '/download/?p=arp' },
 };
 
 const desktop = (): boolean => {

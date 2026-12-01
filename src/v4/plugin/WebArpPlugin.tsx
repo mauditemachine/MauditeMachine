@@ -34,7 +34,7 @@ const Notice: React.FC = () => {
   if (st === 'unavailable')
     return (
       <span className="mm-webplugin-notice" data-warn="1" role="status">
-        The MM-ARP sound engine is not available yet. The face works; for the sound, <a href="/mm-arp/">get the VST3, free</a>.
+        The MM-ARP sound engine is not available yet. The face works; for the sound, <a href="/vst3/">get the VST3, free</a>.
       </span>
     );
   if (st === 'error')

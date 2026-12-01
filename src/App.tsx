@@ -107,6 +107,7 @@ export default function App() {
           <Route path="/merch" element={lazyEl(<V4App />)} />
           <Route path="/studio" element={lazyEl(<V4App />)} />
           {/* 2026-11-25 : les pages des plugins (sections de la machine) et les plugins MM-RYTM et MM-ARP en entier dans le navigateur */}
+          <Route path="/vst3" element={lazyEl(<V4App />)} />
           <Route path="/mm-rytm" element={lazyEl(<V4App />)} />
           <Route path="/mm-arp" element={lazyEl(<V4App />)} />
           <Route path="/mm-rytm/play" element={lazyEl(<WebRytmPlugin />)} />

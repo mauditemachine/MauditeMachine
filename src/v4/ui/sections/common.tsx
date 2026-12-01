@@ -26,7 +26,7 @@ export interface SectionProps {
 export const tabOf = (focusable: boolean): number => (focusable ? 0 : -1);
 
 /** Les pages rangees sous une autre (fil d'Ariane) : les plugins sous STUDIO. */
-const CRUMB_PARENT: Partial<Record<SectionId, SectionId>> = { mmrytm: 'studio', mmarp: 'studio' };
+const CRUMB_PARENT: Partial<Record<SectionId, SectionId>> = { vst3: 'studio' };
 
 const cap = (t: string): string => t.charAt(0) + t.slice(1).toLowerCase();
 
