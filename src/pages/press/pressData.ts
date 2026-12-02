@@ -4,14 +4,11 @@
  * de /press/ (public/press/), les vignettes WebP dans public/press/thumbs/.
  */
 
-/**
- * La video en tete de page (YouTube) : le set le plus recent. 2026-12-02 : Mika veut le set de Soiree Versatile ; en
- * attendant son lien (absent de la chaine publique), le dernier set publie, Groove & Bass 2026.
- */
+/** La video en tete de page (YouTube) : le set a Soiree Versatile (2026-12-02, lien de Mika). */
 export const VIDEO: { id: string; title: string; meta: string } | null = {
-  id: '4bmpR6F6FPc',
-  title: 'Live at Groove & Bass 2026, Groove Town stage',
-  meta: 'DJ set · Mixtape 39',
+  id: 'k2U750XBmUs',
+  title: 'Live at Soirée Versatile, Montréal',
+  meta: 'DJ set · Deep, dark and melodic indie dance',
 };
 
 export const PRESS_LEAD = 'Press kit, tech rider, hi-res photos, logos and artwork. Free to use for press, promoters and venues.';
