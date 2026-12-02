@@ -117,7 +117,7 @@ export const SiteShell: React.FC<{ current: string; children: React.ReactNode }>
         <footer className="mms-foot">
           <a href="/contact/">Booking</a>
           <a href="/techrider/">Tech rider</a>
-          <a href="/press/">Press</a>
+          <a href="/presskit/">Press</a>
           <a href="/">MM-STUDIO</a>
         </footer>
       </main>

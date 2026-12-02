@@ -40,6 +40,8 @@ const ShowsStandalone = React.lazy(() => import('./pages/shows/ShowsPage'));
 const GoodiesStandalone = React.lazy(() => import('./pages/goodies/GoodiesPage'));
 // Tracks et Mixtapes (2026-11-28, Mika : "une page dedie pour les track et mixtape") : page a part, sans three
 const MusicStandalone = React.lazy(() => import('./pages/music/MusicPage'));
+// PRESS (2026-12-02, Mika : "une page pleine page pour la presse") : page a part, sans three
+const PressStandalone = React.lazy(() => import('./pages/press/PressPage'));
 
 // Admin panels : lazy load (panels internes, ~1750 lignes hors du chunk principal)
 const Admin = React.lazy(() => import('./components/Admin'));
@@ -83,7 +85,7 @@ export default function App() {
           <Route path="/radar" element={lazyEl(<V2RadarPage />)} />
           <Route path="/techrider" element={lazyEl(<V2TechRiderPage />)} />
           {/* 2026-10-01 : la machine, et le press kit par-dessus (src/v4) */}
-          <Route path="/presskit" element={lazyEl(<V4App />)} />
+          <Route path="/presskit" element={lazyEl(<PressStandalone />)} />
           <Route path="/v3" element={lazyEl(<V3App />)} />
           {/* Compat : les liens /v4 deja partages menent a l'accueil */}
           <Route path="/v4" element={<Navigate to="/" replace />} />

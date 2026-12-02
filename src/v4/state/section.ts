@@ -10,7 +10,8 @@
 import type { SectionId } from '../theme';
 
 /** Les sections devenues des pages a part, hors de la machine : leur adresse. */
-const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/', tracks: '/tracks/', mixtapes: '/mixtapes/' };
+// PRESS aussi (2026-12-02, Mika : "faudrait avoir une page pleine page pour la presse", src/pages/press/PressPage.tsx)
+const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/', tracks: '/tracks/', mixtapes: '/mixtapes/', press: '/presskit/' };
 
 let current: SectionId | null = null;
 /** changements depuis le chargement (revue) */

@@ -115,7 +115,7 @@ const ROUTES = ['/techrider/', '/presskit/', '/tracks/', '/mixtapes/', '/shows/'
  * rendu est le meme partout : leur texte reste a cote de #root.
  */
 /** Les pages du site hors de la machine (2026-11-27, src/pages/site/SiteShell.tsx) : #seo-static garde, sans coquille. */
-const SITE_PAGES = new Set(['/shows/', '/goodies/', '/tracks/', '/mixtapes/']);
+const SITE_PAGES = new Set(['/shows/', '/goodies/', '/tracks/', '/mixtapes/', '/presskit/']);
 const REACT_PAGES = new Set(['/techrider/', '/radar/', '/plugins/', '/mm-rytm/play/', '/mm-arp/play/']);
 
 const indexPath = join(DIST, 'index.html');
