@@ -8,12 +8,17 @@
  * /mm-rytm/play/ ou /mm-arp/play/ (plugin/WebPlugin.tsx), selon la machine visee. Les sections (Studio, Press, Contact...)
  * restent ouvertes par-dessus la table comme avant. Au telephone, rien ne change : les versions light.
  * ?light=1 garde la table sur ordi (retenu pour l'onglet) ; ?debug=1 aussi (les sondes).
+ *
+ * 2026-12-03 (Mika : "je ne veux plus le popup a droite .. je veux que RYTM s'affiche en grand ... et pour le contenu du
+ * popup genre Download VST3 ca doit etre aussi en haut .. et pareil pour ARP") : sur ordi, STUDIO (/studio/, le menu, le
+ * bouton VST3) ne s'ouvre plus en panneau sur la table : il part lui aussi vers le plugin entier, dont l'en-tete porte
+ * DOWNLOAD VST3 et DETAILS (/vst3/).
  */
 
 import { arrival } from './arrival';
 import { focus } from './focus';
 import { presskit } from './presskit';
-import { section } from './section';
+import { section, sendSectionTo } from './section';
 import { sectionFromPath } from './sectionRoute';
 import { COARSE_QUERY, MOBILE_QUERY, PLUGIN, PRESSKIT_ROUTE } from '../theme';
 import { PLUGIN_WEB } from '../theme/base';
@@ -50,13 +55,15 @@ export const FULL_DESKTOP: boolean = (() => {
   return isDesktop() && !lightKept();
 })();
 
-/** La table serait-elle a l'ecran, seule ? (ni l'arrivee avant la machine, ni une section, ni le press kit) */
+/** La table serait-elle a l'ecran, seule ? (ni l'arrivee avant la machine, ni une section sauf STUDIO, ni le press kit) */
 function tableAlone(): boolean {
   const p = arrival.get();
   if (p === 'logo' || p === 'menu') return false;
-  if (section.get() !== null || presskit.get()) return false;
+  const s = section.get();
+  if ((s !== null && s !== 'studio') || presskit.get()) return false;
   const path = window.location.pathname;
-  if (sectionFromPath(path) !== null || PRESSKIT_ROUTE.re.test(path)) return false;
+  const fromPath = sectionFromPath(path);
+  if ((fromPath !== null && fromPath !== 'studio') || PRESSKIT_ROUTE.re.test(path)) return false;
   return true;
 }
 
@@ -66,6 +73,8 @@ let installed = false;
 export function installFullPlugins(): () => void {
   if (!FULL_DESKTOP || installed) return () => {};
   installed = true;
+  // STUDIO (le menu, le bouton VST3) part droit vers le plugin entier, sans montrer le panneau sur la table
+  sendSectionTo('studio', fullPluginUrl(null));
   let timer = 0;
   let gone = false;
   // Un temps de grace : un choix du menu ferme l'arrivee puis ouvre sa section (pas de depart entre les deux)
@@ -75,7 +84,9 @@ export function installFullPlugins(): () => void {
       if (gone || !tableAlone()) return;
       gone = true;
       const q = new URLSearchParams(window.location.search).get('m');
-      const m = q === 'arp' || q === 'mm-arp' || q === 'voy' ? 'voy' : q ? 'mm808' : focus.machine();
+      // STUDIO ouvre MM-RYTM (le premier des deux), sauf ?m=arp
+      const studio = section.get() === 'studio' || sectionFromPath(window.location.pathname) === 'studio';
+      const m = q === 'arp' || q === 'mm-arp' || q === 'voy' ? 'voy' : q || studio ? 'mm808' : focus.machine();
       window.location.replace(fullPluginUrl(m));
     }, 160);
   };

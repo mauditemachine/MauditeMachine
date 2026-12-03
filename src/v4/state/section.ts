@@ -13,6 +13,11 @@ import type { SectionId } from '../theme';
 // PRESS aussi (2026-12-02, Mika : "faudrait avoir une page pleine page pour la presse", src/pages/press/PressPage.tsx)
 const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/', tracks: '/tracks/', mixtapes: '/mixtapes/', press: '/presskit/' };
 
+/** Une section qui part vers une page sur cet ecran seulement (STUDIO -> le plugin entier sur ordi, state/fullPlugins.ts). */
+export function sendSectionTo(s: SectionId, page: string): void {
+  STANDALONE[s] = page;
+}
+
 let current: SectionId | null = null;
 /** changements depuis le chargement (revue) */
 let changes = 0;

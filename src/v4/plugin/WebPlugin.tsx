@@ -31,10 +31,11 @@ const desktop = (): boolean => {
 };
 
 /** Les pages du site (le meme menu que pages/site/SiteShell.tsx SITE_NAV). */
+// STUDIO, sur ordi, c'est le plugin entier (2026-12-03, state/fullPlugins.ts) : le lien y va droit, sans repasser par la table
 const NAV: readonly [string, string][] = [
   ['Tracks', '/tracks/'],
   ['Mixtapes', '/mixtapes/'],
-  ['Studio', '/studio/'],
+  ['Studio', '/mm-rytm/play/'],
   ['Goodies', '/goodies/'],
   ['Shows', '/shows/'],
   ['Press', '/presskit/'],
@@ -46,6 +47,8 @@ const NAV: readonly [string, string][] = [
  * les full plugins et mettre dans le header pour le telecharger je ne veux pas de popup par dessus") : le logo, RYTM /
  * ARP (l'autre plugin), l'etat du son (dans l'en-tete, plus de bulle sur la face), DOWNLOAD VST3 (droit a /download/)
  * et le MENU du site. Rien ne se pose sur la face.
+ * 2026-12-03 (Mika : "je ne veux plus le popup a droite ... le contenu du popup genre Download VST3 ca doit etre aussi en
+ * haut") : le contenu du panneau STUDIO monte ici, DOWNLOAD VST3 en orange (comme STUDIO) et DETAILS (/vst3/).
  */
 const Bar: React.FC<{ kind: WebPluginKind; notice?: React.ReactNode }> = ({ kind, notice }) => {
   const p = INFO[kind];
@@ -77,6 +80,9 @@ const Bar: React.FC<{ kind: WebPluginKind; notice?: React.ReactNode }> = ({ kind
             <path d="M12 3.5v12M6.5 10l5.5 5.5 5.5-5.5M4 20.5h16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           Download VST3
+        </a>
+        <a className="mm-webplugin-details" href={p.vst}>
+          Details
         </a>
         <button
           type="button"

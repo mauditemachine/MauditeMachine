@@ -103,16 +103,34 @@ html.mm-webplugin-page #root {
   height: 34px;
   padding: 0 16px;
   border-radius: 999px;
-  background: #f2c230;
-  color: #0b0b0c;
+  background: #ff6a13;
+  color: #fff;
   font-weight: 800;
   white-space: nowrap;
 }
 
 .mm-webplugin-bar .mm-webplugin-get:hover,
 .mm-webplugin-bar .mm-webplugin-get:focus-visible {
-  background: #ff6a13;
-  color: #fff;
+  background: #f2c230;
+  color: #0b0b0c;
+}
+
+/* DETAILS (2026-12-03) : la page des deux plugins, a cote de DOWNLOAD VST3, le meme contour que MENU */
+.mm-webplugin-bar .mm-webplugin-details {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid rgba(246, 241, 231, 0.22);
+  border-radius: 999px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mm-webplugin-bar .mm-webplugin-details:hover,
+.mm-webplugin-bar .mm-webplugin-details:focus-visible {
+  border-color: #f6f1e7;
 }
 
 .mm-webplugin-burger {
