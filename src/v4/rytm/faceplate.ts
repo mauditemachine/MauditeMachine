@@ -432,9 +432,13 @@ const keyRect = (cls: Dt2KeyClass, cx: number, cy: number): FpRect => ({ x: cx -
  * (FUNC TRK PTN MUTE SOLO) se cale sur les rangees de la face : les touches de page, celles sous l'ecran, le transport, les
  * deux rangees de TRIG. Le crossfader et ses scenes prennent la place des fleches et de PAGE (DT2_FACEPLATE.scenes).
  */
-export const PLUGIN_GONE: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(IN_PLUGIN ? ['kbd', 'ptnpage'] : []);
+// 2026-12-06 (Mika : "YES et NO ne servent strictement a rien puisque nous sommes a la souris", "le metronome on s'en fout",
+// "je veux ouvrir le panneau OPEN a la place des boutons YES et NO") : ni YES, ni NO, ni TEMPO ; les quatre touches qui
+// restent et OPEN s'etalent sur la rangee, OPEN a la place de YES
+export const PLUGIN_GONE: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(IN_PLUGIN ? ['kbd', 'ptnpage', 'tempo', 'yes', 'no'] : []);
+const ROW5 = (i: number): { cx: number; cy: number } => ({ cx: 42.5 + (i * (148 - 42.5)) / 4, cy: 82.5 });
 const PLUGIN_KEY_AT: Partial<Record<Dt2ButtonId, { cx: number; cy: number }>> = IN_PLUGIN
-  ? { trk: { cx: 19, cy: 82.5 }, ptn: { cx: 19, cy: 99.5 }, mute: { cx: 19, cy: 120.5 }, solo: { cx: 19, cy: 142.5 } }
+  ? { trk: { cx: 19, cy: 82.5 }, ptn: { cx: 19, cy: 99.5 }, mute: { cx: 19, cy: 120.5 }, solo: { cx: 19, cy: 142.5 }, preset: ROW5(0), random: ROW5(1), settings: ROW5(2), sounds: ROW5(3), open: ROW5(4) }
   : {};
 
 /** Les 27 touches dans l'ordre de lecture de la face (celui de DT2_BUTTONS, l'ordre de tabulation des jumeaux en derive). */
@@ -450,6 +454,9 @@ const PLUGIN_KEY_WORDS: Partial<Record<Dt2ButtonId, { legend: string; func: stri
       ptn: { legend: 'PTN', func: '', title: 'Pattern (PTN): the 16 patterns on the steps' },
       // 2026-11-19 (Mika : "appelle le LFO sur la machine, pas MOD") : la page des deux LFO (2/2 : VAR) ; sa fonction, MIXER
       mod: { legend: 'LFO', func: 'MIXER', title: 'LFO: the two LFOs of the track (LFO 2/2: VAR)' },
+      // 2026-12-06 (Mika : "le bouton function je l'aime pas ... mets-le dans un bouton FCT") : une touche sobre, la liste des
+      // fonctions (state/fctMenu.ts)
+      func: { legend: 'FCT', func: '', title: 'FCT: the second functions of the keys, in a list' },
     }
   : {};
 const DT2_KEYS: readonly Dt2Key[] = DT2_BUTTONS.filter((b) => !PLUGIN_GONE.has(b.id)).map((b) => ({

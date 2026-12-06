@@ -155,8 +155,17 @@ export function closeSection(): void {
  * ouvrent les sous-pages plein ecran (plugin/v3/Overlay.tsx) au lieu du capot ; null : le capot (le site).
  */
 let openHook: (() => void) | null = null;
-export function setOpenHook(fn: (() => void) | null): void {
+let openPageHook: ((page: string) => void) | null = null;
+export function setOpenHook(fn: (() => void) | null, page: ((page: string) => void) | null = null): void {
   openHook = fn;
+  openPageHook = page;
+}
+/** Le plugin (2026-12-06) : une page d'OPEN par son nom (LFO...) ; false hors du plugin. */
+export function openPluginPage(page: string): boolean {
+  if (!openPageHook) return false;
+  resume();
+  openPageHook(page);
+  return true;
 }
 
 export function openToggle(stage: Stage | null = null, which: MachineId = hoodMachine()): boolean {

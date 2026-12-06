@@ -66,6 +66,7 @@
  * des autres pages et des autres voix ne se liraient pas au doigt).
  */
 
+import { fctMenu } from '../state/fctMenu';
 import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   anyDial,
@@ -1577,7 +1578,11 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
       if (h && h.kind === 'func') {
         stage.orbit.claim(e.pointerId);
         const d0 = downs.get(e.pointerId);
-        if (d0 && !d0.info) {
+        // Le plugin (2026-12-06) : FCT, un clic ouvre la liste des fonctions (state/fctMenu.ts), sans mode FUNC
+        if (d0 && !d0.info && IN_PLUGIN) {
+          fctMenu.toggle();
+          stage.pressFaceKey('func');
+        } else if (d0 && !d0.info) {
           d0.funcSrc = `ptr:${e.pointerId}`;
           funcDown(d0.funcSrc, e.timeStamp || performance.now());
           stage.pressFaceKey('func');

@@ -23,6 +23,8 @@ import { TRK_HINT_MS } from './tracks';
 import { pageKeyBody } from './pages';
 import { soundBrowserOpen } from '../browser';
 import { presetTurns } from '../presets';
+import { IN_PLUGIN } from '../../pluginMode';
+import { openPluginPage } from '../nav';
 
 export const FUNC_LOCKED = 'FUNC LOCKED: + KEYS · NO: OFF';
 export const funcSay = (text: string): void => {
@@ -49,6 +51,11 @@ export const PAGE_BTN: Readonly<Partial<Record<RytmPageId, FpButtonId>>> = { tri
  */
 export function dtPageKeyFirst(id: RytmPageId, stage: Stage | null): boolean {
   if (!funcTake()) {
+    // Le plugin (2026-12-06, Mika : "le LFO je veux pas le bouton la, je veux la page LFO") : LFO ouvre la page LFO d'OPEN
+    if (id === 'mod' && IN_PLUGIN && openPluginPage('LFO')) {
+      stage?.pressFaceKey('pkey-mod');
+      return true;
+    }
     // MOD rappuye sur le MIXER (FUNC + MOD) : l'onglet suivant, LEVELS puis MASTER
     if (id === 'mod' && rytmPage.get().page === 'mixer' && rytmPage.get().view === 'page' && !presetMode.on('mm808') && editor.get() !== 'mm808') {
       stage?.pressFaceKey('pkey-mod');

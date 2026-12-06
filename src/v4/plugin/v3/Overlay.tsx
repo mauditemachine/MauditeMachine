@@ -14,7 +14,7 @@ import { Chassis, useView } from './Chrome';
 import { Menu } from './Menu';
 import { OpenPage } from './Open';
 import aluDarkUrl from './img/alu-dark.jpg';
-import { view } from './view';
+import { view, type Page } from './view';
 import './v3.css';
 
 const W = 1400;
@@ -52,7 +52,10 @@ export const OpenOverlay: React.FC = () => {
   const v = useView();
   const z = useZoom();
   useEffect(() => {
-    setOpenHook(() => view.toggle());
+    setOpenHook(
+      () => view.toggle(),
+      (p) => view.open(p as Page),
+    );
     return () => setOpenHook(null);
   }, []);
   // O : les sous-pages (la derniere vue) ; Echap : le menu, puis la page se ferment (avant les raccourcis de la machine)

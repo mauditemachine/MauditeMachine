@@ -583,6 +583,8 @@ export class RytmFaceKeys {
   private look(i: number): Look {
     const none: Look = { fill: 0, tone: 'dred', glow: 0, led: 0, ledTone: 'red' };
     const red: Look = { fill: 1, tone: 'dred', glow: 1, led: 1, ledTone: 'red' };
+    // Le plugin (2026-12-06) : FCT, une touche comme les autres (Mika : "sobre"), rouge tant que FUNC est tenue (Maj)
+    if (i === FUNC && IN_PLUGIN) return this.func !== 'off' ? red : none;
     if (i === FUNC) {
       // Le capuchon orange en permanence ; son temoin blanc : tenue, plein ; gardee (une tape, deux), il clignote
       const on = this.func !== 'off';
@@ -659,7 +661,7 @@ export class RytmFaceKeys {
     if (this.ledScale === 1 && this.backlight) return s;
     const k = this.ledScale;
     // FUNC : son capuchon orange (son dessus et sa lueur en noir) reste tel quel, seul son temoin suit LED INTENSITY
-    if (i === FUNC) return { ...s, led: s.led * k };
+    if (i === FUNC && !IN_PLUGIN) return { ...s, led: s.led * k };
     return { ...s, fill: this.backlight ? s.fill : 0, glow: this.backlight ? s.glow * k : 0, led: s.led * k };
   }
 

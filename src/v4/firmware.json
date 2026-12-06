@@ -1,8 +1,8 @@
 {
   "mm808": {
     "name": "MM-RYTM",
-    "version": "7.6",
-    "fingerprint": "sha256:c0c64199e43ba087d5db43d3949cb645aaa6fe54f0ea9392716e1fbd216103a7",
+    "version": "7.7",
+    "fingerprint": "sha256:1c4b02c9eb2920d5fe7d78b403b03cd2e30631dc349896ba199a788e7c991a87",
     "history": [
       { "version": "3.0", "date": "2026-10-08", "note": "machine Elektron, pages, P-LOCK" },
       { "version": "4.0", "date": "2026-10-27", "note": "face V.4.0 256 x 156 mm, ecran 4.3 pouces, 8 potards, 12 touches, sans pads" },
@@ -30,7 +30,8 @@
       { "version": "7.3", "date": "2026-11-16", "note": "telephone : moins de charge pendant la lecture avec MM-ARP (la machine cachee ne fait plus rendre d'images, les reglages tournes au doigt sont regroupes)", "sha": "c603f74" },
       { "version": "7.4", "date": "2026-12-06", "note": "plugin MM-RYTM : face B, OPEN facon MM-ARP, knobs Moog, PAGE 64 pas, COND simple", "sha": "73a2c695" },
       { "version": "7.5", "date": "2026-12-06", "note": "retours du 6 dec : MUTE/SOLO par piste, cases FX cliquables, anneaux ARC, DISTO en 4 etapes, envois en knobs, DELAY rempli, plus de police a points", "sha": "6214dada" },
-      { "version": "7.6", "date": "2026-12-06", "note": "velocite = luminosite des pas, Maj+clic selection/copie des pas, HELL sur SEND FX", "sha": "57868592" }
+      { "version": "7.6", "date": "2026-12-06", "note": "velocite = luminosite des pas, Maj+clic selection/copie des pas, HELL sur SEND FX", "sha": "57868592" },
+      { "version": "7.7", "date": "2026-12-06", "note": "FCT sobre a la place de FUNC, plus de YES NO TEMPO, OPEN a la place de YES, LFO ouvre la page LFO, plus d'onglets en haut", "sha": "3860c288" }
     ]
   },
   "voy": {

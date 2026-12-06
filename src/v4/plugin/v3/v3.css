@@ -1241,3 +1241,68 @@
   outline: 2px dashed var(--acc);
   outline-offset: 3px;
 }
+
+/* FCT (2026-12-06) : la liste des fonctions, sobre, aux couleurs des touches de la face */
+.mm3-fctwrap {
+  z-index: 30;
+}
+.mm3-fctveil {
+  background: transparent;
+}
+.mm3-fct {
+  width: 560px;
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2a2727, #201e1e);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.mm3-fcthead {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #e6e6e6;
+  margin-bottom: 10px;
+}
+.mm3-fcthead span {
+  font-weight: 500;
+  color: #7c7775;
+  letter-spacing: 0.16em;
+}
+.mm3-fctgrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.mm3-fcttitle {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #7c7775;
+  padding: 0 0 6px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 4px;
+}
+.mm3-fctrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #d8d4d2;
+  cursor: pointer;
+}
+.mm3-fctrow em {
+  font-style: normal;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: #6c6765;
+}
+.mm3-fctrow:hover {
+  background: #3a3636;
+  color: #fff;
+}
+.mm3-fctrow:hover em {
+  color: var(--acc);
+}

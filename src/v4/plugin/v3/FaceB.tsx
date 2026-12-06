@@ -16,7 +16,7 @@ import { pluginMidi } from '../../state/pluginMidi';
 import { Confirm, useMidi, useMidiDrag } from './Library';
 import { Steps, type RowLay } from './Steps';
 import { Key, useTick } from './ui';
-import { TABS, view, type Page } from './view';
+import { view } from './view';
 import { Brand, useView } from './Chrome';
 
 /** La fenetre de la face B, en unites (px a 1600 de large) : le bandeau, la face 3D, la barre du bas. */
@@ -76,8 +76,6 @@ export const FaceRow: React.FC<{ k: number }> = ({ k }) => (
   </div>
 );
 
-const FACE_TABS: readonly Page[] = [...TABS, 'LIBRARY', 'MIDI'];
-
 /** Le nombre de notes de la pattern (ce que DRAG MIDI emporte). */
 function noteCount(): number {
   const p = pattern.get();
@@ -111,36 +109,8 @@ export const FaceChrome: React.FC<{
       >
         <div className="mm3-fbbar" style={{ left: 0, top: 0, width: FB.w, height: FB.head }} />
         <Brand x={26} cy={FB.head / 2} k={1.2} />
-        <div
-          className="mm3-note"
-          style={{
-            left: 500,
-            top: 20,
-            fontSize: 9,
-            color: 'var(--acc)',
-            letterSpacing: '.2em',
-          }}
-        >
-          OPEN ›
-        </div>
-        <div className="mm3-tabs mm3-fbtabs" style={{ left: 556, top: 12 }} role="tablist" aria-label="OPEN pages">
-          {FACE_TABS.map((t) => (
-            <div
-              key={t}
-              className={`mm3-tab${v.page === t ? ' on' : ''}`}
-              role="tab"
-              aria-selected={v.page === t}
-              title={`OPEN: ${t}`}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                view.open(t);
-              }}
-            >
-              {t}
-            </div>
-          ))}
-        </div>
+        {/* 2026-12-06 (Mika : "les boutons du haut je suis pas fan") : plus d'onglets d'OPEN dans le bandeau, la touche OPEN
+            ouvre le panneau, qui a les siens */}
         <div
           className={`mm3-btn${v.menu ? ' on' : ''}`}
           style={{ left: 1536, top: 10, width: 40, height: 30 }}
