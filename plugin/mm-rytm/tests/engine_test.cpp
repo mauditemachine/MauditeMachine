@@ -69,6 +69,7 @@ static mm::LiveHit live(const mm::PlayState& ps, int t) {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // rien de perdu si le test plante (Windows : sortie dans un tuyau)
     const int n = 4800;
     std::vector<float> L(n), R(n);
     auto clear = [&] {
