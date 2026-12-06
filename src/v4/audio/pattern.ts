@@ -40,7 +40,7 @@ import { IN_PLUGIN } from '../pluginMode';
 import { TRACK_KEYS, isLegacyTrack, type PatternSetup, type StoredPatternMore, type TrackKey } from './tracks';
 import { anyLocks, cleanLocks, NO_LOCKS, withLock, withoutLock, type LockKey, type Locks } from './locks';
 import { NO_SCENES, cleanScenes, clearScene, sameScenes, toStored, withScene, withoutScene, type SceneId, type SceneSet, type StoredScenes } from '../rytm/sceneData';
-import { NO_TRIGS, anyTrigs, cleanTrigs, sameTrigs, withTrig, type TrigParam, type TrigSet } from './trig';
+import { NO_TRIGS, anyTrigs, cleanTrigs, condSnap, sameTrigs, trigValue, withTrig, type TrigParam, type TrigSet } from './trig';
 
 // Huit voix (2026-10-05), dans l'ordre des pads : BD SD CH OH en haut, CP TOM HT CY dessous
 export const INSTRUMENTS: readonly Inst[] = ['BD', 'SD', 'CH', 'OH', 'CP', 'TOM', 'HT', 'CY'];
@@ -711,11 +711,11 @@ let moreState: StoredPatternMore | null = stored.legacy ? null : validateMore(st
 let scenesState: SceneSet = stored.legacy ? NO_SCENES : validateScenes(stored.raw);
 const emptyPageSteps = (): Steps => Object.fromEntries(INSTRUMENTS.map((k) => [k, EMPTY_ROW])) as Steps;
 /**
- * Le plugin (2026-11-09, Mika : "une page = 16 steps c'est tout") : un pattern de 16 pas au plus, une seule page ; un
- * pattern plus long d'avant se lit sur ses 16 premiers pas. Le site garde ses 64 pas et ses quatre pages.
+ * Le plugin (2026-11-09, Mika : "une page = 16 steps c'est tout") : un pattern de 16 pas au plus. 2026-12-06 (Mika : "PAGE
+ * c'est pour extend le sequenceur") : comme le site, jusqu'a quatre pages de 16 pas (64), gardees avec le pattern.
  */
-const MAX_STEPS = IN_PLUGIN ? 16 : 64;
-const MAX_PAGES = IN_PLUGIN ? 1 : 4;
+const MAX_STEPS = 64;
+const MAX_PAGES = 4;
 let stepCountVal = typeof moreState?.setup?.len === 'number' && moreState.setup.len >= 1 && moreState.setup.len <= 64 ? Math.min(MAX_STEPS, Math.round(moreState.setup.len)) : 16;
 let pageCountVal: 1 | 2 | 3 | 4 = Math.ceil(stepCountVal / 16) as 1 | 2 | 3 | 4;
 let editPageIdx: 0 | 1 | 2 | 3 = 0;
@@ -723,6 +723,50 @@ let editPageIdx: 0 | 1 | 2 | 3 = 0;
 let loopPageIdx: -1 | 0 | 1 | 2 | 3 = -1;
 let pageSteps: [Steps, Steps, Steps, Steps] = [{ ...state.steps }, emptyPageSteps(), emptyPageSteps(), emptyPageSteps()];
 const pageHasHits = (s: Steps): boolean => TRACK_KEYS.some((k) => /[1-9]/.test(s[k] ?? ''));
+
+/** Les pages 2 a 4 d'un pattern, gardees avec lui (2026-12-06) : par piste, les pas des pages 2..n bout a bout (16 par page). */
+export type PagesRows = Partial<Record<TrackKey, string>>;
+/** Ce qu'un pattern de plus d'une page garde a cote de ses 16 premiers pas : sa longueur et ses pages 2 a 4. */
+export interface PagesMore {
+  len: number;
+  pages?: PagesRows;
+}
+function encodePages(src: readonly Steps[], n: number): PagesRows | undefined {
+  if (n <= 1) return undefined;
+  const out: PagesRows = {};
+  for (const k of TRACK_KEYS) {
+    const row = src.slice(1, n).map((pg) => pg[k] ?? EMPTY_ROW).join('');
+    if (/[1-9]/.test(row)) out[k] = row;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+/** Les pages 2 a 4 lues (une piste absente : vide). */
+export function decodePages(rows: PagesRows | undefined): [Steps, Steps, Steps] {
+  const out: [Steps, Steps, Steps] = [emptyPageSteps(), emptyPageSteps(), emptyPageSteps()];
+  if (!rows) return out;
+  for (const [k, v] of Object.entries(rows)) {
+    if (typeof v !== 'string' || !(TRACK_KEYS as readonly string[]).includes(k)) continue;
+    for (let p = 0; p < 3; p += 1) {
+      const chunk = v.slice(p * STEP_COUNT, (p + 1) * STEP_COUNT);
+      if (/^[0-9]{16}$/.test(chunk)) (out[p] as Record<string, string>)[k] = chunk;
+    }
+  }
+  return out;
+}
+if (moreState?.pages && stepCountVal > STEP_COUNT) {
+  const [a, b, c] = decodePages(moreState.pages);
+  pageSteps = [pageSteps[0], a, b, c];
+}
+/** Ce que la sauvegarde garde : les 16 premiers pas dans le motif (quelle que soit la page editee), les autres pages a cote. */
+const page0State = (): PatternState => (editPageIdx === 0 ? state : { ...state, steps: pageSteps[0] });
+function moreForSave(): StoredPatternMore | null {
+  const pages = encodePages(pageSteps, pageCountVal);
+  if (!moreState && !pages) return null;
+  const out: StoredPatternMore = { ...(moreState ?? {}) };
+  if (pages) out.pages = pages;
+  else delete out.pages;
+  return Object.keys(out).length > 0 ? out : null;
+}
 const listeners = new Set<() => void>();
 const fxListeners = new Set<() => void>();
 const sceneListeners = new Set<(at?: number) => void>();
@@ -734,7 +778,7 @@ function scheduleSave(): void {
   if (saveTimer !== 0) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     saveTimer = 0;
-    save(state, fxState, state.locks, scenesState, state.pmutes, state.trigs, moreState);
+    save(page0State(), fxState, state.locks, scenesState, state.pmutes, state.trigs, moreForSave());
   }, SAVE_DEBOUNCE_MS);
 }
 
@@ -743,7 +787,7 @@ function flush(): void {
   if (saveTimer === 0) return;
   window.clearTimeout(saveTimer);
   saveTimer = 0;
-  save(state, fxState, state.locks, scenesState, state.pmutes, state.trigs, moreState);
+  save(page0State(), fxState, state.locks, scenesState, state.pmutes, state.trigs, moreForSave());
 }
 
 function commit(next: PatternState, persist: boolean): void {
@@ -992,6 +1036,11 @@ export const pattern = {
   },
   /** Un verrou sur des pas d'une voix (2026-10-08, audio/locks.ts) : la valeur du domaine, ou le son (snd). */
   setLock(inst: TrackKey, steps: readonly number[], key: LockKey, v: number | string): void {
+    // La COND simple du plugin (audio/trig.ts COND_SIMPLE)
+    if (IN_PLUGIN && key === 'cond' && typeof v === 'number' && steps.length > 0) {
+      const cur = Number(state.locks[inst]?.[steps[0]]?.cond ?? 0);
+      v = condSnap(Number.isFinite(cur) ? cur : 0, v);
+    }
     const locks = withLock(state.locks, inst, steps, key, v);
     if (JSON.stringify(locks[inst]) === JSON.stringify(state.locks[inst])) return;
     commit({ ...state, locks }, true);
@@ -1025,9 +1074,34 @@ export const pattern = {
     if (b !== state.bpm) commit({ ...state, bpm: b }, keep);
     else if (keep) scheduleSave();
   },
-  serialize: (): StoredPattern => serialize(state, fxState, state.locks, scenesState, state.pmutes, state.trigs, moreState),
+  serialize: (): StoredPattern => serialize(page0State(), fxState, state.locks, scenesState, state.pmutes, state.trigs, moreForSave()),
+  /** Les 16 premiers pas (la page 1), quelle que soit la page editee : ce que l'emplacement du pattern garde (state/patterns.ts). */
+  page0Steps: (): Steps => (editPageIdx === 0 ? state.steps : pageSteps[0]),
+  /** La longueur et les pages 2 a 4 du pattern, s'il fait plus de 16 pas ; null sinon. */
+  pagesMore: (): PagesMore | null => {
+    if (stepCountVal <= STEP_COUNT) return null;
+    const pages = encodePages(pageSteps.map((pg, i) => (i === editPageIdx ? state.steps : pg)), pageCountVal);
+    return pages ? { len: stepCountVal, pages } : { len: stepCountVal };
+  },
+  /** Pose la longueur et les pages 2 a 4 d'un pattern (apres replace : un autre emplacement, un preset) ; null : 16 pas. */
+  loadPages(m: PagesMore | null): void {
+    if (!m || !(m.len > STEP_COUNT)) return;
+    const len = Math.max(1, Math.min(MAX_STEPS, Math.round(m.len)));
+    const [a, b, c] = decodePages(m.pages);
+    if (editPageIdx !== 0) {
+      editPageIdx = 0;
+      state = { ...state, steps: normSteps({ ...pageSteps[0] }) };
+    }
+    pageSteps = [pageSteps[0], a, b, c];
+    stepCountVal = len;
+    pageCountVal = Math.ceil(len / 16) as 1 | 2 | 3 | 4;
+    moreState = { ...(moreState ?? {}), setup: { ...(moreState?.setup ?? { mode: 'ptn' }), len } };
+    scheduleSave();
+    emit();
+  },
   /** Un reglage de trig par defaut d'une voix (V.5.1, la page TRIG sans pas tenu) ; rien ne part si rien ne change. */
   setTrig(inst: TrackKey, p: TrigParam, v: number): void {
+    if (IN_PLUGIN && p === 'cond') v = condSnap(trigValue(state.trigs, inst, 'cond'), v);
     const next = withTrig(state.trigs, inst, p, v);
     if (sameTrigs(next, state.trigs)) return;
     commit({ ...state, trigs: anyTrigs(next) ? next : NO_TRIGS }, true);

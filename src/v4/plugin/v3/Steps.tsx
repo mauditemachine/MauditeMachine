@@ -14,6 +14,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { muteStepHold, muteView, perfPadDown, perfPadUp, performPads, rytmLockEnter, stepLockRight, stepMuteHold, stepSoloPick, stepToggle, trackMuteFlip, trackSelect } from '../../actions';
 import { trigWrite } from '../../actions/internal/keys60';
 import { undo } from '../../state/undo';
+import { lcdMessage } from '../../state/lcdMessage';
 import { liveOn } from '../../actions/live';
 import { trackKeyOn, trackStepNow } from '../../actions/trackSpan';
 import { lockOf } from '../../audio/locks';
@@ -84,7 +85,8 @@ export function setStepVel(i: number, v: number): void {
 function headNow(t: TrackKey): number {
   if (extHead.active()) {
     const g = trackStepNow(t);
-    return g >= 0 ? g % 16 : -1;
+    // La tete sur la page affichee seulement (PAGE, 2026-12-06)
+    return g >= 0 && Math.floor(g / 16) === pattern.editPage() ? g % 16 : -1;
   }
   return playhead.get();
 }
@@ -323,7 +325,7 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
               <b style={{ width: `${Math.round((v / 9) * 100)}%` }} />
             </div>
           )}
-          <div className="num">{i + 1}</div>
+          <div className="num">{pattern.editPage() * 16 + i + 1}</div>
         </>
       );
     }
@@ -386,7 +388,7 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
       {keys}
       {[0, 1, 2, 3].map((g) => (
         <div key={g} className="mm3-bracket" style={{ left: X0 + g * 4 * P + 4, top: lay.brY, width: 4 * P - 16 }}>
-          <span>{perf ? ['CUTS', 'CUTS', 'REPEAT · LOW CUT', 'THROWS · TAPE'][g] : mute ? 'MUTE' : solo ? 'SOLO' : `BEAT ${g + 1}`}</span>
+          <span>{perf ? ['CUTS', 'CUTS', 'REPEAT · LOW CUT', 'THROWS · TAPE'][g] : mute ? 'MUTE' : solo ? 'SOLO' : `BEAT ${pattern.editPage() * 4 + g + 1}`}</span>
         </div>
       ))}
       <StepFoot t={t} lay={lay} />
@@ -412,14 +414,103 @@ const StepFoot: React.FC<{ t: TrackKey; lay: RowLay }> = ({ t, lay }) => {
           </>
         )}
       </div>
-      <div className="mm3-note" style={{ left: lay.x1 - (lay.faceB ? 8 : 0), top: lay.noteY, transform: 'translateX(-100%)' }}>
-        <i>●</i> P-LOCK &nbsp; <i>1:2</i> CONDITION &nbsp; <b>▬</b> VELOCITY
-      </div>
+      {lay.faceB ? (
+        <PageBar lay={lay} />
+      ) : (
+        <div className="mm3-note" style={{ left: lay.x1, top: lay.noteY, transform: 'translateX(-100%)' }}>
+          <i>●</i> P-LOCK &nbsp; <i>1:2</i> CONDITION &nbsp; <b>▬</b> VELOCITY
+        </div>
+      )}
       {!lay.faceB && (
         <div className="mm3-note" style={{ left: lay.x1, top: lay.noteY + 26, transform: 'translateX(-100%)', color: '#6a6a6a', fontSize: 7 }}>
           MM-RYTM V3 · 2026
         </div>
       )}
+    </>
+  );
+};
+
+/** La page que le moteur joue (0 a 3), -1 a l'arret : la boucle d'image, un rendu seulement quand elle change. */
+function usePlayingPage(): number {
+  const [pg, setPg] = useState(-1);
+  useEffect(() => {
+    let raf = 0;
+    let last = -2;
+    const loop = (): void => {
+      const h = extHead.get();
+      const now = h && h.step >= 0 ? Math.floor(h.step / 16) : -1;
+      if (now !== last) {
+        last = now;
+        setPg(now);
+      }
+      raf = window.requestAnimationFrame(loop);
+    };
+    raf = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+  return pg;
+}
+
+/**
+ * PAGE (2026-12-06, Mika : "PAGE c'est pour extend le sequenceur") : les quatre pages de 16 pas du pattern, comme les
+ * Elektron. Une page allumee fait partie du pattern : un clic la montre sur les 16 pas (on l'edite) ; une page eteinte (+) :
+ * un clic allonge le pattern jusqu'a elle (ses pas vides recoivent une copie de la page 1) et la montre ; un clic droit sur
+ * une page raccourcit le pattern avant elle. La page qui joue a son point ; la longueur est dans PATTERN n STEPS.
+ */
+const PageBar: React.FC<{ lay: RowLay }> = ({ lay }) => {
+  useSyncExternalStore(pattern.subscribe, () => `${pattern.stepCount()}:${pattern.editPage()}`);
+  const playing = usePlayingPage();
+  const n = pattern.pageCount();
+  const ed = pattern.editPage();
+  const W = 58;
+  const H = 26;
+  const GAP = 6;
+  const x0 = lay.x1 - 8 - 4 * W - 3 * GAP;
+  const y = lay.noteY - 8;
+  const show = (p: 0 | 1 | 2 | 3): void => {
+    pattern.setEditPage(p);
+    dtFace.setPtnPage(p);
+  };
+  return (
+    <>
+      <div className="mm3-note" style={{ left: x0 - 10, top: lay.noteY, transform: 'translateX(-100%)' }}>
+        <b>PAGE</b> · CLICK + : <i>ADD 16 STEPS</i> · RIGHT CLICK : <i>REMOVE</i>
+      </div>
+      {([0, 1, 2, 3] as const).map((p) => {
+        const on = p < n;
+        const cls = `mm3-page${on ? ' on' : ' add'}${p === ed ? ' sel' : ''}${on && playing === p ? ' play' : ''}`;
+        return (
+          <div
+            key={p}
+            className={cls}
+            style={{ left: x0 + p * (W + GAP), top: y, width: W, height: H }}
+            role="button"
+            aria-label={on ? `Page ${p + 1}, steps ${p * 16 + 1} to ${p * 16 + 16}` : `Add page ${p + 1}`}
+            title={on ? `Page ${p + 1}: steps ${p * 16 + 1}-${p * 16 + 16} · right click: remove from here` : `Extend the pattern to ${(p + 1) * 16} steps`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              if (!on) {
+                undo.boundary('mm808', 'step');
+                pattern.setPageCount((p + 1) as 1 | 2 | 3 | 4);
+                lcdMessage.show(`LENGTH: ${(p + 1) * 16} STEPS (${p + 1} PAGES)`, 1400, true);
+              }
+              show(p);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (p === 0 || !on) return;
+              undo.boundary('mm808', 'step');
+              if (ed >= p) show((p - 1) as 0 | 1 | 2 | 3);
+              pattern.setPageCount(p as 1 | 2 | 3 | 4);
+              lcdMessage.show(`LENGTH: ${p * 16} STEPS (${p} ${p > 1 ? 'PAGES' : 'PAGE'})`, 1400, true);
+            }}
+          >
+            <span className="pn">{on ? p + 1 : '+'}</span>
+            <span className="pr">{on ? `${p * 16 + 1}-${p * 16 + 16}` : `${(p + 1) * 16}`}</span>
+          </div>
+        );
+      })}
     </>
   );
 };

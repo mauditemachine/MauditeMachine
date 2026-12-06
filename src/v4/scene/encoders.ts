@@ -43,6 +43,7 @@ import { COLOR, DT_FACE, DT_HEX, ENCODER, FACE_KNOBS, GLOBAL_ENCODERS, HOVER_LIG
 import type { HotspotDef } from './hit';
 import { albedoRgb, paintLinear, paintSolid } from './materials';
 import { IN_PLUGIN } from '../pluginMode';
+import { VKnobSet, onVKnobLoad, vknobLoaded } from '../plugin/arp/vknob';
 import { KNOB_LOOK, baseGrey, capGrey, gripRadius, streak } from '../rytm/knobLook';
 
 const DEG = Math.PI / 180;
@@ -378,6 +379,10 @@ export interface EncodersInfo {
   hover: number[];
 }
 
+/** Les knobs PNG du plugin : leur hauteur au-dessus du panneau, leur rayon (une part du dedans de l'anneau). */
+export const VKNOB_Y = 0.012;
+export const VKNOB_FILL = 0.9;
+
 export class Encoders {
   /** les huit encodeurs (au telephone aussi depuis le 2026-10-19) */
   readonly mesh: InstancedMesh;
@@ -391,6 +396,14 @@ export class Encoders {
   private hoverMask = 0;
   /** les anneaux de valeur (2026-10-27, la face V.4.0 du desktop) ; null au telephone */
   readonly rings: InstancedMesh | null = null;
+  /**
+   * Les knobs Moog du plugin (2026-12-06, Mika : "Est ce que je pourrais avoir des knobs Moog comme ARP ? vraiment bonne
+   * qualite") : les PNG du MM-ARP (plugin/arp/vknob.ts, k1), couches sur le panneau a la place des potards 3D (caches une
+   * fois les PNG la), dans l'anneau de valeur. null hors du plugin.
+   */
+  readonly vk: VKnobSet | null = null;
+  /** appele quand les PNG arrivent (la scene redessine) */
+  onSwap: (() => void) | null = null;
   private ringMat: MeshBasicMaterial | null = null;
   /** la course que montre chaque anneau (NaN : pas encore peint) et la part allumee de chaque segment */
   private ringT = new Float32Array(FACE_KNOBS.length).fill(Number.NaN);
@@ -434,6 +447,23 @@ export class Encoders {
       this.place(i);
     }
     this.skirts.instanceMatrix.needsUpdate = true;
+    if (IN_PLUGIN) {
+      const vk = new VKnobSet('k1', n);
+      for (let i = 0; i < n; i += 1) {
+        const p = FACE_KNOBS[i];
+        vk.place(i, p.x, VKNOB_Y, p.z, KNOB_RING.r0 * VKNOB_FILL);
+        vk.setAngle(i, this.angle[i]);
+      }
+      (this as { vk: VKnobSet | null }).vk = vk;
+      const swap = (): void => {
+        const on = vknobLoaded();
+        this.mesh.visible = !on;
+        this.skirts.visible = !on;
+        this.onSwap?.();
+      };
+      onVKnobLoad(swap);
+      swap();
+    }
     // Une couleur par instance (le survol, 2026-10-22) : blanche, la teinte des sommets
     for (let i = 0; i < n; i += 1) {
       this.mesh.setColorAt(i, tint.setScalar(1));
@@ -565,7 +595,8 @@ export class Encoders {
 
   /** Les maillages a poser sur le plateau. */
   objects(): Object3D[] {
-    return this.rings ? [this.mesh, this.skirts, this.rings] : [this.mesh, this.skirts];
+    const vk = this.vk ? this.vk.meshes : [];
+    return this.rings ? [this.mesh, this.skirts, this.rings, ...vk] : [this.mesh, this.skirts, ...vk];
   }
 
   private index(id: FaceKnobId): number {
@@ -578,6 +609,7 @@ export class Encoders {
     const p = FACE_KNOBS[i];
     this.mesh.setMatrixAt(i, m4.compose(pos.set(p.x, 0, p.z), quat, scl.setScalar(p.s)));
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.vk?.setAngle(i, this.angle[i]);
   }
 
   /** Course t (0 a 1) -> angle ; true s'il faut une frame. */

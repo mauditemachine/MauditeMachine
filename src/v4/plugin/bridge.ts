@@ -30,7 +30,7 @@ import { CONDS, TRIG_DEF, clampTrig, trigNow, type TrigParam } from '../audio/tr
 import { activeLfos, LFO_DESTS, LFO_MODES, LFO_WAVES } from '../audio/lfo';
 import { cutHz, filterIndex, resoQ } from '../audio/voicelaw';
 import { liveNeeds } from '../audio/seqhit';
-import { pattern, VEL_GAIN, velocity, type Steps } from '../audio/pattern';
+import { decodePages, pattern, VEL_GAIN, velocity, type Steps } from '../audio/pattern';
 import { tracks, TRACK_KEYS, TRACK_NAMES, typedFamily, type TrackKey } from '../audio/tracks';
 import { KIT_FAMILIES } from '../audio/kitlaw';
 import { setPluginSamples } from '../audio/samples';
@@ -262,12 +262,13 @@ function curSrc(): PatSrc {
 /** Un autre emplacement, tel qu'il sera pose (state/patterns.ts apply) : ses 16 pas, ses verrous, ses trigs, ses scenes. */
 function slotSrc(i: number): PatSrc {
   const st = patterns.get();
-  const empty = patterns.stepsOf(-1);
+  const more = patterns.moreOf(i);
+  const [p2, p3, p4] = decodePages(more?.pages);
   return {
     slot: i,
-    len: 16,
+    len: more?.len ?? 16,
     loop: -1,
-    pages: [patterns.stepsOf(i), empty, empty, empty],
+    pages: [patterns.stepsOf(i), p2, p3, p4],
     locks: patterns.locksOf(i),
     trigs: st.trigs[i] ?? null,
     pmutes: st.pmutes[i] ?? [],

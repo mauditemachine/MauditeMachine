@@ -1507,10 +1507,27 @@ int main() {
         const std::vector<float> y0 = distOf(g0, 0.6);
         double maxd = 0;
         {
-            const double d = 0.6, m = 0.85 * d, k = std::pow(10.0, -9 * d / 20), pre = (1 + 12 * d) / 8;
+            // La loi de main (V.7.1, fx.ts, 2026-11-10) : trim 2 dB, pre 10^(2 d), melange 1 - (1 - d)^2, distShape, le mordant
+            const double d = 0.6, m = 1 - (1 - d) * (1 - d), k = std::pow(10.0, -2 * d / 20), pre = std::pow(10.0, 40 * d / 20);
+            auto shape = [](double u) {
+                if (u >= 0) {
+                    if (u <= 1) return u - u * u * u / 3;
+                    if (u < 2) return 0.5 + (2.0 / 3 - 0.5) * 0.5 * (1 + std::cos(3.141592653589793 * (u - 1)));
+                    return 0.5;
+                }
+                return -0.5 * std::tanh(-u / 0.5);
+            };
+            const double gDb = 8 * std::pow(d, 1.5), A = std::pow(10.0, gDb / 40), w = 2 * 3.141592653589793 * 2500 / SR;
+            const double al = std::sin(w) / (2 * 0.9), a0 = 1 + al / A;
+            const double b0 = (1 + al * A) / a0, b1 = -2 * std::cos(w) / a0, b2 = (1 - al * A) / a0, a1 = b1, a2 = (1 - al / A) / a0;
+            double z1 = 0, z2 = 0;
             for (int i = 0; i < N; ++i) {
                 const double v = x[static_cast<size_t>(i)];
-                const double ref = k * (1 - m) * v + k * m * std::tanh(8 * std::max(-1.0, std::min(1.0, pre * v)));
+                const float sh = static_cast<float>(shape(std::max(-4.0, std::min(4.0, pre * v))));
+                const double yb = b0 * sh + z1;
+                z1 = b1 * sh - a1 * yb + z2;
+                z2 = b2 * sh - a2 * yb;
+                const double ref = k * (1 - m) * v + k * m * static_cast<float>(yb);
                 maxd = std::max(maxd, std::fabs(ref - y0[static_cast<size_t>(i)]));
             }
         }

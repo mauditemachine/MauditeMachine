@@ -14,7 +14,8 @@
 
 import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three';
 import { COLOR, DT_HEX, ENCODER, HOVER_LIGHT, KNOB_RING, MATERIAL, RING_TONE, ringLit, SIDE_KNOBS, type KnobTone, type SideKnobSpec } from '../theme';
-import { encoderGeometry, encoderSkirtGeometry, moogTexture, potAngle, ringSegmentGeometry, type EncoderDims } from './encoders';
+import { VKNOB_FILL, VKNOB_Y, encoderGeometry, encoderSkirtGeometry, moogTexture, potAngle, ringSegmentGeometry, type EncoderDims } from './encoders';
+import { VKnobSet, onVKnobLoad, vknobLoaded } from '../plugin/arp/vknob';
 import { IN_PLUGIN } from '../pluginMode';
 
 const DEG = Math.PI / 180;
@@ -65,6 +66,9 @@ export class SideKnobs {
   private ringPart: Float32Array[];
   private ringTone: (KnobTone | null)[];
   private hover = -1;
+  /** Les knobs Moog du plugin (scene/encoders.ts vk) : MAIN VOLUME et LEVEL/DATA en PNG ; null hors du plugin. */
+  readonly vk: VKnobSet | null = null;
+  onSwap: (() => void) | null = null;
   private ringOff = new Color();
   private toneColor = new Map<string, Color>();
 
@@ -117,11 +121,26 @@ export class SideKnobs {
       this.rings.push(ring);
       this.place(i);
     });
+    if (IN_PLUGIN && SIDE_KNOBS.length > 0) {
+      const vk = new VKnobSet('k1', SIDE_KNOBS.length);
+      SIDE_KNOBS.forEach((s, i) => {
+        vk.place(i, s.x, VKNOB_Y, s.z, s.ring.r0 * VKNOB_FILL);
+        vk.setAngle(i, this.angle[i]);
+      });
+      (this as { vk: VKnobSet | null }).vk = vk;
+      const swap = (): void => {
+        const on = vknobLoaded();
+        for (const m of [...this.caps, ...this.skirts]) m.visible = !on;
+        this.onSwap?.();
+      };
+      onVKnobLoad(swap);
+      swap();
+    }
   }
 
   /** Les maillages a poser sur le plateau. */
   objects(): Object3D[] {
-    return [...this.caps, ...this.skirts, ...this.rings];
+    return [...this.caps, ...this.skirts, ...this.rings, ...(this.vk ? this.vk.meshes : [])];
   }
 
   index(id: SideKnobId): number {
@@ -131,6 +150,7 @@ export class SideKnobs {
   private place(i: number): void {
     const c = this.caps[i];
     if (c) c.quaternion.setFromAxisAngle(AXIS_Y, this.angle[i]);
+    this.vk?.setAngle(i, this.angle[i]);
   }
 
   private hexColor(hex: string): Color {

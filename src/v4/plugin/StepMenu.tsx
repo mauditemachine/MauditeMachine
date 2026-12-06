@@ -30,16 +30,15 @@ const RED = '#F0463C';
 const condIx = (label: string): number => Math.max(0, CONDS.findIndex((c) => c.label === label));
 /** Les COND du menu (les plus jouees) et ce qu'elles font, en clair. */
 const PLAYS: readonly { label: string; tip: string }[] = [
+  // 2026-12-06 (Mika : "juste des trucs pour 1:2 1:4 etc.") : les rapports seuls (audio/trig.ts COND_SIMPLE)
   { label: '1:2', tip: 'Plays every other loop: the 1st of every 2' },
   { label: '2:2', tip: 'Plays every other loop: the 2nd of every 2' },
+  { label: '1:3', tip: 'Plays once every 3 loops' },
   { label: '1:4', tip: 'Plays once every 4 loops: the 1st' },
   { label: '2:4', tip: 'Plays once every 4 loops: the 2nd' },
   { label: '3:4', tip: 'Plays once every 4 loops: the 3rd' },
   { label: '4:4', tip: 'Plays once every 4 loops: the 4th' },
-  { label: '1:8', tip: 'Plays once every 8 loops: the 1st' },
-  { label: '8:8', tip: 'Plays once every 8 loops: the 8th' },
-  { label: '1ST', tip: 'Plays only the first time the pattern loops' },
-  { label: '!1ST', tip: 'Plays every time except the first' },
+  { label: '1:8', tip: 'Plays once every 8 loops' },
 ];
 const RANDOM: readonly number[] = [75, 50, 25, 10];
 

@@ -128,7 +128,7 @@ const FRAME: boolean = (() => {
 })();
 
 /** Les proportions de la fenetre du VST3 (PluginEditor.cpp de plugin/mm-rytm et plugin/mm-arp, kW x kH). */
-const ASPECT: Record<WebPluginKind, number> = { rytm: 1200 / 731, arp: 1100 / 704 };
+const ASPECT: Record<WebPluginKind, number> = { rytm: 1600 / 1069, arp: 1100 / 704 };
 const BAR_H = 48;
 
 /** La place de la face sous l'en-tete : la plus grande possible aux proportions du VST3, centree, jamais coupee. */

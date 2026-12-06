@@ -72,6 +72,27 @@ function buildConds(): readonly Cond[] {
 export const CONDS: readonly Cond[] = buildConds();
 export const COND_MAX = CONDS.length - 1;
 
+/**
+ * La COND simple du plugin MM-RYTM (2026-12-06, Mika : "on doit juste avoir des trucs pour 1:2 1:4 etc.. pas forcement des
+ * trucs complexes") : le potard COND du plugin ne passe que par ces crans (NONE puis les rapports les plus joues) ; les index
+ * restent ceux de CONDS (les patterns et les presets ne changent pas).
+ */
+export const COND_SIMPLE_LABELS: readonly string[] = ['NONE', '1:2', '2:2', '1:3', '2:3', '3:3', '1:4', '2:4', '3:4', '4:4', '1:8'];
+export const COND_SIMPLE: readonly number[] = COND_SIMPLE_LABELS.map((l) => Math.max(0, CONDS.findIndex((c) => c.label === l)));
+/** Le cran simple suivant dans le sens du geste (de cur vers want) ; une valeur hors de la liste repart du cran le plus proche. */
+export function condSnap(cur: number, want: number): number {
+  const w = Math.round(want);
+  if (COND_SIMPLE.includes(w)) return w;
+  if (w === cur) return w;
+  const dir = w > cur ? 1 : -1;
+  let pos = COND_SIMPLE.indexOf(cur);
+  if (pos < 0) {
+    pos = 0;
+    for (let i = 0; i < COND_SIMPLE.length; i += 1) if (COND_SIMPLE[i] <= cur) pos = i;
+  }
+  return COND_SIMPLE[Math.max(0, Math.min(COND_SIMPLE.length - 1, pos + dir))];
+}
+
 /** Le depart de chaque reglage : LEN INF, PROB 100 %, COND NONE, uTIME 0, LFO.T ON, RTRG OFF, RATE 1/16, VFAD 0, RLEN 1 pas. */
 export const TRIG_DEF: Readonly<Record<TrigParam, number>> = { len: 12, prob: 100, cond: 0, utime: 0, lfot: 1, rtrg: 0, rate: 9, vfad: 0, rlen: 4, tlen: 0, vtun: 0, vflt: 0, vlev: 0, vpan: 0, vdec: 0, vsta: 0, vchn: 100, vsed: 0 };
 /** La course de chaque reglage (son plus petit et son plus grand cran). */

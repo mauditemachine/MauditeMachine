@@ -865,6 +865,9 @@ export class Stage {
     this.pageKeys = PORTRAIT || PAD_FACE ? new RytmPageKeys({ mobile, atlas: this.keyAtlas }) : null;
     // La face DT2 (V.6.0, ?face=dt2, cahier 2.2) : MAIN VOLUME et LEVEL/DATA dans la colonne gauche
     this.sideKnobs = DT2_FACE ? new SideKnobs({ mobile, castShadow: !mobile }) : null;
+    // Les knobs PNG du plugin : la scene redessine quand ils arrivent
+    this.encoders.onSwap = () => this.invalidate();
+    if (this.sideKnobs) this.sideKnobs.onSwap = () => this.invalidate();
     // MASTER et TEMPO sont dans l'ecran depuis le 2026-10-19 (scene/screen.ts) ; les huit encodeurs au telephone aussi
     plateau.add(
       ...(this.pads ? [this.pads.mesh, this.pads.halos, ...(this.pads.labels ? [this.pads.labels.mesh] : [])] : []),

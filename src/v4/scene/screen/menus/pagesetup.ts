@@ -9,7 +9,6 @@
  */
 
 import { clock } from '../../../audio/clock';
-import { IN_PLUGIN } from '../../../pluginMode';
 import { pattern, velocity } from '../../../audio/pattern';
 import { resume } from '../../../audio/drums';
 import { dtFace } from '../../../state/dtFace';
@@ -77,8 +76,8 @@ function setPlayMode(v: number): void {
   menuChanged();
 }
 
-// Le plugin (2026-11-09) : 16 pas au plus (audio/pattern.ts MAX_STEPS)
-const STEPS_MAX = IN_PLUGIN ? 16 : 64;
+// Le plugin (2026-11-09 : 16 pas au plus ; 2026-12-06 : 64 comme le site, audio/pattern.ts MAX_STEPS)
+const STEPS_MAX = 64;
 registerDialSpec('z:pg:len', {
   value: () => pattern.stepCount(),
   set: (v) => setStepLength(v),
@@ -87,7 +86,6 @@ registerDialSpec('z:pg:len', {
   text: (v) => `${Math.max(1, Math.min(STEPS_MAX, Math.round(v)))}`,
   unit: (v) => {
     const s = Math.max(1, Math.min(STEPS_MAX, Math.round(v)));
-    if (IN_PLUGIN) return s === 16 ? 'FULL' : `${s}/16`;
     const pg = Math.ceil(s / 16);
     return s % 16 === 0 ? `${pg} PG` : `${s % 16}/16`;
   },
