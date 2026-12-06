@@ -1224,3 +1224,20 @@
 .mm3-style.on span {
   color: #d8cc8a;
 }
+
+/* La velocite (2026-12-06, Mika : "la velocite dois changer la luminosite des touches aussi") : un voile sombre sur la
+   touche allumee, d'autant plus fort que la velocite est basse (--vel : 0 a 1, posee par Steps.tsx) */
+.mm3-step.on::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: #1a0302;
+  opacity: calc((1 - var(--vel, 1)) * 0.78);
+}
+/* Maj + clic : les pas choisis pour COPY / PASTE */
+.mm3-step.pick {
+  outline: 2px dashed var(--acc);
+  outline-offset: 3px;
+}

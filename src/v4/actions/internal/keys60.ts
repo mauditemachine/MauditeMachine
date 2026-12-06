@@ -876,8 +876,16 @@ function withRow(all: Readonly<Locks>, k: TrackKey, row: unknown): Locks {
   return out;
 }
 
+/**
+ * Les pas choisis du plugin (2026-12-06, plugin/v3/stepSel.ts : Maj + clic) : COPY copie la selection, PASTE colle les pas
+ * copies ; sans selection, COPY fait la sienne et oublie les pas copies.
+ */
+export const stepClip: { hook: { copy(): boolean; paste(): boolean; drop(): void } | null } = { hook: null };
+
 /** FUNC + REC (la face DT2) : hors REC le pattern, REC allume la rangee de la piste active ; une copie remplace la precedente. */
 export function copy60(): void {
+  if (stepClip.hook?.copy()) return;
+  stepClip.hook?.drop();
   const p = pattern.get();
   if (dtFace.rec()) {
     const k = activeTrack.get();
@@ -896,6 +904,7 @@ export function copy60(): void {
 
 /** FUNC + STOP (la face DT2) : un pattern copie remplace le courant ; une rangee va a la piste active ; une etape d'UNDO. */
 export function paste60(): void {
+  if (stepClip.hook?.paste()) return;
   const it = clipboard.get();
   const pat = clipboard.take('pattern');
   const row = clipboard.take('track');

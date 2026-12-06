@@ -548,7 +548,8 @@ const FXG: readonly PageSlot[] = [
   live('CHORUS', 'chorus', 'bar', 'all', true),
   live('DELAY', 'delay', 'bar', 'all', true),
   live('REVERB', 'reverb', 'bar', 'all', true),
-  live('STRETCH', 'stretch', 'stretch', 'all'),
+  // Le plugin (2026-12-06, Mika : "faut qu'on puisse modif le Hell") : HELL a la place de STRETCH (STRETCH reste dans OPEN > MASTER)
+  IN_PLUGIN ? live('HELL', 'z:hell' as SlotTarget, 'bar', 'all') : live('STRETCH', 'stretch', 'stretch', 'all'),
   live('SWING', 'swing', 'swing', 'all'),
   // BIT et COMP (2026-10-10, a la place de DLY TIME et DLY FB) : toute la sortie, kick compris
   live('BIT', 'bits', 'bar', 'all'),

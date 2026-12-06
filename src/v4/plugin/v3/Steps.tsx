@@ -14,6 +14,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { muteStepHold, muteView, perfPadDown, perfPadUp, performPads, rytmLockEnter, stepLockRight, stepMuteHold, stepSoloPick, stepToggle, trackMuteFlip, trackSelect } from '../../actions';
 import { trigWrite } from '../../actions/internal/keys60';
 import { undo } from '../../state/undo';
+import { stepSel } from './stepSel';
 import { lcdMessage } from '../../state/lcdMessage';
 import { liveOn } from '../../actions/live';
 import { trackKeyOn, trackStepNow } from '../../actions/trackSpan';
@@ -155,6 +156,7 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
   useSyncExternalStore(voices.subscribe, () => voices.get());
   useSyncExternalStore(dtFace.subscribe, () => `${dtFace.mute()}|${dtFace.solo()}|${dtFace.menu()}`);
   useSyncExternalStore(func.subscribe, () => func.engaged());
+  useSyncExternalStore(stepSel.subscribe, () => stepSel.get().join(','));
   const vuRefs = useRef<(HTMLElement | null)[]>([]);
   const head = useHead(t, vuRefs);
   const downs = useRef(new Map<number, Down>());
@@ -185,6 +187,12 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
     // MUTE + Maj : sa piste basculee tant que Maj reste tenue
     if (e.shiftKey && muteView() && stepMuteHold(i, null)) {
       d.taken = true;
+      return;
+    }
+    // Maj + clic (2026-12-06, Mika) : le pas choisi pour COPY / PASTE (stepSel.ts), la FUNC du clavier n'y fait rien
+    if (e.shiftKey && (!func.engaged() || func.shiftOnly()) && !muteView() && !dtFace.solo()) {
+      d.taken = true;
+      stepSel.toggle(i);
       return;
     }
     // FUNC (ou Maj), MUTE, SOLO : la tape fait la chose ; en MUTE, une tenue met la piste en SOLO
@@ -314,6 +322,7 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
       if (head === i) cls += ' ph';
       if (lk.step === i || lk.held.includes(i)) cls += ' lock';
       if (!trackKeyOn(t, i)) cls += ' out';
+      if (stepSel.has(i)) cls += ' pick';
       const cw = condWord(l);
       body = (
         <>
@@ -334,7 +343,7 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
         key={i}
         className={cls}
         data-mm3-step={i}
-        style={{ left: x, top: lay.stepY, width: P - 8, height: lay.stepH }}
+        style={{ left: x, top: lay.stepY, width: P - 8, height: lay.stepH, ...(!perf && !mute && !solo ? ({ '--vel': String(velocity(p.steps, t, i) / 9) } as React.CSSProperties) : {}) }}
         role="button"
         aria-label={`Step ${i + 1}`}
         onPointerDown={(e) => onDown(e, i)}
