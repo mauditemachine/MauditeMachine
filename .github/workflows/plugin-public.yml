@@ -12,6 +12,11 @@ name: Plugin public (MM-RYTM, MM-ARP)
 # 2026-11-25 : MM-RYTM vient du dernier build vert de main (les artefacts Mac et Windows du meme run de plugin.yml), plus
 # de la release mm-rytm-latest, que les branches de chantier ecrasent aussi (un zip public a melange un Mac d'une branche
 # de l'ARP et un Windows d'une autre). MM-ARP : sa release mm-arp-latest (seule sa branche la publie).
+# 2026-12-06 (Mika : "ca ne fonctionne pas avec le fichier downloade ! je veux que ca fonctionne !") : signature
+# Developer ID + notarisation Apple du .pkg, des que les secrets MAC_CERTS_P12 (base64 d'un .p12 avec les certificats
+# "Developer ID Application" et "Developer ID Installer"), MAC_CERTS_PASSWORD, APPLE_ID, APPLE_TEAM_ID et
+# APPLE_APP_PASSWORD (mot de passe d'app de appleid.apple.com) existent (docs/mac-signing.md). Sans eux, comme avant :
+# signature ad hoc, .pkg non signe.
 on:
   workflow_dispatch:
     inputs:
@@ -49,6 +54,11 @@ jobs:
         id: pkg
         env:
           GH_TOKEN: ${{ github.token }}
+          MAC_CERTS_P12: ${{ secrets.MAC_CERTS_P12 }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -euo pipefail
           case "$PLUGIN" in
@@ -71,6 +81,31 @@ jobs:
           ditto -x -k "in/$N-macOS.zip" work
           codesign --verify --deep --strict "work/$N/$N.vst3"
           ditto "work/$N/$N.vst3" "root/$N.vst3"
+          # Signature Developer ID (si les secrets existent) : le plugin avec le runtime durci et l'horodatage d'Apple
+          SIGN_APP=""
+          SIGN_PKG=""
+          if [ -n "${MAC_CERTS_P12:-}" ]; then
+            KC="$RUNNER_TEMP/mm-sign.keychain-db"
+            KCP="$(uuidgen)"
+            security create-keychain -p "$KCP" "$KC"
+            security set-keychain-settings -lut 21600 "$KC"
+            security unlock-keychain -p "$KCP" "$KC"
+            printf '%s' "$MAC_CERTS_P12" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+            security import "$RUNNER_TEMP/certs.p12" -k "$KC" -P "$MAC_CERTS_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/productsign
+            rm -f "$RUNNER_TEMP/certs.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCP" "$KC" >/dev/null
+            security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+            SIGN_APP="$(security find-identity -v "$KC" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+            SIGN_PKG="$(security find-identity -v "$KC" | sed -n 's/.*"\(Developer ID Installer: [^"]*\)".*/\1/p' | head -n 1)"
+            test -n "$SIGN_APP" || { echo "Certificat Developer ID Application introuvable dans MAC_CERTS_P12"; exit 1; }
+            test -n "$SIGN_PKG" || { echo "Certificat Developer ID Installer introuvable dans MAC_CERTS_P12"; exit 1; }
+            echo "Signature : $SIGN_APP / $SIGN_PKG"
+            codesign --force --deep --options runtime --timestamp --sign "$SIGN_APP" "root/$N.vst3"
+            codesign --verify --deep --strict --verbose=2 "root/$N.vst3"
+          else
+            echo "Pas de secrets de signature : .pkg non signe (signature ad hoc du plugin)"
+          fi
           # Le bundle reste ou on le pose (sinon Installer peut le deplacer vers une autre copie du meme identifiant)
           pkgbuild --analyze --root root comp.plist
           plutil -replace 0.BundleIsRelocatable -bool NO comp.plist
@@ -83,7 +118,17 @@ jobs:
           for f in welcome.html conclusion.html; do sed -e "s/@NAME@/$N/g" -e "s/@KIND@/$KIND/g" "$I/mac/$f" > "res/$f"; done
           sed -e "s/@NAME@/$N/g" -e "s/@SLUG@/mm-$PLUGIN/g" "$I/license.txt" > res/license.txt
           sed -e "s/@NAME@/$N/g" -e "s/@ID@/$ID/g" -e "s/@VER@/$VER/g" "$I/mac/distribution.xml" > distribution.xml
-          productbuild --distribution distribution.xml --resources res --package-path . "out/$N-Installer-Mac.pkg"
+          if [ -n "$SIGN_PKG" ]; then
+            productbuild --distribution distribution.xml --resources res --package-path . --sign "$SIGN_PKG" --timestamp "out/$N-Installer-Mac.pkg"
+            # Notarisation : Apple verifie le paquet, le ticket est agrafe au .pkg (le double-clic s'ouvre sans alerte)
+            xcrun notarytool submit "out/$N-Installer-Mac.pkg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait --timeout 30m
+            xcrun stapler staple "out/$N-Installer-Mac.pkg"
+            xcrun stapler validate "out/$N-Installer-Mac.pkg"
+            spctl --assess --type install --verbose=2 "out/$N-Installer-Mac.pkg"
+          else
+            productbuild --distribution distribution.xml --resources res --package-path . "out/$N-Installer-Mac.pkg"
+          fi
           # L'essai : installe sur ce Mac, au bon endroit, signature intacte
           sudo installer -pkg "out/$N-Installer-Mac.pkg" -target /
           P="/Library/Audio/Plug-Ins/VST3/$N.vst3"
