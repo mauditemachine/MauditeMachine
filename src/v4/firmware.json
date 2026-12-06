@@ -34,12 +34,13 @@
   },
   "voy": {
     "name": "MM-ARP",
-    "version": "2.6",
-    "fingerprint": "sha256:b7a3937f819526f9c83419bda17b3f4cb43e818527664eb6d6e7e997a4757878",
+    "version": "2.7",
+    "fingerprint": "sha256:8f81f65e1d07872649e4470f3ae95f944f9a47f2124dc9c77c1aa0b7e43fd6d7",
     "history": [
       { "version": "2.4", "date": "2026-11-02", "note": "logotype sous le bouton volume", "sha": "f233efd9" },
       { "version": "2.5", "date": "2026-11-03", "note": "bouton dedie preset et liste presets", "sha": "f96ca4f1" },
-      { "version": "2.6", "date": "2026-11-13", "note": "telephone : noms des accords et des boutons sur les touches, pads carres, face epuree", "sha": "e5ac5e9" }
+      { "version": "2.6", "date": "2026-11-13", "note": "telephone : noms des accords et des boutons sur les touches, pads carres, face epuree", "sha": "e5ac5e9" },
+      { "version": "2.7", "date": "2026-12-06", "note": "plus de police a points, la SF Pro Display grasse comme le MM-RYTM", "sha": "1f8047de" }
     ]
   },
   "bass": { "name": "MM-BASS", "version": "3.0", "fingerprint": "sha256:7d574b694a628af4f4001a08e03ca1a22d80e9106b0fdb946a51eb44df073ac7", "history": [] }

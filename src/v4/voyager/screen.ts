@@ -186,10 +186,11 @@ const FS = DESK
   : { head: 10.5, small: 8, tiny: 6.6, chord: 21, strip: 8, line: 8, par: 0, parRow: 0, rung: 6.2 };
 
 /** v52 (plugin MM-ARP seul, Mika choix 4A) : les grands noms et chiffres de l'ecran en afficheur a points (Doto, plugin/mm-arp/web) */
-const DOTS = `"MM Dots", ${FONT_DISPLAY}`;
+// 2026-12-06 : plus de police a points (Mika), la police des ecrans
+const DOTS = FONT_DISPLAY;
 const font = (weight: number, size: number, dots = false): string => `${weight} ${size}px ${dots && PLUGIN_ARP ? DOTS : FONT_DISPLAY}`;
 /** la graisse d'un texte en points (Doto n'est embarquee qu'en 800 et 900) ; le site garde la sienne */
-const dw = (site: number, dots: number): number => (PLUGIN_ARP ? dots : site);
+const dw = (site: number, _dots: number): number => (PLUGIN_ARP ? 700 : site);
 
 /**
  * Les degres des huit accords en fa diese mineur, et leur cle Camelot (le cercle des DJ) : ceux de la banque du moment

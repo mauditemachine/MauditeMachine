@@ -6,8 +6,11 @@
    feuilles ne compte pas. Plugin seul (.mm-plugin-arp).
    ===================================================================================================================== */
 
+/* 2026-12-06 (Mika : "de partout cette police la je suis plus fan.. trouve autre chose") : plus de points, la SF Pro
+   Display grasse, comme le MM-RYTM ; les selecteurs restent (un seul endroit a changer) */
 .mm-plugin-arp {
-  --mm-dots: 'MM Dots', 'SF Pro Display', system-ui, sans-serif;
+  --mm-dots: 'SF Pro Display', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 /* REVERB : la machine en grand, la valeur touchee */
