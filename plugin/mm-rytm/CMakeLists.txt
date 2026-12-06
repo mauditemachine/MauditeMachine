@@ -13,7 +13,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(MM_BUILD_PLUGIN "Construire le plugin JUCE (sinon : seulement le DSP et ses tests)" ON)
 
 # --- le DSP, sans JUCE ---
-add_library(mm_dsp STATIC dsp/Shots.cpp dsp/Engine.cpp dsp/Program.cpp dsp/Fx.cpp)
+add_library(mm_dsp STATIC dsp/Shots.cpp dsp/Engine.cpp dsp/Program.cpp dsp/Fx.cpp dsp/MidiExport.cpp)
 target_include_directories(mm_dsp PUBLIC dsp)
 set_target_properties(mm_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -70,8 +70,9 @@ juce_add_plugin(MM_RYTM
   NEEDS_WEBVIEW2 TRUE
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
-# Les samples de Mika (public/samples/rytm), embarques dans le binaire
-file(GLOB_RECURSE MM_SAMPLE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../public/samples/rytm/*.wav")
+# Les samples de Mika (public/samples/rytm), embarques dans le binaire ; et ceux du plugin seul (samples/<famille>/,
+# 2026-11-16 : le 808 SUB BOOM du site, rendu en fichier), le prefixe du nom dit leur famille (Bd ...)
+file(GLOB_RECURSE MM_SAMPLE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../public/samples/rytm/*.wav" "${CMAKE_CURRENT_SOURCE_DIR}/samples/*.wav")
 juce_add_binary_data(mm_samples SOURCES ${MM_SAMPLE_FILES})
 
 # La face (2026-11-08) : le build de src/v4/plugin (npm run plugin:web -> build-web), en un zip dans le binaire
@@ -89,6 +90,12 @@ endif()
 juce_add_binary_data(mm_web HEADER_NAME WebData.h NAMESPACE WebData SOURCES "${MM_WEB_ZIP}")
 
 target_sources(MM_RYTM PRIVATE src/PluginProcessor.cpp src/PluginEditor.cpp src/SampleBank.cpp)
+# Le glisser d'un fichier vers Ableton (macOS, Objective-C++ : src/MacFileDrag.mm)
+if(APPLE)
+  enable_language(OBJCXX)
+  target_sources(MM_RYTM PRIVATE src/MacFileDrag.mm)
+  target_link_libraries(MM_RYTM PRIVATE "-framework AppKit")
+endif()
 
 target_compile_definitions(MM_RYTM PUBLIC
   JUCE_WEB_BROWSER=1

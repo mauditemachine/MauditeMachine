@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 
+#include "MidiExport.h"
 #include "PluginEditor.h"
 #include "SampleBank.h"
 
@@ -7,20 +8,9 @@
 
 namespace {
 
-// GM : la note MIDI d'entree -> la piste (-1 : ignoree). Les huit premieres pistes du site, dans l'ordre BD SD CH OH CP TOM HT CY.
-int trackOfNote(int note) {
-    switch (note) {
-        case 35: case 36: return 0;
-        case 38: case 40: return 1;
-        case 42: case 44: return 2;
-        case 46: return 3;
-        case 39: return 4;
-        case 41: case 43: case 45: return 5;
-        case 47: case 48: case 50: return 6;
-        case 49: case 51: case 52: case 55: case 57: return 7;
-        default: return -1;
-    }
-}
+// La note MIDI d'entree -> la piste (-1 : ignoree) : les 16 pads d'un Drum Rack (C1 a D#2), les huit premieres pistes sur
+// leurs notes GM ; la meme table que l'export MIDI (dsp/MidiExport.h kTrackNote, 2026-11-09) : un clip exporte rejoue le plugin.
+int trackOfNote(int note) { return mm::trackOfMidiNote(note); }
 
 float dbToGain(float db) { return db <= -59.9f ? 0.f : juce::Decibels::decibelsToGain(db); }
 
@@ -98,7 +88,7 @@ void parseHit(const juce::var& o, mm::ProgHit& h) {
     h.lt = num(o, "lt", 0) != 0;
     if (const auto* sl = o.getProperty("sl", juce::var()).getArray(); sl && sl->size() >= 5) {
         h.hasSl = true;
-        h.sl = {static_cast<double>((*sl)[0]), static_cast<double>((*sl)[1]), static_cast<double>((*sl)[2]), static_cast<double>((*sl)[3]), static_cast<double>((*sl)[4])};
+        h.sl = {static_cast<double>((*sl)[0]), static_cast<double>((*sl)[1]), static_cast<double>((*sl)[2]), static_cast<double>((*sl)[3]), static_cast<double>((*sl)[4]), sl->size() >= 6 ? static_cast<double>((*sl)[5]) : 0.0};
     }
     // Les LFO : [n, spd, mult, fade, dest, wave, phase, mode, depth] aux rangs du site (dsp/Lfo.h)
     h.nlfo = 0;
@@ -128,6 +118,43 @@ void parseHit(const juce::var& o, mm::ProgHit& h) {
     h.fp = num(o, "fp", 0) != 0;
     h.lk = static_cast<int>(num(o, "lk", 0));
     h.lc = num(o, "lc", 20000);
+    // Le glissement vers le pas suivant : [LEVEL, PAN, RESO, la coupure, DIST, CHORUS, DELAY, REVERB]
+    h.sd = 0;
+    if (const auto* sv = o.getProperty("sv", juce::var()).getArray(); sv && sv->size() >= 8) {
+        auto at = [&](int i) { return static_cast<double>((*sv)[i]); };
+        // La hauteur et TONE (256, 512) : avec leurs deux valeurs seulement
+        h.sd = static_cast<int>(num(o, "sd", 0)) & (sv->size() >= 10 ? 1023 : 255);
+        h.sdLevel = juce::jlimit(0.0, 1.0, at(0));
+        h.sdPan = juce::jlimit(-1.0, 1.0, at(1));
+        h.sdReso = juce::jlimit(0.0, 1.0, at(2));
+        h.sdCut = juce::jlimit(20.0, 20000.0, at(3));
+        h.sdSl = h.hasSl ? h.sl : mm::SliceFx{};
+        h.sdSl.dist = juce::jlimit(0.0, 1.0, at(4));
+        h.sdSl.chorus = juce::jlimit(0.0, 1.0, at(5));
+        h.sdSl.delay = juce::jlimit(0.0, 1.0, at(6));
+        h.sdSl.reverb = juce::jlimit(0.0, 1.0, at(7));
+        if (sv->size() >= 10) {
+            h.sdPf = juce::jlimit(0.01, 100.0, at(8));
+            h.sdSl.tone = juce::jlimit(-1.0, 1.0, at(9));
+        }
+    }
+}
+
+// VAR (MOD 3/3) : [TUNE en demi-tons, FREQ en octaves, LEV, PAN, DEC en octaves, START, CHANCE, SEED] ; absent : aucun
+void parseVar(const juce::var& tv, mm::VarSet& v) {
+    v = mm::VarSet{};
+    const auto* a = tv.getProperty("vr", juce::var()).getArray();
+    if (!a || a->size() < 8) return;
+    auto at = [&](int i) { return static_cast<double>((*a)[i]); };
+    v.tune = juce::jlimit(0.0, 24.0, at(0));
+    v.flt = juce::jlimit(0.0, 6.0, at(1));
+    v.lev = juce::jlimit(0.0, 1.0, at(2));
+    v.pan = juce::jlimit(0.0, 1.0, at(3));
+    v.dec = juce::jlimit(0.0, 4.0, at(4));
+    v.start = juce::jlimit(0.0, 0.9, at(5));
+    v.chance = juce::jlimit(0.0, 1.0, at(6));
+    v.seed = juce::jlimit(0, 999, static_cast<int>(at(7)));
+    v.on = v.chance > 0 && (v.tune > 0 || v.flt > 0 || v.lev > 0 || v.pan > 0 || v.dec > 0 || v.start > 0);
 }
 
 // Les effets globaux du programme (pattern.fx par morph.fx, TONE et LEVEL du mix)
@@ -145,6 +172,7 @@ void parseFx(const juce::var& o, mm::GlobalFx& g) {
     g.rsize = num(o, "rsize", g.rsize);
     g.rtone = num(o, "rtone", g.rtone);
     g.rpre = num(o, "rpre", g.rpre);
+    g.rgate = num(o, "rgate", g.rgate);
     g.xtone = num(o, "xtone", g.xtone);
     g.crate = num(o, "crate", g.crate);
     g.cdepth = num(o, "cdepth", g.cdepth);
@@ -158,7 +186,36 @@ void parseFx(const juce::var& o, mm::GlobalFx& g) {
     g.chpf = num(o, "chpf", g.chpf);
     g.tone = num(o, "tone", g.tone);
     g.level = num(o, "level", g.level);
+    // HELL et la DIST facon Decapitator (2026-11-13)
+    g.hmix = num(o, "hmix", g.hmix);
+    g.hrange = num(o, "hrange", g.hrange);
+    g.hfreq = num(o, "hfreq", g.hfreq);
+    g.hphase = num(o, "hphase", g.hphase);
+    g.hside = num(o, "hside", g.hside);
+    g.hanti = num(o, "hanti", g.hanti);
+    g.htime = num(o, "htime", g.htime);
+    g.hsync = num(o, "hsync", g.hsync);
+    g.hfb = num(o, "hfb", g.hfb);
+    g.hfilt = num(o, "hfilt", g.hfilt);
+    g.hcross = num(o, "hcross", g.hcross);
+    g.hsmear = num(o, "hsmear", g.hsmear);
+    g.hlfo = num(o, "hlfo", g.hlfo);
+    g.hrate = num(o, "hrate", g.hrate);
+    g.hlsync = num(o, "hlsync", g.hlsync);
+    g.hamt = num(o, "hamt", g.hamt);
+    g.hstereo = num(o, "hstereo", g.hstereo);
+    g.xstyle = num(o, "xstyle", g.xstyle);
+    g.xtilt = num(o, "xtilt", g.xtilt);
+    g.xlow = num(o, "xlow", g.xlow);
+    g.xthump = num(o, "xthump", g.xthump);
+    g.xsteep = num(o, "xsteep", g.xsteep);
+    g.xpunish = num(o, "xpunish", g.xpunish);
+    g.xauto = num(o, "xauto", g.xauto);
+    g.xmix = num(o, "xmix", g.xmix);
+    g.xout = num(o, "xout", g.xout);
 }
+
+void parseXk(const juce::var& o, mm::Program& p);
 
 bool parseProgram(const juce::String& json, mm::Program& p) {
     const juce::var o = juce::JSON::parse(json);
@@ -185,8 +242,10 @@ bool parseProgram(const juce::String& json, mm::Program& p) {
             tr.choke = static_cast<int>(num(tv, "choke", 0));
             tr.gated = flag(tv, "gated");
             tr.kick = flag(tv, "kick");
+            tr.tlen = std::max(0, std::min(128, static_cast<int>(num(tv, "tlen", 0))));
+            parseVar(tv, tr.var);
             if (const auto* sl = tv.getProperty("sl", juce::var()).getArray(); sl && sl->size() >= 5)
-                tr.sl = {static_cast<double>((*sl)[0]), static_cast<double>((*sl)[1]), static_cast<double>((*sl)[2]), static_cast<double>((*sl)[3]), static_cast<double>((*sl)[4])};
+                tr.sl = {static_cast<double>((*sl)[0]), static_cast<double>((*sl)[1]), static_cast<double>((*sl)[2]), static_cast<double>((*sl)[3]), static_cast<double>((*sl)[4]), sl->size() >= 6 ? static_cast<double>((*sl)[5]) : 0.0};
             parseHit(tv.getProperty("live", juce::var()), tr.live);
             tr.hits.clear();
             if (const auto* hs = tv.getProperty("hits", juce::var()).getArray())
@@ -196,7 +255,68 @@ bool parseProgram(const juce::String& json, mm::Program& p) {
                     tr.hits.push_back(h);
                 }
         }
+    parseXk(o, p);
+    p.slot = std::max(0, std::min(127, static_cast<int>(num(o, "slot", 0))));
+    // Les autres patterns remplis : le kit d'ici, leurs coups, leur mute, leurs scenes
+    p.pats.clear();
+    if (const auto* ps = o.getProperty("pats", juce::var()).getArray())
+        for (const auto& pv : *ps) {
+            mm::Program q = p;
+            q.sounds.clear();
+            q.pats.clear();
+            q.slot = std::max(0, std::min(127, static_cast<int>(num(pv, "slot", 0))));
+            if (q.slot == p.slot) continue;
+            q.len = std::max(1, std::min(128, static_cast<int>(num(pv, "len", 16))));
+            q.loop = static_cast<int>(num(pv, "loop", -1));
+            if (const auto* arr = pv.getProperty("tracks", juce::var()).getArray())
+                for (int t = 0; t < std::min(mm::kProgTracks, arr->size()); ++t) {
+                    const juce::var& tv = arr->getReference(t);
+                    auto& tr = q.tracks[static_cast<size_t>(t)];
+                    tr.plays = flag(tv, "plays");
+                    tr.tlen = std::max(0, std::min(128, static_cast<int>(num(tv, "tlen", 0))));
+                    parseVar(tv, tr.var);
+                    tr.hits.clear();
+                    if (const auto* hs = tv.getProperty("hits", juce::var()).getArray())
+                        for (const auto& hv : *hs) {
+                            mm::ProgHit h;
+                            parseHit(hv, h);
+                            tr.hits.push_back(h);
+                        }
+                }
+            parseXk(pv, q);
+            p.pats.push_back(std::move(q));
+        }
     return true;
+}
+
+// Les scenes : le programme aux positions du crossfader (les memes coups, dans le meme ordre ; sinon ignorees)
+void parseXk(const juce::var& o, mm::Program& p) {
+    p.xk.clear();
+    if (const auto* xs = o.getProperty("xk", juce::var()).getArray(); xs && xs->size() >= 2) {
+        bool same = true;
+        for (const auto& xv : *xs) {
+            mm::ProgX x;
+            parseFx(xv.getProperty("fx", juce::var()), x.fx);
+            const auto* arr = xv.getProperty("tracks", juce::var()).getArray();
+            for (int t = 0; arr && t < std::min(mm::kProgTracks, arr->size()); ++t) {
+                const juce::var& tv = arr->getReference(t);
+                auto& tr = x.tracks[static_cast<size_t>(t)];
+                tr.slice = static_cast<float>(num(tv, "slice", 1));
+                if (const auto* sl = tv.getProperty("sl", juce::var()).getArray(); sl && sl->size() >= 5)
+                    tr.sl = {static_cast<double>((*sl)[0]), static_cast<double>((*sl)[1]), static_cast<double>((*sl)[2]), static_cast<double>((*sl)[3]), static_cast<double>((*sl)[4]), sl->size() >= 6 ? static_cast<double>((*sl)[5]) : 0.0};
+                parseHit(tv.getProperty("live", juce::var()), tr.live);
+                if (const auto* hs = tv.getProperty("hits", juce::var()).getArray())
+                    for (const auto& hv : *hs) {
+                        mm::ProgHit h;
+                        parseHit(hv, h);
+                        tr.hits.push_back(h);
+                    }
+                if (tr.hits.size() != p.tracks[static_cast<size_t>(t)].hits.size()) same = false;
+            }
+            p.xk.push_back(std::move(x));
+        }
+        if (!same) p.xk.clear();
+    }
 }
 
 } // namespace
@@ -221,8 +341,12 @@ std::shared_ptr<mm::RenderedSound> MMRytmProcessor::soundFor(const mm::ProgSound
     auto r = std::make_shared<mm::RenderedSound>();
     mm::ShotTweak tw = s.tw;
     const mm::SamplePcm* pcm = nullptr;
-    if (!s.sample.empty())
-        if (const auto* b = mm::SampleBank::get().byKey(juce::String(s.sample))) pcm = &b->pcm;
+    if (!s.sample.empty()) {
+        const juce::String skey(s.sample);
+        // Un sample perso (le dossier ~/Music/MM-RYTM Samples) ou un sample de la banque
+        const auto* b = mm::UserLibrary::isUserKey(skey) ? mm::UserLibrary::get().byKey(skey) : mm::SampleBank::get().byKey(skey);
+        if (b) pcm = &b->pcm;
+    }
     // Un sample absent de la banque (un sample perso du navigateur, la banque synthetisee) : la couche SAMPLE se tait
     tw.hasSample = pcm != nullptr;
     const int nv = s.variants && tw.syn > 0 ? mm::variantsOf(s.id) : 1;
@@ -236,14 +360,26 @@ std::shared_ptr<mm::RenderedSound> MMRytmProcessor::soundFor(const mm::ProgSound
 std::shared_ptr<mm::PlayState> MMRytmProcessor::buildState(const mm::Program& prog, double sr) {
     auto ps = std::make_shared<mm::PlayState>();
     ps->prog = prog;
-    // La REVERB du site (fx.ts makeImpulse, identique bit a bit) : une nouvelle reponse seulement quand sa forme change
-    const double sec = mm::FxLaws::reverbSeconds(prog.fx.rsize), hi = mm::FxLaws::reverbHiEnd(prog.fx.rtone), pre = mm::FxLaws::reverbPre(prog.fx.rpre);
-    const std::string key = juce::String(sec, 6).toStdString() + "|" + juce::String(hi, 3).toStdString() + "|" + juce::String(pre, 6).toStdString() + "|" + juce::String(sr).toStdString();
-    if (!reverbIR_ || key != reverbKey_) {
-        reverbIR_ = mm::ReverbIR::make(sec, hi, pre, sr);
-        reverbKey_ = key;
-    }
-    ps->reverbIR = reverbIR_;
+    // La REVERB du site (fx.ts makeImpulse, identique bit a bit) : une reponse par forme, gardee tant qu'un etat la joue ;
+    // les scenes : celle de chaque position du crossfader
+    std::map<std::string, std::shared_ptr<mm::ReverbIR>> used;
+    auto irFor = [&](const mm::GlobalFx& g) {
+        const double sec = mm::FxLaws::reverbSeconds(g.rsize), hi = mm::FxLaws::reverbHiEnd(g.rtone), pre = mm::FxLaws::reverbPre(g.rpre);
+        const std::string key = juce::String(sec, 6).toStdString() + "|" + juce::String(hi, 3).toStdString() + "|" + juce::String(pre, 6).toStdString() + "|" + juce::String(sr).toStdString();
+        auto it = irCache_.find(key);
+        std::shared_ptr<mm::ReverbIR> ir = it != irCache_.end() ? it->second : mm::ReverbIR::make(sec, hi, pre, sr);
+        used[key] = ir;
+        return ir;
+    };
+    ps->reverbIR = irFor(prog.fx);
+    auto irsOf = [&](const mm::Program& q) {
+        std::vector<std::shared_ptr<mm::ReverbIR>> v;
+        for (const auto& x : q.xk) v.push_back(irFor(x.fx));
+        return v;
+    };
+    ps->irKs.push_back(irsOf(prog));
+    for (const auto& q : prog.pats) ps->irKs.push_back(irsOf(q));
+    irCache_ = std::move(used);
     for (const auto& s : prog.sounds) {
         ps->sounds.push_back(soundFor(s, sr));
         ps->keys.push_back(s.key());
@@ -311,12 +447,24 @@ void MMRytmProcessor::renderLoop() {
 juce::AudioProcessorValueTreeState::ParameterLayout MMRytmProcessor::makeLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"master", 1}, "Master", juce::NormalisableRange<float>(-60, 6, 0.1f, 2.5f), 0.f));
+    // Le crossfader des scenes (2026-11-08, Octatrack) : A a 0, B a 1 ; automatisable, mappable a un controleur dans Ableton
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"xfade", 1}, "Crossfader", juce::NormalisableRange<float>(0, 1), 0.f));
+    // Le FILTER de PERFORM (2026-11-12) : un filtre DJ sur tout le mix, -1 passe-bas ... 0 ouvert ... 1 passe-haut ; mappable
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"filter", 1}, "Filter", juce::NormalisableRange<float>(-1, 1), 0.f));
+    // Le SIDECHAIN de PERFORM : le mix (sauf le kick) pompe a chaque temps, 0 a 1 ; mappable
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"side", 1}, "Sidechain", juce::NormalisableRange<float>(0, 1), 0.f));
+    // Le MIX de HELL (2026-11-13, Mika : "ajoute le MIX de HELL dans Ableton") : le retour de HELL, 0 a 1 ; automatisable, mappable
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"hell", 1}, "Hell Mix", juce::NormalisableRange<float>(0, 1), 0.75f));
     return layout;
 }
 
 MMRytmProcessor::MMRytmProcessor()
     : AudioProcessor(BusesProperties().withOutput("Main", juce::AudioChannelSet::stereo(), true)), apvts(*this, nullptr, "MMRYTM", makeLayout()) {
     master_ = apvts.getRawParameterValue("master");
+    xfade_ = apvts.getRawParameterValue("xfade");
+    filter_ = apvts.getRawParameterValue("filter");
+    side_ = apvts.getRawParameterValue("side");
+    hell_ = apvts.getRawParameterValue("hell");
     renderer_ = std::make_unique<Renderer>(*this);
     renderer_->startThread(juce::Thread::Priority::normal);
 }
@@ -336,7 +484,41 @@ void MMRytmProcessor::faceProgram(const juce::String& json) {
         programJson_ = json;
         pendingProgram_ = std::move(p);
     }
+    progVer_.fetch_add(1, std::memory_order_relaxed);
     renderer_->wake.signal();
+}
+
+// L'export MIDI (2026-11-09) : le pattern que joue le moteur (son emplacement, celui de la face ou l'un des autres du
+// programme), rejoue par dsp/MidiExport.cpp ; un emplacement vide : aucune note.
+MMRytmProcessor::MidiExport MMRytmProcessor::exportMidi() const {
+    MidiExport out;
+    juce::String json;
+    {
+        std::lock_guard<std::mutex> lk(mx_);
+        json = programJson_;
+    }
+    mm::Program p;
+    if (json.isEmpty() || !parseProgram(json, p)) return out;
+    const int playing = engine_.fbPat.load();
+    const mm::Program* use = &p;
+    if (playing >= 0 && playing != p.slot) {
+        use = nullptr;
+        for (const auto& q : p.pats)
+            if (q.slot == playing) use = &q;
+    }
+    out.slot = use ? use->slot : (playing >= 0 ? playing : p.slot);
+    out.name = "MM-RYTM " + juce::String(mm::slotName(out.slot));
+    if (!use) {
+        out.ok = true;
+        return out;
+    }
+    const auto r = mm::exportPattern(*use);
+    out.ok = true;
+    out.steps = r.steps;
+    out.notes = static_cast<int>(r.notes.size());
+    out.capped = r.capped;
+    out.bytes = mm::writeSmf(r, p.bpm, out.name.toStdString());
+    return out;
 }
 
 void MMRytmProcessor::faceState(const juce::String& lsJson) {
@@ -379,13 +561,64 @@ void MMRytmProcessor::faceHit(const juce::var& o) {
 
 void MMRytmProcessor::faceRun(bool on) { runInternal_.store(on); }
 
+void MMRytmProcessor::facePtn(const juce::var& o) {
+    std::array<int, 64> chain{};
+    int n = 0;
+    if (const auto* arr = o.getProperty("chain", juce::var()).getArray())
+        for (const auto& v : *arr)
+            if (n < static_cast<int>(chain.size())) chain[static_cast<size_t>(n++)] = juce::jlimit(0, 127, static_cast<int>(v));
+    engine_.queuePatterns(static_cast<int>(num(o, "next", -1)), chain.data(), n);
+}
+
+void MMRytmProcessor::faceXf(float x) {
+    if (auto* prm = apvts.getParameter("xfade")) {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, x));
+        prm->endChangeGesture();
+    }
+}
+
+void MMRytmProcessor::faceFilter(float v) {
+    if (auto* prm = apvts.getParameter("filter")) {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost(prm->convertTo0to1(juce::jlimit(-1.f, 1.f, v)));
+        prm->endChangeGesture();
+    }
+}
+
+void MMRytmProcessor::faceSide(float v) {
+    if (auto* prm = apvts.getParameter("side")) {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, v));
+        prm->endChangeGesture();
+    }
+}
+
+void MMRytmProcessor::faceHell(float v) {
+    if (auto* prm = apvts.getParameter("hell")) {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, v));
+        prm->endChangeGesture();
+    }
+}
+
+void MMRytmProcessor::facePerf(const juce::var& o) {
+    const auto cut = static_cast<uint32_t>(static_cast<int>(num(o, "cut", 0))) & 0xFFFFu;
+    engine_.setPerf(cut, static_cast<int>(num(o, "flags", 0)) & 255);
+}
+
 MMRytmProcessor::Feedback MMRytmProcessor::feedback() const {
-    return {engine_.fbPlaying.load(), internalPlaying_.load(), engine_.fbStep.load(), engine_.fbSeq.load(), engine_.fbMask.load()};
+    return {engine_.fbPlaying.load(), internalPlaying_.load(), engine_.fbStep.load(), engine_.fbSeq.load(), engine_.fbMask.load(), static_cast<double>(xfade_->load()), static_cast<double>(filter_->load()), static_cast<double>(side_->load()), engine_.fbPat.load(), engine_.fbPatSeq.load(), engine_.fbRel.load(), static_cast<double>(hell_->load())};
 }
 
 void MMRytmProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::ValueTree state("MMRYTM2");
     state.setProperty("master", master_->load(), nullptr);
+    state.setProperty("xfade", xfade_->load(), nullptr);
+    state.setProperty("filter", filter_->load(), nullptr);
+    state.setProperty("side", side_->load(), nullptr);
+    state.setProperty("hell", hell_->load(), nullptr);
+    if (uiW_.load() > 0) state.setProperty("uiW", uiW_.load(), nullptr);
     {
         std::lock_guard<std::mutex> lk(mx_);
         state.setProperty("program", programJson_, nullptr);
@@ -400,6 +633,15 @@ void MMRytmProcessor::setStateInformation(const void* data, int sizeInBytes) {
     const auto state = juce::ValueTree::fromXml(*xml);
     if (auto* prm = apvts.getParameter("master"))
         prm->setValueNotifyingHost(prm->convertTo0to1(static_cast<float>(static_cast<double>(state.getProperty("master", 0.0)))));
+    if (auto* prm = apvts.getParameter("xfade"))
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, static_cast<float>(static_cast<double>(state.getProperty("xfade", 0.0)))));
+    if (auto* prm = apvts.getParameter("filter"))
+        prm->setValueNotifyingHost(prm->convertTo0to1(juce::jlimit(-1.f, 1.f, static_cast<float>(static_cast<double>(state.getProperty("filter", 0.0))))));
+    if (auto* prm = apvts.getParameter("side"))
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, static_cast<float>(static_cast<double>(state.getProperty("side", 0.0)))));
+    if (auto* prm = apvts.getParameter("hell"))
+        prm->setValueNotifyingHost(juce::jlimit(0.f, 1.f, static_cast<float>(static_cast<double>(state.getProperty("hell", 0.75)))));
+    uiW_.store(static_cast<int>(state.getProperty("uiW", 0)));
     {
         std::lock_guard<std::mutex> lk(mx_);
         lsJson_ = state.getProperty("ls", "").toString();
@@ -421,6 +663,8 @@ void MMRytmProcessor::prepareToPlay(double sampleRate, int) {
         sr_.store(sampleRate);
         renderer_->wake.signal();
     }
+    // L'avance du LIMITEUR (3 ms) : Ableton la compense, le MM-RYTM tombe pile avec les autres pistes
+    setLatencySamples(engine_.latency());
 }
 
 void MMRytmProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
@@ -437,6 +681,9 @@ void MMRytmProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         if (msg.isNoteOn() && nn < static_cast<int>(notes.size())) {
             const int t = trackOfNote(msg.getNoteNumber());
             if (t >= 0) notes[static_cast<size_t>(nn++)] = {t, msg.getFloatVelocity(), meta.samplePosition};
+        } else if (msg.isProgramChange()) {
+            // Un program change (le Pgm d'un clip d'Ableton) : le pattern 1 a 128 (A01 a H16), a la fin du pattern en lecture
+            engine_.programChange(msg.getProgramChangeNumber());
         } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
             engine_.allNotesOff();
         }
@@ -466,8 +713,29 @@ void MMRytmProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     tr.ppqPerSample = bpm / 60.0 / sr;
     if (internal) internalPpq_ += n * tr.ppqPerSample;
 
+    engine_.setX(xfade_->load());
+    engine_.setFilter(filter_->load());
+    engine_.setSide(side_->load());
+    engine_.setHellMix(hell_->load());
     engine_.process(tr, buffer.getWritePointer(0), buffer.getWritePointer(1), n, notes.data(), nn);
     buffer.applyGain(dbToGain(master_->load()));
+    // Les VU-metres : la crete de la sortie (apres MAIN VOLUME)
+    for (int ch = 0; ch < 2; ++ch) {
+        const float p = buffer.getMagnitude(ch, 0, n);
+        if (p > outPk_[ch].load(std::memory_order_relaxed)) outPk_[ch].store(p, std::memory_order_relaxed);
+    }
+}
+
+bool MMRytmProcessor::takeMeters(float* tracks16, float& l, float& r) {
+    const float g = dbToGain(master_->load());
+    bool any = false;
+    for (int t = 0; t < 16; ++t) {
+        tracks16[t] = engine_.fbPeak[static_cast<size_t>(t)].exchange(0.f, std::memory_order_relaxed) * g;
+        any = any || tracks16[t] > 1e-5f;
+    }
+    l = outPk_[0].exchange(0.f, std::memory_order_relaxed);
+    r = outPk_[1].exchange(0.f, std::memory_order_relaxed);
+    return any || l > 1e-5f || r > 1e-5f;
 }
 
 juce::AudioProcessorEditor* MMRytmProcessor::createEditor() { return new MMRytmEditor(*this); }

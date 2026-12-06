@@ -36,6 +36,7 @@
  */
 
 import type { Inst } from '../theme';
+import { IN_PLUGIN } from '../pluginMode';
 import { TRACK_KEYS, isLegacyTrack, type PatternSetup, type StoredPatternMore, type TrackKey } from './tracks';
 import { anyLocks, cleanLocks, NO_LOCKS, withLock, withoutLock, type LockKey, type Locks } from './locks';
 import { NO_SCENES, cleanScenes, clearScene, sameScenes, toStored, withScene, withoutScene, type SceneId, type SceneSet, type StoredScenes } from '../rytm/sceneData';
@@ -110,12 +111,59 @@ export interface Pattern {
 }
 
 /**
+ * HELL et la DIST facon Decapitator (2026-11-13, le plugin, Mika : "un effet type Echobode... tu peux l'appeler Hell" ;
+ * "pour la disto, des sous-parametres a la Decapitator") : leurs reglages, des effets du pattern comme le temps du DELAY
+ * (gardes avec lui, ses presets et l'UNDO), tous de 0 a 1 (0.5 : le milieu ; des crans pour les choix). Leurs lois et le
+ * son : le moteur du plugin (dsp/Fx.cpp FxLaws hell*, DistX). A leur depart rien ne change : aucun envoi vers HELL, la DIST
+ * d'avant. Le site les garde sans les jouer ; son stockage ne les ecrit que s'ils ont quitte leur depart.
+ */
+export const LAB_FX = {
+  // HELL : le retour ; RANGE (FINE, WIDE, SYNC), FREQ (0.5 : 0 Hz), PHASE, SIDEBAND (1 : vers le haut), ANTI ; TIME, SYNC,
+  // FEEDBACK, FILTER, CROSS, SMEAR ; le LFO : sa cible (OFF, FREQ, PHASE, DELAY), RATE, SYNC, AMOUNT, STEREO
+  hmix: 0.75,
+  hrange: 0,
+  hfreq: 0.587,
+  hphase: 0,
+  hside: 1,
+  hanti: 0.5,
+  htime: 0.545,
+  hsync: 1,
+  hfb: 0.6,
+  hfilt: 0.8,
+  hcross: 0,
+  hsmear: 0,
+  hlfo: 0,
+  hrate: 0.5,
+  hlsync: 1,
+  hamt: 0,
+  hstereo: 0,
+  // DIST : STYLE (MM, TAPE, DESK, IRON, TUBE, PENT), TONE (0.5 : neutre), LOW CUT, THUMP, STEEP, PUNISH, AUTO, MIX, OUTPUT
+  xstyle: 0,
+  xtilt: 0.5,
+  xlow: 0,
+  xthump: 0,
+  xsteep: 0,
+  xpunish: 0,
+  xauto: 0,
+  xmix: 1,
+  xout: 0.5,
+  // REVERB : GATE (2026-11-16, Mika : "je veux un parametre gated reverb dans les fx") : 0 OFF (la queue entiere) ; sinon
+  // chaque coup ouvre la reverb le temps du GATE (40 ms a 1 s, rgateSeconds), puis elle se ferme net (dsp/Fx.cpp)
+  rgate: 0,
+} as const;
+export type LabFxId = keyof typeof LAB_FX;
+/** Le GATE de la REVERB en secondes (0 : OFF) ; la meme loi que le moteur (dsp/Fx.cpp FxLaws::reverbGateSeconds). */
+export const rgateSeconds = (v: number): number => (!(v >= 0.004) ? 0 : 0.04 * Math.pow(25, Math.min(1, v)));
+export const LAB_FX_IDS = Object.keys(LAB_FX) as LabFxId[];
+export type LabFx = Record<LabFxId, number>;
+
+/**
  * SWING, DIST, REVERB (revision 2, spec 20.8), DELAY et CHORUS
  * (2026-10-01) : 0 a 1, 0 = neutre (le son de la revision 1). Les effets
  * de tout le pattern, persistes avec le motif ; un motif stocke sans
  * DELAY ni CHORUS les recoit a 0.
  */
-export interface Fx {
+export interface Fx extends LabFx {
   swing: number;
   drive: number;
   reverb: number;
@@ -315,8 +363,17 @@ export const delayFb = (v: number): number => DELAY_FB_MAX * Math.max(0, Math.mi
 export const DTIME_DEFAULT = 2 / (DELAY_DIVS.length - 1);
 export const DFB_DEFAULT = 2 / 3;
 
-export const NEUTRAL_FX: Readonly<Fx> = { swing: 0, drive: 0, reverb: 0, delay: 0, chorus: 0, dtime: DTIME_DEFAULT, dfb: DFB_DEFAULT, bits: 0, comp: 0, ...FX_SETTINGS };
-const FX_KEYS: readonly (keyof Fx)[] = ['swing', 'drive', 'reverb', 'delay', 'chorus', 'dtime', 'dfb', 'bits', 'comp', ...FX_SETTING_IDS];
+export const NEUTRAL_FX: Readonly<Fx> = { swing: 0, drive: 0, reverb: 0, delay: 0, chorus: 0, dtime: DTIME_DEFAULT, dfb: DFB_DEFAULT, bits: 0, comp: 0, ...FX_SETTINGS, ...LAB_FX };
+const FX_KEYS: readonly (keyof Fx)[] = ['swing', 'drive', 'reverb', 'delay', 'chorus', 'dtime', 'dfb', 'bits', 'comp', ...FX_SETTING_IDS, ...LAB_FX_IDS];
+/** Les reglages de HELL et de la DIST qui ont quitte leur depart (le stockage n'ecrit qu'eux : le JSON d'avant sinon). */
+const labOut = (f: Readonly<Partial<Fx>>): Partial<LabFx> => {
+  const o: Partial<LabFx> = {};
+  for (const k of LAB_FX_IDS) {
+    const v = f[k];
+    if (typeof v === 'number' && Math.abs(v - LAB_FX[k]) > 1e-6) o[k] = Math.round(v * 1000) / 1000;
+  }
+  return o;
+};
 
 /**
  * Forme stockee (et celle de window.__v4.state.pattern). fx vient de la
@@ -437,7 +494,7 @@ export const VEL_BARS: readonly number[] = [0, 1, 1, 1, 2, 2, 2, 3, 3, 3];
  * doubles croches roulent, DIST et REVERB neutres. Un motif stocke garde
  * les siens.
  */
-export const DEFAULT_FX: Readonly<Fx> = { swing: 0.3, drive: 0, reverb: 0, delay: 0, chorus: 0, dtime: DTIME_DEFAULT, dfb: DFB_DEFAULT, bits: 0, comp: 0, ...FX_SETTINGS };
+export const DEFAULT_FX: Readonly<Fx> = { swing: 0.3, drive: 0, reverb: 0, delay: 0, chorus: 0, dtime: DTIME_DEFAULT, dfb: DFB_DEFAULT, bits: 0, comp: 0, ...FX_SETTINGS, ...LAB_FX };
 
 export const defaultPattern = (): Pattern => ({ bpm: BPM.initial, steps: { ...DEFAULT_STEPS } });
 
@@ -521,7 +578,7 @@ export function serialize(p: Pattern, f: Readonly<Fx> = NEUTRAL_FX, locks: Reado
     bpm: clampBpm(p.bpm),
     // Les rangees 9 a 16 seulement si elles servent (V.5.9) : le JSON d'avant, octet pour octet, sans elles
     steps: stepsOut(p.steps),
-    fx: { swing: r3(f.swing), drive: r3(f.drive), reverb: r3(f.reverb), delay: r3(f.delay), chorus: r3(f.chorus), dtime: r3(f.dtime ?? DTIME_DEFAULT), dfb: r3(f.dfb ?? DFB_DEFAULT), bits: r3(f.bits ?? 0), comp: r3(f.comp ?? 0), ...(Object.fromEntries(FX_SETTING_IDS.map((k) => [k, r3(f[k] ?? FX_SETTINGS[k])])) as Record<FxSettingId, number>) },
+    fx: { swing: r3(f.swing), drive: r3(f.drive), reverb: r3(f.reverb), delay: r3(f.delay), chorus: r3(f.chorus), dtime: r3(f.dtime ?? DTIME_DEFAULT), dfb: r3(f.dfb ?? DFB_DEFAULT), bits: r3(f.bits ?? 0), comp: r3(f.comp ?? 0), ...(Object.fromEntries(FX_SETTING_IDS.map((k) => [k, r3(f[k] ?? FX_SETTINGS[k])])) as Record<FxSettingId, number>), ...labOut(f) } as Fx,
   };
   if (anyLocks(locks)) out.locks = locks as Locks;
   const sc = toStored(scenes);
@@ -653,7 +710,13 @@ let fxState: Readonly<Fx> = validateFx(stored.raw);
 let moreState: StoredPatternMore | null = stored.legacy ? null : validateMore(stored.raw);
 let scenesState: SceneSet = stored.legacy ? NO_SCENES : validateScenes(stored.raw);
 const emptyPageSteps = (): Steps => Object.fromEntries(INSTRUMENTS.map((k) => [k, EMPTY_ROW])) as Steps;
-let stepCountVal = typeof moreState?.setup?.len === 'number' && moreState.setup.len >= 1 && moreState.setup.len <= 64 ? moreState.setup.len : 16;
+/**
+ * Le plugin (2026-11-09, Mika : "une page = 16 steps c'est tout") : un pattern de 16 pas au plus, une seule page ; un
+ * pattern plus long d'avant se lit sur ses 16 premiers pas. Le site garde ses 64 pas et ses quatre pages.
+ */
+const MAX_STEPS = IN_PLUGIN ? 16 : 64;
+const MAX_PAGES = IN_PLUGIN ? 1 : 4;
+let stepCountVal = typeof moreState?.setup?.len === 'number' && moreState.setup.len >= 1 && moreState.setup.len <= 64 ? Math.min(MAX_STEPS, Math.round(moreState.setup.len)) : 16;
 let pageCountVal: 1 | 2 | 3 | 4 = Math.ceil(stepCountVal / 16) as 1 | 2 | 3 | 4;
 let editPageIdx: 0 | 1 | 2 | 3 = 0;
 /** -1 : joue toutes les pages actives (1..pageCount) ; 0..3 : boucle uniquement la page choisie. */
@@ -827,7 +890,7 @@ export const pattern = {
       loopPageIdx = -1;
       pageSteps = [emptyPageSteps(), emptyPageSteps(), emptyPageSteps(), emptyPageSteps()];
     } else if (typeof moreState?.setup?.len === 'number') {
-      stepCountVal = Math.max(1, Math.min(64, Math.round(moreState.setup.len)));
+      stepCountVal = Math.max(1, Math.min(MAX_STEPS, Math.round(moreState.setup.len)));
       pageCountVal = Math.ceil(stepCountVal / 16) as 1 | 2 | 3 | 4;
     }
     const next = { ...state.steps };
@@ -841,7 +904,7 @@ export const pattern = {
   stepCount: (): number => stepCountVal,
   /** Regler le nombre total de pas (1 a 64 pas). */
   setStepCount(s: number): void {
-    const next = Math.max(1, Math.min(64, Math.round(s)));
+    const next = Math.max(1, Math.min(MAX_STEPS, Math.round(s)));
     if (next === stepCountVal) return;
     stepCountVal = next;
     const nextPages = Math.ceil(next / 16) as 1 | 2 | 3 | 4;
@@ -863,7 +926,7 @@ export const pattern = {
   /** Nombre de pages de 16 pas du sequenceur : 1 (16 pas), 2 (32 pas), 3 (48 pas) ou 4 (64 pas). */
   pageCount: (): 1 | 2 | 3 | 4 => pageCountVal,
   setPageCount(n: 1 | 2 | 3 | 4): void {
-    const next = Math.max(1, Math.min(4, Math.round(n))) as 1 | 2 | 3 | 4;
+    const next = Math.max(1, Math.min(MAX_PAGES, Math.round(n))) as 1 | 2 | 3 | 4;
     const targetSteps = next * 16;
     if (next === pageCountVal && stepCountVal === targetSteps) return;
     stepCountVal = targetSteps;
@@ -885,7 +948,7 @@ export const pattern = {
   /** Page editee sur les 16 boutons TRIG (0 = P1 1-16, 1 = P2 17-32, 2 = P3 33-48, 3 = P4 49-64). */
   editPage: (): 0 | 1 | 2 | 3 => editPageIdx,
   setEditPage(p: 0 | 1 | 2 | 3): void {
-    const next = Math.max(0, Math.min(3, Math.round(p))) as 0 | 1 | 2 | 3;
+    const next = Math.max(0, Math.min(MAX_PAGES - 1, Math.round(p))) as 0 | 1 | 2 | 3;
     if (next >= pageCountVal) {
       for (let i = 1; i <= next; i += 1) {
         if (!pageHasHits(pageSteps[i])) pageSteps[i] = { ...pageSteps[0] };

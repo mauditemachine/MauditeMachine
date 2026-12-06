@@ -72,7 +72,8 @@ import type { LockKey } from '../audio/locks';
 import { familyOf, type KitFamily } from '../audio/kit';
 import { samplesOf } from '../audio/samples';
 import type { ShotId } from '../audio/shotsdsp';
-import { normTrackKey, tracks } from '../audio/tracks';
+import { TYPED_TRACKS, normTrackKey, tracks } from '../audio/tracks';
+import { IN_PLUGIN } from '../pluginMode';
 import { activeTrack } from '../state/trk';
 import { DT2_FACE, DT_PAGE_KEYS, PORTRAIT, RYTM_PAGE_KEYS, type Inst } from '../theme';
 import { PAD_FACE } from '../theme/base';
@@ -134,11 +135,12 @@ export function fxScopeTabs(s: RytmScreenId): { global: FxDetailId; voice: FxVoi
 }
 
 /** Les ecrans : une page, ou l'un de ses onglets (VOICE et SYNTH ; VOICE FX et GLOBAL FX), ou la page d'un FX (GLOBAL ou VOICE). */
-export type RytmScreenId = 'voice' | 'synth' | 'fltr' | 'env' | 'fxv' | 'fxg' | FxDetailId | FxVoiceDetailId | 'fxm' | 'trig' | 'mod' | 'tempo' | 'mixer' | 'trig2' | 'mod2';
+export type RytmScreenId = 'voice' | 'synth' | 'fltr' | 'env' | 'fxv' | 'fxg' | FxDetailId | FxVoiceDetailId | 'fxm' | 'trig' | 'mod' | 'tempo' | 'mixer' | 'trig2' | 'mod2' | 'mod3';
 // fxm a la fin (V.4.2, 2026-10-27) : les ids MIDI d'avant (rytm:screen:<ecran>) gardent leur ordre, le sien s'ajoute ; ceux de
 // V.5.0 (TRIG, MOD, TEMPO, MIXER LEVELS) apres lui, de meme ; V.5.1 (2026-10-29) : TRIG 2/2 et MOD 2/2 au bout (leurs cibles
 // MIDI s'ajoutent a la fin de la liste, midi/targets.ts)
-export const RYTM_SCREENS: readonly RytmScreenId[] = ['voice', 'synth', 'fltr', 'env', 'fxv', 'fxg', ...FX_DETAILS, ...FX_VOICE_DETAILS, 'fxm', 'trig', 'mod', 'tempo', 'mixer', 'trig2', 'mod2'];
+// Le plugin (2026-11-12) : MOD 3/3 (VAR) au bout ; le site ne l'a pas (ni page, ni cible MIDI de plus)
+export const RYTM_SCREENS: readonly RytmScreenId[] = ['voice', 'synth', 'fltr', 'env', 'fxv', 'fxg', ...FX_DETAILS, ...FX_VOICE_DETAILS, 'fxm', 'trig', 'mod', 'tempo', 'mixer', 'trig2', 'mod2', ...(TYPED_TRACKS ? ['mod3' as const] : [])];
 /** Les ecrans de V.5.1 (TRIG 2/2, MOD 2/2) : leurs cibles MIDI rytm:screen:<ecran> viennent apres toutes celles d'avant. */
 export const D2_SCREENS: readonly RytmScreenId[] = ['trig2', 'mod2'];
 export const isRytmScreen = (v: unknown): v is RytmScreenId => typeof v === 'string' && (RYTM_SCREENS as readonly string[]).includes(v);
@@ -157,7 +159,8 @@ const PAD_LABEL: Readonly<Partial<Record<RytmPageId, string>>> = { voice: 'VOICE
 const DT_PAGES: readonly { id: RytmPageId; label: string }[] = [
   ...DT_PAGE_KEYS.filter((p) => p.id !== 'trig' && p.id !== 'mod').map((p) => ({ id: p.id, label: PAD_FACE ? (PAD_LABEL[p.id] ?? p.label) : p.label })),
   { id: 'trig', label: 'TRIG' },
-  { id: 'mod', label: 'MOD' },
+  // le plugin (2026-11-19, Mika : "appelle le LFO sur la machine, pas MOD") : LFO
+  { id: 'mod', label: IN_PLUGIN ? 'LFO' : 'MOD' },
   ...DT_FUNC_PAGES,
 ];
 export const RYTM_PAGES: readonly { id: RytmPageId; label: string }[] = PORTRAIT ? RYTM_PAGE_KEYS : DT_PAGES;
@@ -190,7 +193,9 @@ export const PAGE_TABS: Readonly<Record<RytmPageId, readonly RytmScreenId[]>> = 
   fx: PORTRAIT ? ['fxv', 'fxg'] : ['fxg', 'fxv'],
   // V.5.1 (2026-10-29, l'etape D2) : TRIG 1/2 et 2/2, MOD 1/2 (LFO 1) et 2/2 (LFO 2) ; la touche rappuyee passe a l'onglet suivant
   trig: ['trig', 'trig2'],
-  mod: ['mod', 'mod2'],
+  // Le plugin (2026-11-12, Mika : "MOD est vraiment trop complexe") : MOD 1/2 les deux LFO en quatre potards chacun, MOD 2/2
+  // VAR (la variation de chaque coup) ; LFO 2 n'a plus sa page a lui
+  mod: TYPED_TRACKS ? ['mod', 'mod3'] : ['mod', 'mod2'],
   tempo: ['tempo'],
   sendfx: ['fxg'],
   mixer: ['mixer', 'fxm'],
@@ -222,6 +227,7 @@ export const SCREEN_PAGE: Readonly<Record<RytmScreenId, RytmPageId>> = {
   mixer: 'mixer',
   trig2: 'trig',
   mod2: 'mod',
+  mod3: 'mod',
 };
 /** Le nom d'un onglet (l'en-tete, ses pastilles) ; celui d'une page sans onglet est le sien ; la page d'un FX, son nom. */
 export const SCREEN_LABEL: Readonly<Record<RytmScreenId, string>> = {
@@ -245,18 +251,19 @@ export const SCREEN_LABEL: Readonly<Record<RytmScreenId, string>> = {
   // V.5.1 : TRIG 1/2 (le coup) et 2/2 (le retrig) a la Digitakt, MOD 1/2 et 2/2 (un LFO chacun) ; un nom qui est deja un
   // rang (1/2) se dit par son titre dans les messages (actions.ts pageKeyBody)
   trig: '1/2',
-  mod: 'LFO 1',
+  mod: TYPED_TRACKS ? 'LFO' : 'LFO 1',
   tempo: 'TEMPO',
   mixer: 'LEVELS',
   trig2: '2/2',
   mod2: 'LFO 2',
+  mod3: 'VAR',
 };
 /** Le titre d'un ecran, en toutes lettres (le pied, l'en-tete du P-LOCK, l'ecran du MIDI) : VOICE, VOICE SYNTH, GLOBAL FX, GLOBAL FX · DELAY, VOICE FX · DELAY. */
 // V.5.0 (2026-10-29) : au desktop les noms de la face facon Digitakt (SRC, AMP, SEND FX, MIXER) ; le telephone garde les siens
 const GFX = KEY_NAMES ? 'GLOBAL FX' : 'SEND FX';
 export const SCREEN_TITLE: Readonly<Record<RytmScreenId, string>> = {
   voice: KEY_NAMES ? 'VOICE' : 'SRC',
-  synth: KEY_NAMES ? 'VOICE SYNTH' : 'SRC SYNTH',
+  synth: KEY_NAMES ? 'VOICE SYNTH' : TYPED_TRACKS ? 'SRC SAMPLE' : 'SRC SYNTH',
   fltr: 'FLTR',
   env: KEY_NAMES ? 'ENV' : 'AMP',
   fxv: 'VOICE FX',
@@ -273,11 +280,12 @@ export const SCREEN_TITLE: Readonly<Record<RytmScreenId, string>> = {
   fxvreverb: 'VOICE FX · REVERB',
   fxm: PORTRAIT ? 'MASTER' : 'MIXER MASTER',
   trig: 'TRIG 1/2',
-  mod: 'MOD 1/2',
+  mod: IN_PLUGIN ? 'LFO 1/2' : 'MOD 1/2',
   tempo: 'TEMPO',
   mixer: 'MIXER LEVELS',
   trig2: 'TRIG 2/2',
   mod2: 'MOD 2/2',
+  mod3: IN_PLUGIN ? 'LFO 2/2 VAR' : 'MOD 2/2',
 };
 
 /**
@@ -524,7 +532,14 @@ const ENV: readonly PageSlot[] = [
 
 /** Un FX de la voix (VOICE FX) : un bloc normal sur la face DT2 (Mika : pas de bande etroite compressee), deux rangees ailleurs. */
 const voiceFx = (label: string, target: SlotTarget, lock: LockKey): PageSlot => ({ ...lockable(label, target, 'bar', lock), voiceTag: true, h: DT2_FACE ? 1 : 2 });
-const FXV: readonly PageSlot[] = [voiceFx('DIST', 'vdist', 'dist'), voiceFx('CHORUS', 'vchorus', 'chorus'), voiceFx('DELAY', 'vdelay', 'delay'), voiceFx('REVERB', 'vreverb', 'reverb')];
+// HELL (2026-11-13, le plugin) : l'envoi de la piste vers HELL, apres REVERB (ses reglages : OPEN, onglet FX)
+const FXV: readonly PageSlot[] = [
+  voiceFx('DIST', 'vdist', 'dist'),
+  voiceFx('CHORUS', 'vchorus', 'chorus'),
+  voiceFx('DELAY', 'vdelay', 'delay'),
+  voiceFx('REVERB', 'vreverb', 'reverb'),
+  ...(IN_PLUGIN ? [voiceFx('HELL', 'vhell', 'hell')] : []),
+];
 
 /** GLOBAL FX : les huit encodeurs du desktop, dans le meme ordre (theme.ts GLOBAL_ENCODERS) ; jamais verrouilles. */
 const FXG: readonly PageSlot[] = [
@@ -565,7 +580,17 @@ const TRIG: readonly PageSlot[] = [
   trigSlot('μTIME', 'utime', 'barc', 'μTIME'),
   trigSlot('LFO.T', 'lfot', 'notch'),
 ];
-const TRIG2: readonly PageSlot[] = [trigSlot('RTRG', 'rtrg', 'notch'), trigSlot('RATE', 'rate', 'rate'), trigSlot('VFAD', 'vfad', 'vfad'), trigSlot('RLEN', 'rlen', 'decay')];
+/**
+ * TRIG 2/2, et dans le plugin (2026-11-08) E TLEN : la longueur de la piste (PTN = celle du pattern, 1 a 64 pas = la sienne,
+ * la polymetrie de la Digitakt II), un reglage de la piste dans le pattern, jamais verrouille.
+ */
+const TRIG2: readonly PageSlot[] = [
+  trigSlot('RTRG', 'rtrg', 'notch'),
+  trigSlot('RATE', 'rate', 'rate'),
+  trigSlot('VFAD', 'vfad', 'vfad'),
+  trigSlot('RLEN', 'rlen', 'decay'),
+  ...(TYPED_TRACKS ? [live('TLEN', 'q:tlen' as SlotTarget, 'bar')] : []),
+];
 /**
  * MOD 1/2 et 2/2 (V.5.1, audio/lfo.ts) : les deux LFO de la voix, A SPD, B MULT, C FADE, D DEST, E WAVE, F PHAS, G MODE, H
  * DEP ; des reglages de la voix (presets, UNDO), verrouillables, hors des scenes en D2.
@@ -574,8 +599,36 @@ const lfoSlots = (n: 1 | 2): readonly PageSlot[] => {
   const s = (label: string, k: string, draw: SlotDraw): PageSlot => trigSlot(label, `l${n}${k}`, draw, `L${n} ${label}`);
   return [s('SPD', 'spd', 'barc'), s('MULT', 'mul', 'notch'), s('FADE', 'fad', 'barc'), s('DEST', 'dst', 'notch'), s('WAVE', 'wav', 'wave'), s('PHAS', 'phs', 'bar'), s('MODE', 'mod', 'notch'), s('DEP', 'dep', 'barc')];
 };
-const MOD: readonly PageSlot[] = lfoSlots(1);
+/**
+ * MOD 1/2 du plugin (2026-11-12, Mika : "MOD est vraiment trop complexe") : les deux LFO, quatre potards chacun : DEST (ce
+ * qu'il fait bouger), RATE (sa vitesse en valeurs musicales, actions/lfoRate.ts), DEPTH, WAVE. MULT, FADE, PHAS et MODE
+ * gardent ce qu'ils avaient. DEST, DEPTH et WAVE se verrouillent comme avant ; RATE non.
+ */
+const lfoSimple = (n: 1 | 2): PageSlot[] => [
+  trigSlot(`L${n} DEST`, `l${n}dst`, 'notch', `L${n} DEST`),
+  live(`L${n} RATE`, `z:l${n}rate` as SlotTarget, 'notch'),
+  trigSlot(`L${n} DEPTH`, `l${n}dep`, 'barc', `L${n} DEP`),
+  trigSlot(`L${n} WAVE`, `l${n}wav`, 'wave', `L${n} WAVE`),
+];
+// Un seul LFO dans le plugin (2026-11-25, Mika : "j'en vois pas l'utilite d'en avoir deux et aussi complexes") : A DEST, B RATE,
+// C DEPTH, D WAVE ; le LFO 2 d'un pattern d'avant joue encore (son OFF : la sous-page LFO d'OPEN)
+const MOD: readonly PageSlot[] = TYPED_TRACKS ? lfoSimple(1) : lfoSlots(1);
 const MOD2: readonly PageSlot[] = lfoSlots(2);
+/**
+ * MOD 2/2, VAR (le plugin, 2026-11-12, Mika : "quelque chose qui fait varier le son") : chaque coup de la piste tire au sort
+ * un ecart (audio/trig.ts VarParam) ; A TUNE, B FREQ, C LEV, D PAN, E DEC, F START, G CHNC, H SEED. Des reglages de la piste
+ * dans le pattern, comme TLEN : jamais verrouilles.
+ */
+const VAR_SLOTS: readonly PageSlot[] = [
+  live('TUNE', 'q:vtun' as SlotTarget, 'bar'),
+  live('FREQ', 'q:vflt' as SlotTarget, 'bar'),
+  live('LEV', 'q:vlev' as SlotTarget, 'bar'),
+  live('PAN', 'q:vpan' as SlotTarget, 'bar'),
+  live('DEC', 'q:vdec' as SlotTarget, 'bar'),
+  live('START', 'q:vsta' as SlotTarget, 'bar'),
+  live('CHNC', 'q:vchn' as SlotTarget, 'level'),
+  live('SEED', 'q:vsed' as SlotTarget, 'notch'),
+];
 /** TEMPO (FUNC + TRIG) : A BPM (le TEMPO de toujours, le SYNC du MIXER compris), B SWING ; jamais verrouilles. */
 const TEMPO: readonly PageSlot[] = [live('BPM', 'tempo', 'bar', 'all'), live('SWING', 'swing', 'swing', 'all')];
 /** MIXER 1/2 LEVELS (FUNC + MOD) : A a H, le VOL de BD SD CH OH CP TOM HT CY (m:<voix>, rytm:voice:<voix>:level). */
@@ -599,7 +652,11 @@ const FX_DETAIL_SLOTS: Readonly<Record<FxDetailId, readonly PageSlot[]>> = {
   // DELAY : son temps en divisions (large : ses six crans), ses repetitions, le passe-bas des echos
   fxdelay: [fxAmount('DELAY', 'delay', true), fxSet('TIME', 'dtime', 'time', 2, 1), fxSet('FEEDBACK', 'dfb', 'decay', 1, 1), fxSet('TONE', 'dtone', 'cut', 1, 1)],
   // REVERB : la longueur de sa queue (large), ses aigus, son pre-delay
-  fxreverb: [fxAmount('REVERB', 'reverb', true), fxSet('SIZE', 'rsize', 'decay', 2, 1), fxSet('TONE', 'rtone', 'cut', 1, 1), fxSet('PRE', 'rpre', 'start', 1, 1)],
+  // Le plugin (2026-11-16, Mika : "je veux un parametre gated reverb dans les fx") : le GATE en E, apres PRE (SIZE, TONE et
+  // PRE gardent leurs potards B, C, D) ; SIZE cede la moitie de sa case
+  fxreverb: IN_PLUGIN
+    ? [fxAmount('REVERB', 'reverb', true), fxSet('SIZE', 'rsize', 'decay', 1, 1), fxSet('TONE', 'rtone', 'cut', 1, 1), fxSet('PRE', 'rpre', 'start', 1, 1), fxSet('GATE', 'rgate', 'bar', 1, 1)]
+    : [fxAmount('REVERB', 'reverb', true), fxSet('SIZE', 'rsize', 'decay', 2, 1), fxSet('TONE', 'rtone', 'cut', 1, 1), fxSet('PRE', 'rpre', 'start', 1, 1)],
   // BIT : la profondeur, puis l'echantillonnage divise (RATE)
   fxbit: [fxAmount('BIT', 'bits', false), fxSet('RATE', 'brate', 'bar', 2, 2)],
   // COMP (refait le 2026-10-18, Mika : "donne-moi le choix avec du ratio et threshold !") : COMP, son MIX (0 : le son
@@ -671,6 +728,13 @@ const SRC_STRT = tk('STRT', 'sstart', 'start', 'sstart');
 const SRC_LEN = tk('LEN', 'slen', 'decay', 'slen');
 const SRC_SLEV = tk('LEV', 'slev', 'level', 'slev');
 const SRC_SMP = tk('SMP', 'slev', 'level', 'slev');
+// Le plugin (2026-11-10) : H LEV regle le niveau de la piste (t:vol, son VOL : les scenes A et B le gardent, le crossfader le
+// mene ; son verrou : celui de VOL) ; le niveau du sample d'avant y est passe (audio/tracks.ts typedKit)
+const SRC_VOL = tk('LEV', 'vol', 'level', 'level');
+// Le plugin (2026-11-10, Mika, sur SRC 2/2 : "je ne sais pas comment modifier le start ou le end") : la 2/2 est la page du
+// sample en grand, A STRT et E END (la fin : le meme reglage que LEN) a gauche du dessin, S et E se tirent a la souris
+// (plugin/ScreenMouse.tsx) ; FINE passe sur la 1/2 (C, la case de MACH)
+const SRC_END = tk('END', 'slen', 'decay', 'slen');
 const SRC_SYN = tk('LEV', 'syn', 'level', 'syn');
 const SRC_FINE = tk('FINE', 'fine', 'barc', 'fine');
 const SRC_MODL = tk('MODL', 'model', 'notch', 'mach');
@@ -696,7 +760,10 @@ export function dt2SrcPage(mach: string, sub: 0 | 1): readonly PageSlot[] {
   const hit = DT2_SRC_CACHE.get(key);
   if (hit) return hit;
   let out: readonly PageSlot[];
-  if (mach === 'oneshot') out = sub === 0 ? [SRC_TUNE, SRC_PLAY, SRC_MACH, SRC_SAMP, SRC_STRT, SRC_LEN, SRC_LOOP, SRC_SLEV] : [SRC_FINE];
+  // Le plugin : la machine ne se change pas (une piste a son type, des samples seulement : audio/tracks.ts TYPED_TRACKS) ;
+  // LOOP (pas encore joue) n'y est pas
+  if (mach === 'oneshot' && TYPED_TRACKS) out = sub === 0 ? [SRC_TUNE, SRC_PLAY, SRC_FINE, SRC_SAMP, SRC_STRT, SRC_LEN, NONE, SRC_VOL] : [SRC_STRT, NONE, NONE, NONE, SRC_END];
+  else if (mach === 'oneshot') out = sub === 0 ? [SRC_TUNE, SRC_PLAY, SRC_MACH, SRC_SAMP, SRC_STRT, SRC_LEN, SRC_LOOP, SRC_SLEV] : [SRC_FINE];
   else {
     const kn = MACHINE_KNOBS[mach] ?? [];
     // E F G : ses potards ; une machine qui en a moins y met la couche sample (STRT, LEN, SMP)
@@ -763,6 +830,9 @@ export function pageSlots(screen: RytmScreenId, inst: Inst | null): readonly Pag
       break;
     case 'mod2':
       out = MOD2;
+      break;
+    case 'mod3':
+      out = VAR_SLOTS;
       break;
     case 'tempo':
       out = TEMPO;

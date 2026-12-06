@@ -74,6 +74,11 @@ import {
   pageKnobReset,
   screenKnobPress,
   faceKnobPress,
+  stepMuteHold,
+  perfPadDown,
+  perfPadUp,
+  dataPress,
+  stepSoloPick,
   stepShiftHold,
   rytmLockEnter,
   rytmLockToggle,
@@ -148,6 +153,7 @@ import {
   trkDown,
   trkStep,
   trkStepMute,
+  stepLockRight,
   trkUp,
   dialEdit,
   sceneDown,
@@ -183,6 +189,7 @@ import {
   type DialId,
 } from '../actions';
 import { DT2_BUTTONS, type Dt2ButtonId } from '../rytm/dtFaceIds';
+import { PLUGIN_GONE } from '../rytm/faceplate';
 import { TRACK_KEYS, tracks, type TrackKey } from '../audio/tracks';
 import { FaceKeyTwin, SideKnobTwin } from './twins/input60';
 import { gesture as gestureLayer } from '../state/gesture';
@@ -218,6 +225,7 @@ import { screenDials, type ScreenDialId } from '../state/screenDials';
 import { lcdMessage } from '../state/lcdMessage';
 import { encUnit } from '../rytm/values';
 import { rytmLock } from '../state/rytmLock';
+import { stepMenu } from '../state/stepMenu';
 import { faceTouch } from '../state/ctl';
 import { lockCount } from '../audio/locks';
 import { HOME_MENU, HOME_MENU_LABEL, SCREEN_TITLE, isRytmPage, isRytmScreen, pageLabel } from '../rytm/pages';
@@ -258,7 +266,7 @@ import {
   FACE_FOLLOWS_PAGE,
   FACE_INERT,
   SCREEN_TOUCH,
-  PLUGIN,
+  PLUGIN, PLUGIN_RYTM,
   PLUGIN_ARP,
   FACE_KNOBS,
   FACE_TITLE,
@@ -291,6 +299,7 @@ import {
   type Inst,
   type SectionId,
 } from '../theme';
+import { IN_PLUGIN } from '../pluginMode';
 
 const STEP_INDEXES = Array.from({ length: STEP_COUNT }, (_, i) => i);
 /** Un abonnement qui n'ecoute rien (les stores de la face DT2, sans le drapeau). */
@@ -389,6 +398,8 @@ interface Down {
   noUsed?: boolean;
   /** un pas qui efface sa voix (NO tenue, LIVE REC ; la face DT2 : 16 pistes) */
   erase?: TrackKey;
+  /** le plugin (2026-11-12) : le pad de PERFORM tenu par ce pointeur (relache au lacher) */
+  perfPad?: number;
   /** la face DT2 (V.6.0) : une touche nouvelle tenue par ce pointeur (KEYBOARD a PAGE, les fleches), sa source */
   faceKey?: Dt2ButtonId;
   faceSrc?: string;
@@ -1117,8 +1128,13 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
         return d.id;
       }
       // La face DT2 (V.6.0, la lane B4) : les touches nouvelles ont agi a l'appui et au lacher (faceKeyDown, faceKeyUp) ;
-      // LEVEL/DATA tape : rien (tourne, il regle) ; PTN et les touches de page passent par la table des accords
-      if (d.faceKey || (DT2_FACE && d.kind === 'data')) return d.id;
+      // LEVEL/DATA tape : rien (tourne, il regle) ; dans le plugin, un menu ouvert : il valide, comme YES (actions/face.ts
+      // dataPress) ; PTN et les touches de page passent par la table des accords
+      if (DT2_FACE && d.kind === 'data') {
+        if (!d.turning) dataPress(stage);
+        return d.id;
+      }
+      if (d.faceKey) return d.id;
       if (DT2_FACE && d.kind === 'edit') {
         faceKeyTap('ptn', stage);
         return d.id;
@@ -1395,8 +1411,17 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
         const hm = pickAt(e, false);
         if (hm && hm.kind === 'pad' && hm.inst && hm.enabled !== false) padMute(hm.inst, stage);
         // TRK engagee (2026-10-27) : un clic droit sur un pas 1 a 8 coupe sa voix ou la rend, sans la choisir
-        else if (hm && hm.kind === 'step' && hm.index !== undefined) trkStepMute(hm.index, stage, e.timeStamp || performance.now());
-        // (le MM-RYTM seulement : le MM-ARP n'a pas de FUNC)
+        else if (hm && hm.kind === 'step' && hm.index !== undefined) {
+          // Le plugin (2026-11-09, Mika : "je ne sais pas comment faire un parameter lock... le clic droit pour ca ?") : hors
+          // TRK, un clic droit sur un pas le met en P-LOCK (les potards y ecrivent leurs verrous), encore : il en sort
+          if (!trkStepMute(hm.index, stage, e.timeStamp || performance.now()) && PLUGIN_RYTM) {
+            stepLockRight(hm.index);
+            // et ses conditions a cote (2026-11-19, Mika : "que ce pas joue 1x sur 2, 1x sur 4, random", plugin/StepMenu.tsx) ;
+            // un second clic droit sort du P-LOCK et ferme le menu
+            if (rytmLock.get().step === hm.index) stepMenu.open(hm.index, e.clientX, e.clientY);
+            else stepMenu.close();
+          }
+        }
         else if (PLUGIN && !PLUGIN_ARP && hm && hm.enabled !== false) {
           // Le plugin (2026-11-08, Mika : "touche Function ... un peu trop difficile a gerer avec un plugin") : un clic droit
           // sur une touche fait FUNC + la touche (sa fonction orange), d'un seul geste : FUNC gardee pour une touche (une
@@ -1689,6 +1714,26 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
           e.preventDefault();
           return;
         }
+        // Le plugin (2026-11-12) : PERFORM ouvert, le pas est un pad tenu (Maj + clic : garde) ; ni tape ni tenue au lacher
+        if (IN_PLUGIN && dt && !dt.info && perfPadDown(idx, stage, e.shiftKey)) {
+          if (!e.shiftKey) dt.perfPad = idx;
+          dt.trk = true;
+          e.preventDefault();
+          return;
+        }
+        // Le plugin (2026-11-12) : en mode SOLO, le pas choisit sa piste a l'appui (Maj : en plus), sans son ; ni tape ni tenue
+        if (IN_PLUGIN && dt && !dt.info && stepSoloPick(idx, stage, e.shiftKey)) {
+          dt.trk = true;
+          e.preventDefault();
+          return;
+        }
+        // Le plugin (2026-11-11, Mika : le mute tenu) : en mode MUTE, Maj + un pas bascule sa piste tant que Maj reste tenue
+        // (state/muteHold.ts) ; le clic est pris, ni tape ni tenue au lacher
+        if (IN_PLUGIN && e.shiftKey && dt && !dt.info && muteView() && stepMuteHold(idx, stage)) {
+          dt.trk = true;
+          e.preventDefault();
+          return;
+        }
         // V.5.0 au desktop : FUNC + un pas part a la tape (ni P-LOCK ni velocite) ; le mode MUTE, une tenue de
         // DT_GESTURE.muteHoldMs met la voix en SOLO ; hors REC, la tenue ne met pas de P-LOCK (stepHoldHint le dit)
         if (DT_FACE && dt && !dt.info && editor.get() !== 'mm808' && (func.engaged() || muteView() || (DT2_FACE && dtFace.solo()) || (DT2_FACE && gestureLayer.on('settings')))) {
@@ -1866,6 +1911,7 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
       if (d.recSrc) recUp(d.recSrc);
       if (d.noSrc) noUp(d.noSrc);
       if (d.erase) liveEraseUp(d.erase);
+      if (d.perfPad !== undefined) perfPadUp(d.perfPad);
       if (DT_FACE && d.kind === 'pkey' && d.rpage) pageKeyHold(d.rpage, false);
       if (d.scene && d.sceneSrc) sceneUp(d.scene, d.sceneSrc, -1);
       if (d.xf) xfadeGesture('end', 'ptr');
@@ -1992,6 +2038,7 @@ export const HitLayer: React.FC<Props> = ({ getStage, stage }) => {
       if (d?.recSrc) d.recTaken = recUp(d.recSrc);
       if (d?.noSrc) d.noUsed = noUp(d.noSrc);
       if (d?.erase) liveEraseUp(d.erase);
+      if (d?.perfPad !== undefined) perfPadUp(d.perfPad);
       if (DT_FACE && d?.kind === 'pkey' && d.rpage) pageKeyHold(d.rpage, false);
       if (d?.scene && d.sceneSrc) sceneUp(d.scene, d.sceneSrc, e.type === 'pointerup' ? e.timeStamp || performance.now() : -1);
       if (d?.xf) xfadeGesture('end', 'ptr');
@@ -2841,7 +2888,7 @@ export const Twins: React.FC<TwinsProps> = ({ stage }) => {
       className="v4-twin"
       data-twin="edit"
       data-hotspot="pad-edit"
-      aria-label={PORTRAIT ? 'Edit the pattern and its velocities, key E' : DT2_FACE ? 'Pattern (PTN): the trig keys pick a pattern, left and right the bank; FUNC + PTN: banks on trig 9 to 16; key E (Shift + E: the edit grid)' : TWIN_ARIA.ptn}
+      aria-label={PORTRAIT ? 'Edit the pattern and its velocities, key E' : IN_PLUGIN ? 'Pattern (PTN): the trig keys pick one of the 16 patterns; key E' : DT2_FACE ? 'Pattern (PTN): the trig keys pick a pattern, left and right the bank; FUNC + PTN: banks on trig 9 to 16; key E (Shift + E: the edit grid)' : TWIN_ARIA.ptn}
       aria-pressed={edOpen === 'mm808'}
       title={FACE_TITLE['pad-edit']}
       onKeyDown={noRepeat}
@@ -3510,7 +3557,7 @@ export const Twins: React.FC<TwinsProps> = ({ stage }) => {
     return undefined;
   };
   const dt2Keys = DT2_FACE
-    ? DT2_BUTTONS.map((b): React.ReactNode => {
+    ? DT2_BUTTONS.filter((b) => !PLUGIN_GONE.has(b.id)).map((b): React.ReactNode => {
         switch (b.id) {
           case 'func':
             return funcTwin;

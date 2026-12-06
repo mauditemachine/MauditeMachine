@@ -35,6 +35,7 @@ import { DT2_FACEPLATE, dt2FaceplateParts, faceplateParts, fpU, fpX, fpZ, rectCe
 import { keyCapGeometry, keySkirtGeometry } from './keyCap';
 import type { HoldMode } from '../state/holdLatch';
 import type { FuncMode } from '../state/func';
+import { IN_PLUGIN } from '../pluginMode';
 import type { LedIntensity } from '../state/dtFace';
 import type { HotspotDef, HotspotKind } from './hit';
 import { KeyLabels, type KeyLabelAtlas } from './keyLabels';

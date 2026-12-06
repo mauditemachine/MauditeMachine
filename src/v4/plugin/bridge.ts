@@ -13,8 +13,8 @@
  *
  * Protocole (window.__JUCE__.backend, sans la bibliotheque JS de JUCE) :
  *   face -> C++ : mm_ready {}, mm_program {program}, mm_state {ls}, mm_hit {t, vel, hit}, mm_run {on}, mm_fill {on},
- *                 mm_log {where, msg}
- *   C++ -> face : mm_transport {playing, internal, step, seq, mask, bpm}
+ *                 mm_xf {x}, mm_ptn {next, chain}, mm_import {family, track}, mm_log {where, msg}, mm_pf {v}, mm_ps {v}, mm_hm {v}, mm_perf {cut, flags}
+ *   C++ -> face : mm_transport {playing, internal, step, seq, mask, xf, pf, ps, pat, patSeq, rel}, mm_user {list}, mm_imported {track, key}
  */
 
 import { clock, type ExternalTransport } from '../audio/clock';
@@ -22,13 +22,21 @@ import { liveHook, mix, resolveHit, type HitParams } from '../audio/drums';
 import { morph } from '../audio/morph';
 import type { StepLock } from '../audio/locks';
 import type { VoiceFx } from '../audio/voicefx';
-import { lockOf } from '../audio/locks';
-import { CONDS, trigNow } from '../audio/trig';
+import { lockOf, SLIDE_IDS, type Locks } from '../audio/locks';
+import { type TrigSet } from '../audio/trig';
+import { NO_SCENES, type SceneSet } from '../rytm/sceneData';
+import { type Inst } from '../theme';
+import { CONDS, TRIG_DEF, clampTrig, trigNow, type TrigParam } from '../audio/trig';
 import { activeLfos, LFO_DESTS, LFO_MODES, LFO_WAVES } from '../audio/lfo';
 import { cutHz, filterIndex, resoQ } from '../audio/voicelaw';
 import { liveNeeds } from '../audio/seqhit';
-import { pattern, VEL_GAIN, velocity } from '../audio/pattern';
-import { tracks, TRACK_KEYS, type TrackKey } from '../audio/tracks';
+import { pattern, VEL_GAIN, velocity, type Steps } from '../audio/pattern';
+import { tracks, TRACK_KEYS, TRACK_NAMES, typedFamily, type TrackKey } from '../audio/tracks';
+import { KIT_FAMILIES } from '../audio/kitlaw';
+import { setPluginSamples } from '../audio/samples';
+import { fileImport } from '../actions/browser';
+import { pluginClear, pluginNew } from '../actions/patterns';
+import { lcdMessage } from '../state/lcdMessage';
 import { decayTau, START_MAX } from '../audio/voicelaw';
 import type { Stage } from '../scene/renderer';
 import { FLAGS } from '../state/flags';
@@ -37,7 +45,8 @@ import { patterns } from '../state/patterns';
 import { sceneCtl } from '../state/sceneCtl';
 import { voices } from '../state/voices';
 import { SWING } from '../theme';
-import { extHead, type HeadEntry } from './head';
+import { extHead, nextProgStep, type HeadEntry } from './head';
+import { perform, setFilterHook, setHellHook, setSideHook } from '../state/perform';
 
 /* ---------------- le programme (lu par plugin/mm-rytm/dsp/Program.cpp) ---------------- */
 
@@ -105,6 +114,14 @@ export interface ProgHit {
   /** un lock trig : ce qu'il verrouille (1 VOL, 2 PAN, 4 RESO, 8 FREQ) ; lc : sa coupure (Hz) */
   lk?: number;
   lc?: number;
+  /**
+   * Le glissement vers le pas suivant (2026-11-12, LIVE REC, audio/locks.ts sld) : sd, ce qui glisse (1 VOL, 2 PAN, 4 RESO,
+   * 8 FREQ, 16 DIST, 32 CHORUS, 64 DELAY, 128 REVERB, 256 la hauteur : TUNE, FINE ou TONE, 512 le filtre de TONE) ; sv, les
+   * valeurs du pas suivant [LEVEL, PAN, RESO, la coupure en Hz, DIST, CHORUS, DELAY, REVERB, la hauteur (pf), TONE]. Le
+   * moteur y mene le coup qui sonne et la tranche sur la duree du pas.
+   */
+  sd?: number;
+  sv?: number[];
 }
 
 export interface ProgTrack {
@@ -123,10 +140,19 @@ export interface ProgTrack {
   /** le coup du pad (sans verrou) : ce que joue un coup en direct */
   live: ProgHit;
   hits: ProgHit[];
+  /** la longueur de la piste (TLEN, 2026-11-08) : 0 = celle du pattern ; sinon 1 a len pas, qu'elle boucle sans repartir */
+  tlen?: number;
+  /**
+   * VAR, MOD 3/3 (2026-11-12) : [TUNE en demi-tons, FREQ en octaves, LEV, PAN, DEC en octaves, START, CHANCE, SEED] ; chaque
+   * coup de la piste tire au sort ses ecarts (dsp/Engine.cpp varDraw) ; absent : aucun
+   */
+  vr?: number[];
 }
 
 export interface Program {
   v: 1;
+  /** l'emplacement du pattern (0 a 127, A01 a H16) */
+  slot: number;
   bpm: number;
   /** nombre de pas du pattern (1 a 64) ; loop : -1 toutes les pages, 0 a 3 la page bouclee */
   len: number;
@@ -137,7 +163,33 @@ export interface Program {
   tracks: ProgTrack[];
   /** les effets globaux (pattern.fx et ses scenes, morph.fx) : DIST, CHORUS, DELAY, REVERB, BIT, COMP et leurs reglages */
   fx: Record<string, number>;
+  /**
+   * Les scenes (2026-11-08, le crossfader dans le C++) : le programme aux XK + 1 positions du crossfader (x = k / XK), ses
+   * valeurs seules (effets globaux, tranches, coups ; les memes coups dans le meme ordre) ; absent sans scene. Le C++
+   * interpole entre les deux positions voisines du x de l'hote (le parametre XFADE), fenetre fermee comprise.
+   */
+  xk?: ProgX[];
+  /** les autres patterns remplis (2026-11-08) : leurs coups et leur mute ; le kit, les sons et les effets sont ceux d'ici */
+  pats?: ProgPat[];
 }
+
+/** Un autre pattern : son emplacement, sa longueur, ses coups et son mute par piste, ses scenes. */
+export interface ProgPat {
+  slot: number;
+  len: number;
+  loop: number;
+  tracks: Pick<ProgTrack, 'plays' | 'hits' | 'tlen' | 'vr'>[];
+  xk?: ProgX[];
+}
+
+/** Un programme a une position du crossfader : ce que les scenes changent. */
+export interface ProgX {
+  fx: Record<string, number>;
+  tracks: Pick<ProgTrack, 'slice' | 'sl' | 'live' | 'hits'>[];
+}
+
+/** Les positions du crossfader compilees : 0, 1/8 ... 1 (le C++ interpole entre deux voisines). */
+const XK = 8;
 
 /** La tranche d'une voix pour un coup : ses reglages, ses verrous de pas (audio/drums.ts postSends, postInserts). */
 const sliceOf = (fx: Readonly<VoiceFx>, lock: Readonly<StepLock> | null): number[] => [
@@ -146,9 +198,21 @@ const sliceOf = (fx: Readonly<VoiceFx>, lock: Readonly<StepLock> | null): number
   r6(lock?.chorus ?? fx.chorus),
   r6(lock?.delay ?? fx.delay),
   r6(lock?.reverb ?? fx.reverb),
+  // HELL (2026-11-13) : l'envoi de la piste
+  r6(lock?.hell ?? fx.hell ?? 0),
 ];
 
 const r6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+
+/** VAR (MOD 3/3) d'une piste : ses profondeurs dans les unites du moteur ; null si rien ne varie. */
+function varOf(row: Readonly<Partial<Record<TrigParam, number>>> | undefined): number[] | null {
+  if (!row) return null;
+  const v = (p: TrigParam): number => clampTrig(p, row[p] ?? TRIG_DEF[p]);
+  const depths = [v('vtun'), v('vflt'), v('vlev'), v('vpan'), v('vdec'), v('vsta')];
+  const chance = v('vchn');
+  if (chance <= 0 || depths.every((d) => d <= 0)) return null;
+  return [r6((depths[0] * 12) / 100), r6((depths[1] * 3) / 100), r6(depths[2] / 100), r6(depths[3] / 100), r6((depths[4] * 2) / 100), r6((depths[5] * 0.5) / 100), r6(chance / 100), v('vsed')];
+}
 
 /** Le genre d'une COND pour le C++ (dsp/Engine.cpp condTrue). */
 const COND_KIND: Readonly<Record<string, number>> = { none: 0, fill: 1, pre: 2, nei: 3, first: 4, last: 5, ab: 6 };
@@ -162,13 +226,94 @@ function filterOf(hp: HitParams): Partial<ProgHit> {
   return { ft, fhz: r6(f.hz), fq: r6(f.q), foct: r6(f.oct), fatk: r6(f.atk), ftau: r6(f.tau) };
 }
 
-function compile(): Program {
+/** La table des sons d'un programme : partagee par ses positions du crossfader (les indices restent les memes). */
+interface SoundTable {
+  sounds: ProgSound[];
+  index: Map<string, number>;
+}
+
+/** Un pattern a compiler : ses pas (par page), sa longueur, ses verrous, ses reglages de trig, son mute, ses scenes. */
+interface PatSrc {
+  slot: number;
+  len: number;
+  loop: number;
+  pages: Steps[];
+  locks: Readonly<Locks> | null;
+  trigs: Readonly<TrigSet> | null;
+  pmutes: readonly Inst[];
+  scenes: SceneSet;
+}
+
+/** Le pattern courant : celui que la face edite (ses pages, sa longueur, sa page bouclee). */
+function curSrc(): PatSrc {
   const cur = pattern.get();
-  const len = pattern.stepCount();
-  const loop = pattern.loopPage();
-  const scenes = pattern.scenes.get();
-  const sounds: ProgSound[] = [];
-  const index = new Map<string, number>();
+  return {
+    slot: patterns.get().cur,
+    len: pattern.stepCount(),
+    loop: pattern.loopPage(),
+    pages: [0, 1, 2, 3].map((p) => pattern.stepsOfPage(p)),
+    locks: cur.locks,
+    trigs: cur.trigs,
+    pmutes: cur.pmutes,
+    scenes: pattern.scenes.get(),
+  };
+}
+
+/** Un autre emplacement, tel qu'il sera pose (state/patterns.ts apply) : ses 16 pas, ses verrous, ses trigs, ses scenes. */
+function slotSrc(i: number): PatSrc {
+  const st = patterns.get();
+  const empty = patterns.stepsOf(-1);
+  return {
+    slot: i,
+    len: 16,
+    loop: -1,
+    pages: [patterns.stepsOf(i), empty, empty, empty],
+    locks: patterns.locksOf(i),
+    trigs: st.trigs[i] ?? null,
+    pmutes: st.pmutes[i] ?? [],
+    scenes: st.scenes[i] ?? NO_SCENES,
+  };
+}
+
+/**
+ * Le programme : le pattern courant, et (2026-11-08) chaque autre emplacement rempli dans pats, avec la meme table de sons :
+ * le C++ change de pattern a la fin du pattern (la face, un program change d'Ableton), fenetre fermee comprise.
+ */
+function compile(): Program {
+  const tab: SoundTable = { sounds: [], index: new Map() };
+  const p = compilePat(curSrc(), tab);
+  const pats: ProgPat[] = [];
+  const st = patterns.get();
+  for (let i = 0; i < st.slots.length; i += 1) {
+    if (i === st.cur || !patterns.filled(i)) continue;
+    const q = compilePat(slotSrc(i), tab);
+    pats.push({ slot: i, len: q.len, loop: q.loop, tracks: q.tracks.map((t) => ({ plays: t.plays, hits: t.hits, ...(t.tlen ? { tlen: t.tlen } : {}), ...(t.vr ? { vr: t.vr } : {}) })), ...(q.xk ? { xk: q.xk } : {}) });
+  }
+  p.sounds = tab.sounds;
+  if (pats.length > 0) p.pats = pats;
+  return p;
+}
+
+/**
+ * Un pattern, et sans scene rien de plus ; avec des scenes, aussi ses valeurs aux XK + 1 positions du crossfader
+ * (morph.withScenes, morph.withX : le meme calcul que le son du site, a ce x).
+ */
+function compilePat(src: PatSrc, tab: SoundTable): Program {
+  return morph.withScenes(src.scenes, () => {
+    if (!morph.active()) return compileWith(src, tab);
+    const at: Program[] = [];
+    for (let k = 0; k <= XK; k += 1) at.push(morph.withX(k / XK, () => compileWith(src, tab)));
+    const p = at[0];
+    p.xk = at.map((q) => ({ fx: q.fx, tracks: q.tracks.map((t) => ({ slice: t.slice, sl: t.sl, live: t.live, hits: t.hits })) }));
+    return p;
+  });
+}
+
+function compileWith(src: PatSrc, tab: SoundTable): Program {
+  const len = src.len;
+  const loop = src.loop;
+  const scenes = src.scenes;
+  const { sounds, index } = tab;
   const soundOf = (t: TrackKey, hp: HitParams): number => {
     const tw = hp.ov ? hp.ov.tw : tracks.tweakWith(t, null);
     const s: ProgSound = { id: hp.id, tw, ts: r6(hp.ts), pf: r6(hp.pf), variants: !hp.ov };
@@ -196,25 +341,28 @@ function compile(): Program {
       start: r6(hp.start > 0 ? Math.min(hp.start, 1) * START_MAX : 0),
     };
   };
-  const pages = [0, 1, 2, 3].map((p) => pattern.stepsOfPage(p));
+  const pages = src.pages;
   const out: ProgTrack[] = [];
   for (const t of TRACK_KEYS) {
     const vo = tracks.voiceOf(t);
     const base = resolveHit(t, null, scenes);
     // Ce que les lock trigs de la voix demandent en direct a ses coups (VOL, PAN, le filtre) ; null : aucun lock trig
-    const needs = liveNeeds(cur.locks, t);
+    const needs = liveNeeds(src.locks, t);
+    const tlen = Math.round(src.trigs?.[t]?.tlen ?? 0);
+    // VAR (MOD 3/3) : les profondeurs de la piste ; FREQ demande un filtre a chaque coup, PAN le panoramique
+    const vr = varOf(src.trigs?.[t]);
     const hits: ProgHit[] = [];
     for (let g = 0; g < len; g += 1) {
       const s = g % 16;
       const v = velocity(pages[Math.floor(g / 16)], t, s);
-      const lock = lockOf(cur.locks, t, s);
+      const lock = lockOf(src.locks, t, s);
       // Un lock trig (V.5.1) : un pas sans velocite dont le verrou ltrg vaut 1
       const lt = v <= 0 && lock?.ltrg === 1;
       if (v <= 0 && !lt) continue;
       const r = lock ? resolveHit(t, lock, scenes) : base;
       const h = hitOf(t, g, lt ? 0 : VEL_GAIN[Math.min(VEL_GAIN.length - 1, v)], r.hp);
       if (lock) h.sl = sliceOf(r.fx, r.lock);
-      const tn = trigNow(cur.trigs, t, lock);
+      const tn = trigNow(src.trigs, t, lock);
       const c = CONDS[tn.cond] ?? CONDS[0];
       h.len = tn.len === null ? -1 : tn.len;
       h.prob = tn.prob;
@@ -234,8 +382,27 @@ function compile(): Program {
       const lfos = activeLfos(fxv, lock);
       h.lfot = tn.lfot ? 1 : 0;
       if (lfos.length > 0) h.lfo = lfos.map((l) => [l.n, l.spd, l.mult, l.fade, LFO_DESTS.indexOf(l.dest), LFO_WAVES.indexOf(l.wave), l.phase, LFO_MODES.indexOf(l.mode), l.depth]);
+      // Le glissement (LIVE REC, sld) : ce que ce pas et le suivant verrouillent tous les deux, si le suivant joue (un trig
+      // ou un lock trig) ; ses valeurs, lues comme celles d'un coup du pas suivant
+      let sd = 0;
+      const sldBits = lock?.sld ?? 0;
+      if (sldBits && lock) {
+        const gn = nextProgStep(g, len, loop, tlen);
+        const ln = gn === g ? null : lockOf(src.locks, t, gn % 16);
+        const plays = !!ln && (velocity(pages[Math.floor(gn / 16)], t, gn % 16) > 0 || ln.ltrg === 1);
+        if (ln && plays) {
+          for (let i = 0; i < SLIDE_IDS.length; i += 1) if ((sldBits >> i) & 1 && lock[SLIDE_IDS[i]] !== undefined && ln[SLIDE_IDS[i]] !== undefined) sd |= 1 << i;
+          if (sd) {
+            const rn = resolveHit(t, ln, scenes);
+            const sn = sliceOf(rn.fx, rn.lock);
+            // Les bits du moteur : les huit premiers tels quels ; TUNE, FINE, TONE (8, 9, 10) : la hauteur (256) ; TONE : son filtre (512)
+            h.sd = (sd & 255) | (sd & 0x700 ? 256 : 0) | (sd & 0x400 ? 512 : 0);
+            h.sv = [r6(rn.lock?.level ?? rn.fx.level), r6(Math.max(-1, Math.min(1, rn.hp.pan))), r6(rn.lock?.freso ?? rn.fx.freso), r6(cutHz(rn.lock?.fcut ?? rn.fx.fcut)), sn[1], sn[2], sn[3], sn[4], r6(rn.hp.pf), sn[0]];
+          }
+        }
+      }
       // Les bases des lois des LFO et des lock trigs : LEVEL, RESO, DECAY du coup (audio/drums.ts lfoLaw, lockTrigOn)
-      if (lfos.length > 0 || needs) h.lb = [r6(lk?.level ?? fxv.level), r6(lk?.freso ?? fxv.freso), r6(lk?.decay ?? fxv.decay)];
+      if (lfos.length > 0 || needs || sd) h.lb = [r6(lk?.level ?? fxv.level), r6(lk?.freso ?? fxv.freso), r6(lk?.decay ?? fxv.decay)];
       // Un lock trig : ce qu'il verrouille de ce que le coup qui sonne change en direct (1 VOL, 2 PAN, 4 RESO, 8 FREQ)
       if (lt && lk) {
         h.lk = (lk.level !== undefined ? 1 : 0) | (lk.pan !== undefined ? 2 : 0) | (lk.freso !== undefined ? 4 : 0) | (lk.fcut !== undefined ? 8 : 0);
@@ -244,12 +411,12 @@ function compile(): Program {
       // Le panoramique et le filtre en direct (audio/drums.ts seqExtra) : un LFO PAN ou un lock trig PAN de la voix, un coup
       // au centre passe quand meme par le panoramique (x racine de 2) ; un LFO FREQ ou RESO, un lock trig FREQ ou RESO, un
       // coup sans filtre en recoit un, ouvert, sans enveloppe
-      const needPan = !!needs?.pan || lfos.some((l) => l.dest === 'PAN');
+      const needPan = !!needs?.pan || (sd & 2) !== 0 || (!!vr && vr[3] > 0) || lfos.some((l) => l.dest === 'PAN');
       if (needPan && r.hp.pan === 0) {
         h.fp = 1;
         h.gain = r6(h.gain * Math.SQRT2);
       }
-      const needFilter = !!needs?.filter || lfos.some((l) => l.dest === 'FREQ' || l.dest === 'RESO');
+      const needFilter = !!needs?.filter || (sd & 12) !== 0 || (!!vr && vr[1] > 0) || lfos.some((l) => l.dest === 'FREQ' || l.dest === 'RESO');
       if (needFilter && !h.ft) {
         h.ft = filterIndex(lk?.ftype ?? fxv.ftype) + 1;
         h.fhz = r6(cutHz(lk?.fcut ?? fxv.fcut));
@@ -263,7 +430,7 @@ function compile(): Program {
     out.push({
       key: t,
       slice: r6(base.slice),
-      plays: voices.plays(t, cur.pmutes),
+      plays: voices.plays(t, src.pmutes),
       mono: vo.vmode === 'mono',
       choke: vo.choke,
       gated: vo.gated,
@@ -271,13 +438,16 @@ function compile(): Program {
       sl: sliceOf(base.fx, null),
       live: hitOf(t, -1, 1, base.hp),
       hits,
+      // TLEN : la longueur de la piste, au plus celle du pattern (ses pas sont ceux du pattern)
+      ...(tlen > 0 && tlen < len ? { tlen } : {}),
+      ...(vr ? { vr } : {}),
     });
   }
   const gfx: Record<string, number> = {};
   for (const [k, v] of Object.entries(morph.fx())) if (typeof v === 'number') gfx[k] = r6(v);
   gfx.tone = r6(mix.tone);
   gfx.level = r6(mix.level);
-  return { v: 1, bpm: cur.bpm, len, loop, swing: r6(pattern.fx.get().swing * SWING.maxDelay), sounds, tracks: out, fx: gfx };
+  return { v: 1, slot: src.slot, bpm: pattern.get().bpm, len, loop, swing: r6(pattern.fx.get().swing * SWING.maxDelay), sounds, tracks: out, fx: gfx };
 }
 
 /* ---------------- JUCE ---------------- */
@@ -308,9 +478,31 @@ interface Transport {
   step: number;
   seq: number;
   mask: number;
+  /** le crossfader du plugin (le parametre XFADE d'Ableton) ; -1 : absent */
+  xf: number;
+  /** le FILTER de PERFORM (le parametre FILTER d'Ableton) ; absent : 0 */
+  pf: number;
+  /** le SIDECHAIN de PERFORM (le parametre SIDECHAIN) ; absent : 0 */
+  ps: number;
+  /** le MIX de HELL (le parametre Hell Mix, 2026-11-13) ; -1 : absent (un plugin d'avant) */
+  hm: number;
+  /** le pattern que le moteur joue (0 a 127) ; patSeq : +1 a chaque changement fait par le moteur (fin de pattern, program change) */
+  pat: number;
+  patSeq: number;
+  /** les pas depuis le debut du pattern (les pistes a leur longueur, TLEN) ; -1 : absent */
+  rel: number;
 }
 
-let transport: Transport = { playing: false, internal: false, step: -1, seq: -1, mask: 0 };
+let transport: Transport = { playing: false, internal: false, step: -1, seq: -1, mask: 0, xf: -1, pf: 0, ps: 0, hm: -1, pat: -1, patSeq: -1, rel: -1 };
+/** le FILTER et le SIDECHAIN envoyes par la face (l'hote ne les reprend pas aussitot) */
+let pfSentAt = -1e9;
+let psSentAt = -1e9;
+let hmSentAt = -1e9;
+/** le dernier changement de pattern du moteur que la face a suivi (-2 : aucun message encore) */
+let patSeqSeen = -2;
+/** x pose par l'hote (la face ne le renvoie pas) ; l'heure du dernier x envoye par la face (l'hote ne le reprend pas aussitot) */
+let xfFromHost = false;
+let xfSentAt = -1e9;
 
 const external: ExternalTransport = {
   running: () => transport.playing,
@@ -328,16 +520,47 @@ function onTransport(o: unknown): void {
     step: typeof x.step === 'number' ? x.step : -1,
     seq: typeof x.seq === 'number' ? x.seq : -1,
     mask: typeof x.mask === 'number' ? x.mask : 0,
+    xf: typeof x.xf === 'number' ? x.xf : -1,
+    pf: typeof x.pf === 'number' ? x.pf : 0,
+    ps: typeof x.ps === 'number' ? x.ps : 0,
+    hm: typeof x.hm === 'number' ? x.hm : -1,
+    pat: typeof x.pat === 'number' ? x.pat : -1,
+    patSeq: typeof x.patSeq === 'number' ? x.patSeq : -1,
+    rel: typeof x.rel === 'number' ? x.rel : -1,
   };
   if (was !== transport.playing) clock.externalChanged();
   extHead.wake();
+  // Le pattern que le moteur joue (2026-11-08) : il change a la fin du pattern (le suivant choisi, la chaine) ou sur un
+  // program change d'Ableton ; la face le suit (ses pas, ses verrous, ses scenes), a l'ouverture de la fenetre aussi
+  if (transport.pat >= 0 && transport.patSeq !== patSeqSeen) {
+    const first = patSeqSeen === -2;
+    patSeqSeen = transport.patSeq;
+    if (!first || transport.pat !== patterns.get().cur) patterns.follow(transport.pat);
+  }
+  // Le crossfader mene par Ableton (son automation, un controleur MIDI mappe) : celui de la face le suit ; jamais pendant un
+  // geste de la face, ni juste apres (l'hote renvoie encore l'ancienne valeur)
+  if (transport.xf >= 0 && !sceneCtl.moving() && performance.now() - xfSentAt > 400 && Math.abs(transport.xf - sceneCtl.x()) > 1e-4) {
+    xfFromHost = true;
+    try {
+      sceneCtl.setX(transport.xf, 'hw');
+    } finally {
+      xfFromHost = false;
+    }
+  }
+  // Le FILTER mene par Ableton : celui de la face le suit (jamais juste apres un geste de la face)
+  if (performance.now() - pfSentAt > 400 && Math.abs(transport.pf - perform.filter()) > 1e-4) perform.hostFilter(transport.pf);
+  if (performance.now() - psSentAt > 400 && Math.abs(transport.ps - perform.side()) > 1e-4) perform.hostSide(transport.ps);
+  // Le MIX de HELL mene par Ableton : la face le suit (sans l'ecrire dans le pattern : pas d'UNDO pour une automation)
+  if (transport.hm >= 0 && performance.now() - hmSentAt > 400 && Math.abs(transport.hm - perform.hell()) > 1e-4) perform.hostHell(transport.hm);
 }
 
-const headOf = (): HeadEntry | null => (transport.playing && transport.step >= 0 ? { seq: transport.seq, step: transport.step, mask: transport.mask } : null);
+const headOf = (): HeadEntry | null => (transport.playing && transport.step >= 0 ? { seq: transport.seq, step: transport.step, mask: transport.mask, pat: transport.pat, rel: transport.rel } : null);
 
 /* ---------------- l'etat (les cles du site) ---------------- */
 
 import { STATE_PREFIX } from './restore';
+import { meters } from './meters';
+import { pluginMidi, type MidiInfo } from '../state/pluginMidi';
 
 /** Les cles mm.v4.* du localStorage : toute la persistance du site (motif, pistes, banques, presets...). */
 function snapshotLs(): Record<string, string> {
@@ -389,6 +612,17 @@ function sendState(): void {
   send('mm_state', { ls: JSON.stringify({ v: 1, ls: snapshotLs() }) });
 }
 
+/** Le pattern suivant et la chaine (PTN puis TRIG en lecture, des tapes dans les 2 s) : le moteur les joue a la fin du pattern. */
+let lastPtn = '';
+function sendPtn(): void {
+  const st = patterns.get();
+  const o = { next: st.next, chain: st.chain };
+  const j = JSON.stringify(o);
+  if (j === lastPtn) return;
+  lastPtn = j;
+  send('mm_ptn', o);
+}
+
 function changed(): void {
   if (!progTimer) progTimer = window.setTimeout(sendProgram, 50);
   if (stateTimer) window.clearTimeout(stateTimer);
@@ -433,14 +667,98 @@ export const bridge = {
     pattern.scenes.subscribe(() => changed());
     tracks.subscribe(() => changed());
     voices.subscribe(changed);
-    patterns.subscribe(changed);
-    // Le crossfader (les scenes A et B) : le programme suit sa position
-    sceneCtl.onX(() => changed());
+    // Les patterns : le suivant et la chaine vont au moteur (il change a la fin du pattern) ; le programme les porte tous
+    patterns.subscribe(() => {
+      sendPtn();
+      changed();
+    });
+    // Le crossfader (les scenes A et B) : le programme porte toutes ses positions, le C++ joue celle du parametre XFADE ;
+    // la face lui envoie la sienne (Ableton l'enregistre en automation)
+    sceneCtl.onX((v) => {
+      if (xfFromHost) return;
+      xfSentAt = performance.now();
+      send('mm_xf', { x: v });
+    });
     sceneCtl.subscribe(changed);
     // TONE et LEVEL du mix, STRETCH
     mix.subscribe(changed);
     // FILL (tenir PAGE ou YES) : les trigs a condition FILL jouent tant qu'il est tenu
     fill.subscribe(() => send('mm_fill', { on: fill.on }));
+    // PERFORM (2026-11-12) : les pads tenus partent au moteur a chaque changement ; le FILTER au parametre FILTER
+    let perfLast = '';
+    perform.subscribe(() => {
+      const st = perform.state();
+      const j = `${st.cut}|${st.flags}`;
+      if (j === perfLast) return;
+      perfLast = j;
+      send('mm_perf', st);
+    });
+    setFilterHook((v) => {
+      pfSentAt = performance.now();
+      send('mm_pf', { v });
+    });
+    setSideHook((v) => {
+      psSentAt = performance.now();
+      send('mm_ps', { v });
+    });
+    // Le MIX de HELL (2026-11-13) : celui du pattern (OPEN, un preset, un autre pattern, UNDO) part au parametre Hell Mix ;
+    // une automation d'Ableton revient par le transport (hm)
+    setHellHook((v) => {
+      hmSentAt = performance.now();
+      send('mm_hm', { v });
+    });
+    let hmixLast = pattern.fx.get().hmix;
+    pattern.fx.subscribe(() => {
+      const v = pattern.fx.get().hmix;
+      if (v === hmixLast) return;
+      hmixLast = v;
+      perform.setHell(v);
+    });
+    // Les samples perso (2026-11-08) : le dossier ~/Music/MM-RYTM Samples du Mac, que le plugin lit ; + LOAD A FILE... de
+    // SOUNDS ouvre son choix de fichiers (copies dans le dossier du type de la piste), le premier devient le sample de la piste
+    fileImport.plugin = (t) => {
+      const i = TRACK_KEYS.indexOf(t);
+      if (i < 0) return;
+      lcdMessage.show(`${TRACK_NAMES[i]} : CHOOSE FILES ON THE MAC`, 2400);
+      send('mm_import', { family: KIT_FAMILIES.indexOf(typedFamily(i)), track: i });
+    };
+    // NEW et CLEAR de la barre sous la machine (2026-11-09, confirmes par le plugin) : un preset vierge, le pattern vide
+    backend()?.addEventListener('mm_cmd', (o: unknown) => {
+      const cmd = (o as { cmd?: unknown } | null)?.cmd;
+      if (cmd === 'new') pluginNew();
+      else if (cmd === 'clear') pluginClear();
+    });
+    // Le dossier dans le Finder (une famille : son sous-dossier) et sa relecture (2026-11-09 : SAMPLES, OPEN)
+    fileImport.reveal = (family) => send('mm_reveal', { family: family ?? '' });
+    fileImport.rescan = () => send('mm_rescan', {});
+    backend()?.addEventListener('mm_user', (o: unknown) => setPluginSamples((o as { list?: unknown } | null)?.list));
+    // Le MIDI de la pattern, dans OPEN (2026-11-10) : DRAG MIDI part du glisser de la face, SAVE .MID, l'etat du clip
+    pluginMidi.drag = () => send('mm_drag_midi', {});
+    pluginMidi.save = () => send('mm_save_midi', {});
+    pluginMidi.request = () => send('mm_midi_info', {});
+    backend()?.addEventListener('mm_midi_info', (o: unknown) => {
+      const x = o as Partial<MidiInfo> | null;
+      if (!x) return;
+      pluginMidi.setInfo({ ok: !!x.ok, slot: String(x.slot ?? ''), bars: Number(x.bars) || 1, notes: Number(x.notes) || 0, capped: !!x.capped });
+    });
+    backend()?.addEventListener('mm_midi_status', (o: unknown) => {
+      const x = o as { ok?: unknown; msg?: unknown } | null;
+      if (x && typeof x.msg === 'string') pluginMidi.setStatus(!!x.ok, x.msg);
+    });
+    // Les niveaux du moteur (2026-11-10, VU-metres) : 30 fois par seconde tant que le son sonne
+    backend()?.addEventListener('mm_meter', (o: unknown) => {
+      const x = o as { t?: unknown; l?: unknown; r?: unknown } | null;
+      if (!x || !Array.isArray(x.t)) return;
+      meters.push(x.t as number[], Number(x.l) || 0, Number(x.r) || 0);
+    });
+    backend()?.addEventListener('mm_imported', (o: unknown) => {
+      const x = o as { track?: unknown; key?: unknown } | null;
+      const i = typeof x?.track === 'number' ? x.track : -1;
+      const key = typeof x?.key === 'string' ? x.key : '';
+      if (i < 0 || i >= TRACK_KEYS.length || !key) return;
+      tracks.sample(TRACK_KEYS[i], key);
+      lcdMessage.show(`${TRACK_NAMES[i]} SAMPLE ${key.split('/~').pop()?.replace(/\.[a-z0-9]+$/i, '').toUpperCase() ?? ''}`, 2400);
+    });
     send('mm_ready', {});
     sendProgram();
     sendState();

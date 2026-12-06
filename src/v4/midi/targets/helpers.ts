@@ -96,6 +96,8 @@ export const VOICE_LABEL: Readonly<Record<VoiceParam, string>> = {
   chorus: 'CHORUS',
   delay: 'DELAY',
   reverb: 'REVERB',
+  // HELL (2026-11-13, le plugin) : l'envoi de la piste vers HELL (dsp/Fx.cpp)
+  hell: 'HELL',
   tune: 'TUNE',
   pan: 'PAN',
   start: 'START',
@@ -121,6 +123,15 @@ export const TRIG_LABEL: Readonly<Record<TrigParam, string>> = {
   rate: 'RETRIG RATE',
   vfad: 'RETRIG VELOCITY FADE',
   rlen: 'RETRIG LENGTH',
+  tlen: 'TRACK LENGTH',
+  vtun: 'VARIATION TUNE',
+  vflt: 'VARIATION FILTER',
+  vlev: 'VARIATION LEVEL',
+  vpan: 'VARIATION PAN',
+  vdec: 'VARIATION DECAY',
+  vsta: 'VARIATION START',
+  vchn: 'VARIATION CHANCE',
+  vsed: 'VARIATION SEED',
 };
 export const LFO_LABEL: Readonly<Record<string, string>> = { spd: 'SPEED', mul: 'MULTIPLIER', fad: 'FADE', dst: 'DESTINATION', wav: 'WAVE', phs: 'PHASE', mod: 'MODE', dep: 'DEPTH' };
 

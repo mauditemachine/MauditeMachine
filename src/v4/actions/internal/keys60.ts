@@ -15,12 +15,18 @@
  * Jamais exportees par le baril : actions/face.ts en exporte l'API publique.
  */
 
+import { IN_PLUGIN } from '../../pluginMode';
+import { trackKeyOn, trackKeySpan } from '../trackSpan';
+import { muteHold } from '../../state/muteHold';
 import { clock } from '../../audio/clock';
 import { resume, trigger } from '../../audio/drums';
 import { isLockTrig, type Locks } from '../../audio/locks';
 import { STEP_COUNT, VEL_GAIN, pattern, velocity, type Steps } from '../../audio/pattern';
 import { defaultKit } from '../../audio/kitlaw';
-import { TRACK_KEYS, kit16FromLegacy, tracks, type Kit16, type TrackKey } from '../../audio/tracks';
+import { TRACK_KEYS, TRACK_NAMES, TYPED_TRACKS, kit16FromLegacy, tracks, type Kit16, type TrackKey } from '../../audio/tracks';
+import { anyDial } from '../anyDial';
+import { dialEdit } from '../scenes';
+import type { DialId } from '../kit';
 import type { VoiceFx } from '../../audio/voicefx';
 import type { Stage } from '../../scene/renderer';
 import type { FaceMenu } from '../../scene/rytmFaceKeys';
@@ -145,6 +151,9 @@ export function menuInput(kind: ScreenMenuInputKind, phase: 'down' | 'up', delta
 
 /** La touche de la face qui porte un menu (sa LED rouge, cahier 2.4). */
 export function faceMenuOf(id: ScreenMenuId | null): FaceMenu | null {
+  // Le plugin (2026-11-11) : la premiere touche est PERFORM ; la liste des presets est sur la touche a la disquette
+  // (l'ancienne SETTINGS)
+  if (IN_PLUGIN && (id === 'preset' || id === 'kit')) return 'settings';
   if (id === 'preset' || id === 'kit' || id === 'perform') return 'preset';
   if (id === 'settings') return 'settings';
   if (id === 'sounds' || id === 'samples') return 'sounds';
@@ -373,15 +382,78 @@ export function trigMute(i: number, stage: Stage | null): void {
   trackMuteToggle(k);
 }
 
+/**
+ * Maj + un TRIG en mode MUTE (le plugin, state/muteHold.ts) : la piste bascule tant que Maj reste tenue, son pas en violet ;
+ * encore Maj + ce pas : elle retrouve son etat tout de suite. true : le clic est pris. Le mute global seulement (en mode MUTE
+ * du pattern, Maj ne change rien : le clic suit son chemin).
+ */
+export function trigMuteHold(i: number, stage: Stage | null): boolean {
+  if (!IN_PLUGIN || dtFace.mute() !== 'global') return false;
+  const k = trackAt(i);
+  if (!k) return false;
+  resume();
+  stage?.pressStep(i);
+  const was = muteHold.take(k);
+  if (was !== undefined) {
+    if (voices.isMuted(k) !== was) voices.toggleMute(k);
+    lcdMessage.show(`${trackName(k)} BACK`, 1000);
+    return true;
+  }
+  muteHold.add(k, voices.isMuted(k));
+  voices.toggleMute(k);
+  lcdMessage.show(`${trackName(k)} HELD · RELEASE SHIFT`, 1600);
+  return true;
+}
+/** Maj relachee (ou le mode MUTE quitte, la fenetre qui perd la souris) : chaque piste tenue retrouve son etat d'avant. */
+export function muteHoldRelease(): void {
+  const all = muteHold.takeAll();
+  if (all.length === 0) return;
+  for (const [k, was] of all) if (voices.isMuted(k as TrackKey) !== was) voices.toggleMute(k as TrackKey);
+  lcdMessage.show(all.length === 1 ? `${trackName(all[0][0] as TrackKey)} BACK` : `${all.length} TRACKS BACK`, 1200);
+}
+if (IN_PLUGIN && typeof window !== 'undefined') {
+  // Maj relachee : la touche (si la fenetre a le clavier), sinon le premier geste de souris sans Maj ; le mode MUTE quitte
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Shift') muteHoldRelease();
+  });
+  window.addEventListener('blur', () => muteHoldRelease());
+  const onPointer = (e: PointerEvent): void => {
+    if (muteHold.size() > 0 && !e.shiftKey) muteHoldRelease();
+  };
+  window.addEventListener('pointermove', onPointer, true);
+  window.addEventListener('pointerdown', onPointer, true);
+  dtFace.subscribe(() => {
+    if (muteHold.size() > 0 && dtFace.mute() !== 'global') muteHoldRelease();
+  });
+}
+
 /** Un TRIG en mode SOLO (ou tenu en mode MUTE) : le SOLO de sa piste (16). */
-export function trigSolo(i: number, stage: Stage | null): void {
+export function trigSolo(i: number, stage: Stage | null, add = false): void {
   const k = trackAt(i);
   if (!k || (dtFace.mute() === 'off' && !dtFace.solo() && !voices.get().soloMode)) return;
   resume();
   stage?.pressStep(i);
+  // Le plugin (2026-11-12, Mika : "quand je clique sur SOLO et que je selectionne les tracks, je veux que ca switche
+  // directement : la track sur laquelle j'appuie devient solo a son tour ; si je maintiens Maj, plusieurs tracks en solo") :
+  // un clic, cette piste seule en solo (encore un clic sur elle, seule : plus de solo) ; Maj + clic, elle s'ajoute ou sort.
+  // Aucun son ne part (un choix, pas un coup). Le site garde le cumul.
+  const name = TRACK_NAMES[TRACK_KEYS.indexOf(k)] ?? trackName(k);
+  if (IN_PLUGIN && !add) {
+    const all = voices.soloAll();
+    if (all.length === 1 && all[0] === k) {
+      voices.toggleSolo(k);
+      lcdMessage.show(`${name} SOLO OFF`);
+    } else {
+      voices.soloOnly(k);
+      trackSelect(k);
+      lcdMessage.show(`SOLO ${name} · SHIFT: ADD MORE`, 1600);
+    }
+    return;
+  }
   voices.toggleSolo(k);
-  trackSelect(k);
-  lcdMessage.show(voices.isSolo(k) ? `SOLO ${trackName(k)}` : `${trackName(k)} SOLO OFF`);
+  if (!IN_PLUGIN || voices.isSolo(k)) trackSelect(k);
+  const n = voices.soloAll().length;
+  lcdMessage.show(voices.isSolo(k) ? (IN_PLUGIN ? `SOLO + ${name} (${n} TRACKS)` : `SOLO ${trackName(k)}`) : IN_PLUGIN ? `${name} SOLO OFF (${n} LEFT)` : `${trackName(k)} SOLO OFF`);
 }
 
 /** Touche MUTE directe en facade : active ou quitte le mode MUTE (TRIG 1-16 mutent/demutent les pistes T1-T16). */
@@ -455,6 +527,8 @@ function kbdNoteName(semi: number): string {
 
 /** KEYBOARD (2026-11-02, Mika : "Keyboard non plus..") : active ou coupe le jeu chromatique sur TRIG 1 a 16. */
 export function kbdToggle(): void {
+  // Le plugin (2026-11-09, Mika : "Keyboard supprime tout ce qui a trait a keyboard") : ni touche ni mode
+  if (IN_PLUGIN) return;
   const on = !dtFace.keyboard();
   dtFace.setKeyboard(on);
   lcdMessage.show(on ? 'KEYBOARD ON · TRIG 1-16 PLAY NOTES' : 'KEYBOARD OFF', 1400);
@@ -526,6 +600,7 @@ export function trigWrite(i: number, stage: Stage | null): boolean {
     rytmLockTap(i);
     return true;
   }
+  if (outOfTrack(k, i)) return true;
   const p = pattern.get();
   if (velocity(p.steps, k, i) === 0 && isLockTrig(p.locks, k, i)) {
     pattern.clearLock(k, [i]);
@@ -540,6 +615,18 @@ export function trigWrite(i: number, stage: Stage | null): boolean {
   return true;
 }
 
+/**
+ * Le plugin (2026-11-12) : un pas que la piste ne joue pas (au-dela de sa longueur TLEN ou du pattern) ne recoit rien, sa
+ * touche est eteinte : l'ecran le dit au lieu d'ecrire un coup muet. true : le pas est hors de la piste.
+ */
+function outOfTrack(k: TrackKey, i: number): boolean {
+  if (!IN_PLUGIN || trackKeyOn(k, i)) return false;
+  const [, hi] = trackKeySpan(k);
+  // Le nom imprime sur la touche (BD2, le plugin)
+  lcdMessage.show(`STEP ${two(i + 1)} OFF: ${TRACK_NAMES[TRACK_KEYS.indexOf(k)] ?? trackName(k)} = ${hi} STEPS`, 1600);
+  return true;
+}
+
 /** FUNC + TRIG en GRID REC (le lock trig, V.5.1) : sur la piste active (16). */
 export function trigLockTrig(i: number, stage: Stage | null): void {
   resume();
@@ -549,6 +636,7 @@ export function trigLockTrig(i: number, stage: Stage | null): void {
     lcdMessage.show(NO_TRACK);
     return;
   }
+  if (outOfTrack(k, i)) return;
   const p = pattern.get();
   const vel = velocity(p.steps, k, i);
   if (vel === 0 && isLockTrig(p.locks, k, i)) {
@@ -1014,6 +1102,13 @@ export function trackLevelTurn(delta: number): void {
   const k = activeTrack.get();
   if (!k) {
     lcdMessage.show(NO_TRACK);
+    return;
+  }
+  // Le plugin (2026-11-08) : le niveau de la piste est celui du MIXER (m:<piste>), que les scenes A et B gardent et que le
+  // crossfader mene ; une scene armee l'enregistre
+  if (TYPED_TRACKS) {
+    const id = `m:${k}` as DialId;
+    anyDial(id, Math.max(0, Math.min(1, Math.round((dialEdit(id) + delta / 127) * 1000) / 1000)));
     return;
   }
   const v0 = tracks.param(k, 'tlev');

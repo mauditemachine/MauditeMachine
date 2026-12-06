@@ -30,6 +30,9 @@ import { isRytmPage, type RytmPageId } from '../rytm/pages';
 import { section } from '../state/section';
 import { voices } from '../state/voices';
 import { DT2_FACE, DT_FACE, DT_GESTURE, LCD_NO_VOICE, PAD_DOUBLE_TAP_MS, type Inst } from '../theme';
+import { screenMenu } from '../scene/screen/menus/registry';
+import { IN_PLUGIN } from '../pluginMode';
+import { PERF_PADS, perform } from '../state/perform';
 import type { Dt2ButtonId } from '../rytm/dtFaceIds';
 import { gesture as gestureLayer } from '../state/gesture';
 import { activeTrack } from '../state/trk';
@@ -43,6 +46,7 @@ import {
   knobClick60,
   knobNo,
   stepShiftHold as stepShiftHold60,
+  trigMuteHold,
   faceMenuOf,
   menuInput,
   menuLog,
@@ -150,6 +154,9 @@ export function recKey(stage: Stage | null = null, mouse = false): void {
   recBody(stage, mouse);
 }
 
+/** Le double clic de REC dans le plugin (ms). */
+const REC_DOUBLE_MS = 750;
+
 /** ● seule (V.5.3, sans FUNC) : REC, ● deux fois a la souris LIVE REC, ● en LIVE REC le GRID REC. */
 export function recBody(stage: Stage | null, mouse: boolean): void {
   resume();
@@ -157,7 +164,9 @@ export function recBody(stage: Stage | null, mouse: boolean): void {
   // ● tapee deux fois vite a la souris (V.5.3, la souris ne tient pas deux touches) : LIVE REC ; seulement si la premiere
   // tape a allume REC depuis REC eteint (la revue de D3b R5 : jamais en sortant de LIVE REC, ni par W ou le MIDI)
   const t = eventAt();
-  const dbl = mouse && t - st.recTapAt < PAD_DOUBLE_TAP_MS && dtFace.rec() && !dtFace.live();
+  // Le plugin (2026-11-11, Mika : "en cliquant deux fois dans REC") : deux clics en REC_DOUBLE_MS, que REC soit allume ou
+  // non au premier (un double clic de souris est plus lent que deux tapes, et le premier eteint un GRID REC allume)
+  const dbl = IN_PLUGIN ? mouse && t - st.recTapAt < REC_DOUBLE_MS && !dtFace.live() : mouse && t - st.recTapAt < PAD_DOUBLE_TAP_MS && dtFace.rec() && !dtFace.live();
   st.recTapAt = -Infinity;
   if (dbl) {
     liveEnter();
@@ -172,12 +181,14 @@ export function recBody(stage: Stage | null, mouse: boolean): void {
   }
   const on = !dtFace.rec();
   dtFace.setRec(on);
-  if (on && mouse) st.recTapAt = t;
+  if ((on || IN_PLUGIN) && mouse) st.recTapAt = t;
   st.recHinted = false;
   // REC eteint : plus rien ne s'ecrit, le P-LOCK en cours s'en va aussi (la revue de D1, G10)
   if (!on) rytmLock.leave();
   // La face DT2 (la relecture de la V.6.0) : les 16 TRIG jouent les 16 pistes
-  lcdMessage.show(on ? '● REC: TAP STEPS TO WRITE, HOLD: P-LOCK' : DT2_FACE ? 'REC OFF: TRIG 1-16 PLAY THE TRACKS' : 'REC OFF: STEPS 1-8 PLAY THE VOICES', 1600);
+  // Le plugin : le message dit le double clic (l'en-tete de l'ecran montre 26 lettres)
+  if (IN_PLUGIN) lcdMessage.show(on ? '● REC · 2 CLICKS: LIVE REC' : 'REC OFF', 1600);
+  else lcdMessage.show(on ? '● REC: TAP STEPS TO WRITE, HOLD: P-LOCK' : DT2_FACE ? 'REC OFF: TRIG 1-16 PLAY THE TRACKS' : 'REC OFF: STEPS 1-8 PLAY THE VOICES', 1600);
 }
 
 /* ---------- PLAY, STOP ---------- */
@@ -975,13 +986,28 @@ export function dataTurn(delta: number, src = 'at', stage: Stage | null = null):
   if (!DT2_FACE || !Number.isFinite(delta) || delta === 0) return;
   stageSet(stage);
   srcSet(src);
-  dispatch('data', 'turn', srcKind(src), Math.round(delta));
+  // Le plugin (2026-11-12) : la liste des presets ouverte par la touche des presets (presetMode, sans menu de la face) defile
+  // aussi (avant, LEVEL/DATA y reglait le niveau de la piste) ; le menu PRESETS la prend comme s'il etait ouvert
+  const pm = IN_PLUGIN && !dtFace.menu() && presetMode.on('mm808') ? screenMenu('preset') : undefined;
+  if (!(pm?.onInput?.({ kind: 'data', phase: 'down', delta: Math.round(delta), func: false }) ?? false)) dispatch('data', 'turn', srcKind(src), Math.round(delta));
   // Le capuchon de LEVEL/DATA tourne avec ses crans (un encodeur sans butee : un tour pour DATA_TURN crans) ; son anneau dit
   // la valeur reglee (la lane B5)
   dataCap = (((dataCap + Math.round(delta) / DATA_TURN) % 1) + 1) % 1;
   const s = stage ?? stageNowFace();
   if (s?.sideKnobs?.setCap('data', dataCap)) s.invalidate();
 }
+/**
+ * LEVEL/DATA presse (le plugin, 2026-11-12, Mika : "je tourne avec le LEVEL, je voudrais cliquer sur le knob pour valider
+ * quand je selectionne un preset") : un clic sans le tourner, un menu ou une liste ouverts (PRESETS, SOUNDS...), vaut YES
+ * (la ligne choisie se charge) ; comme le poussoir d'un encodeur. Sans menu, rien. true si pris.
+ */
+export function dataPress(stage: Stage | null = null): boolean {
+  if (!IN_PLUGIN || !DT2_FACE) return false;
+  if (!dtFace.menu() && !presetMode.on('mm808') && !lcdSamples.isOpen()) return false;
+  faceKeyTap('yes', stage);
+  return true;
+}
+
 /** Les crans d'un tour du capuchon de LEVEL/DATA, et sa course du moment (0 a 1). */
 const DATA_TURN = 48;
 let dataCap = 0.5;
@@ -1026,6 +1052,49 @@ export const activeTrackKey = (): TrackKey | null => activeTrack.get();
 export function faceKnobPress(k: number): boolean {
   if (!DT2_FACE) return false;
   return knobClick60(k);
+}
+
+/** Maj + clic sur un TRIG en mode MUTE (le plugin) : sa piste basculee tant que Maj reste tenue ; true si pris. */
+/**
+ * Le plugin (2026-11-12) : en mode SOLO, un pas est un choix de piste a l'appui (sans son) ; add (Maj) : elle s'ajoute au
+ * solo ou en sort, sinon elle seule passe en solo. true si pris.
+ */
+export function stepSoloPick(i: number, stage: Stage | null, add: boolean): boolean {
+  // FUNC tenue par Maj seule (2026-11-20) : Maj y reste l'ajout d'une piste au SOLO
+  if (!IN_PLUGIN || !DT2_FACE || !dtFace.solo() || (func.engaged() && !func.shiftOnly())) return false;
+  trigSolo(i, stage, add);
+  return true;
+}
+
+export function stepMuteHold(i: number, stage: Stage | null): boolean {
+  if (!DT2_FACE) return false;
+  return trigMuteHold(i, stage);
+}
+
+/** PERFORM est-il ouvert dans le plugin (les 16 touches de pas sont des pads tenus, state/perform.ts) ? */
+export const performPads = (): boolean => IN_PLUGIN && DT2_FACE && dtFace.menu() === 'perform';
+
+/**
+ * Un pad de PERFORM (le plugin, 2026-11-12) appuye : l'effet part ; latch (Maj + clic) : il se garde, ou se rend. true si
+ * pris (PERFORM ouvert).
+ */
+export function perfPadDown(i: number, stage: Stage | null, latch = false): boolean {
+  if (!performPads() || i < 0 || i >= PERF_PADS.length) return false;
+  stage?.pressStep(i);
+  const p = PERF_PADS[i];
+  if (latch) {
+    const kept = perform.latch(i);
+    lcdMessage.show(kept ? `● ${p.say} (LOCKED)` : `${p.say}: OFF`, 1400);
+    return true;
+  }
+  perform.down(i);
+  lcdMessage.show(`● ${p.say}`, 1200);
+  return true;
+}
+
+/** Le pad relache : l'effet s'arrete (un pad garde reste). */
+export function perfPadUp(i: number): void {
+  perform.up(i);
 }
 
 /** Maj + clic sur un TRIG (la face DT2, GRID REC, cahier 2.7) : un TRIG tenu de plus (ou de moins) ; true si pris. */

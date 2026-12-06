@@ -11,6 +11,8 @@
  */
 
 import type { Dt2ButtonId } from '../../rytm/dtFaceIds';
+import { IN_PLUGIN } from '../../pluginMode';
+import { presetKey } from '../presets';
 import { dtFace } from '../../state/dtFace';
 import { func } from '../../state/func';
 import { fill } from '../../state/fill';
@@ -78,6 +80,7 @@ import { dtPageKeyFirst } from '../internal/face';
 import { clearKey, copyKey, muteModeKey, noBody, pasteKey, playBody, recBody, reloadKey, saveKey, stopBody, yesTap } from '../face';
 import { patternTap, randomPattern } from '../patterns';
 import { rytmPageKey } from '../pages';
+import { resetPage } from '../internal/pages';
 import { anyDial, anyDialValue } from '../anyDial';
 import { levelDataTurn } from '../mixer';
 import type { RytmPageId } from '../../rytm/pages';
@@ -179,7 +182,8 @@ function arrowChords(d: 'up' | 'down' | 'left' | 'right'): Chord[] {
       // FUNC + LEFT / RIGHT : decaler tous les trigs (6.1)
       c({ id: `${d}.func`, key: d, gesture: 'press', mods: ['func'], prio: 90, info: d, version: '6.1', run: () => soon('6.1') }),
       // PTN + LEFT / RIGHT : la banque (cahier 1.4)
-      c({ id: `${d}.ptn`, key: d, gesture: 'press', mods: [], prio: 80, info: d, when: () => ptnView() || bankView(), run: () => ptnBankStep(dir as -1 | 1) }),
+      // Le plugin (2026-11-11, Mika : "je veux pas de bank, j'ai une liste de presets") : pas de banque
+      c({ id: `${d}.ptn`, key: d, gesture: 'press', mods: [], prio: 80, info: d, when: () => !IN_PLUGIN && (ptnView() || bankView()), run: () => ptnBankStep(dir as -1 | 1) }),
       c({ id: d, key: d, gesture: 'press', mods: [], prio: 0, info: d, run: () => (dtFace.keyboard() ? kbdOctStep(dir as -1 | 1) : subPage(dir as -1 | 1)) }),
     );
   } else {
@@ -191,6 +195,21 @@ function arrowChords(d: 'up' | 'down' | 'left' | 'right'): Chord[] {
     );
   }
   return out;
+}
+
+/** Le triple clic d'une touche de page (le plugin) : le troisieme appui au plus tard TRIPLE_MS apres le premier. */
+const TRIPLE_MS = 800;
+const pagePresses: { key: string; at: number[] } = { key: '', at: [] };
+function pageTriple(key: string, t: number): boolean {
+  const now = Number.isFinite(t) && t > 0 ? t : performance.now();
+  if (pagePresses.key !== key) {
+    pagePresses.key = key;
+    pagePresses.at = [];
+  }
+  pagePresses.at = [...pagePresses.at.filter((x) => now - x <= TRIPLE_MS), now];
+  if (pagePresses.at.length < 3) return false;
+  pagePresses.at = [];
+  return true;
 }
 
 /** Les touches de page : FUNC + la touche (sa fonction orange), puis la page (le chemin de toujours, sans HOME : B5). */
@@ -206,18 +225,27 @@ function pageChords(p: keyof typeof PAGE_OF): Chord[] {
       mods: [],
       prio: 0,
       info,
-      run: () => {
+      run: (e) => {
         // Une touche de page ferme le menu ouvert et montre sa page (la DT2)
         if (menuOpen()) menuSet(null);
         if (lcdSamples.isOpen()) lcdSamples.close();
         if (dtFace.bank()) dtFace.setBank(false);
         rytmPageKey(pg, stageNow());
+        // Le plugin (2026-11-11, Mika : "quand on triple clic un bouton genre FX ou MOD, on clear tout a 0") : trois appuis
+        // de la meme touche de page en TRIPLE_MS remettent ses reglages a zero pour la piste choisie
+        if (IN_PLUGIN && pageTriple(p, e.t)) resetPage(pg);
       },
     }),
   ];
 }
 
 /** Une touche nouvelle : FUNC + la touche, puis la touche seule. */
+/** SAVE PRESET (le plugin) : les presets s'ouvrent s'ils ne le sont pas, puis SAVE (OVERWRITE ou AS NEW, puis le nom). */
+function presetSaveKey(): void {
+  if (dtFace.menu() !== 'preset') menuSet('preset');
+  presetKey('mm808', 'save');
+}
+
 function keyChords(k: Dt2ButtonId, info: string, funcRun: () => void, run: () => void, funcV: Chord['version'] = '6.0', v: Chord['version'] = '6.0', g: Chord['gesture'] = 'press'): Chord[] {
   return [
     c({ id: `${k}.func`, key: k, gesture: 'press', mods: ['func'], prio: 90, info, version: funcV, run: funcRun }),
@@ -282,7 +310,8 @@ export const CHORDS_60: readonly Chord[] = [
   /* ---------- TRK, PTN ---------- */
   // FUNC + TRK : le mode MUTE (le dernier retenu, cahier 3.4)
   c({ id: 'trk.func', key: 'trk', gesture: 'press', mods: ['func'], prio: 90, info: 'trk', run: () => muteModeKey() }),
-  c({ id: 'ptn.func', key: 'ptn', gesture: 'press', mods: ['func'], prio: 90, info: 'pad-edit', run: () => ptnBank(stageNow()) }),
+  // Le plugin : pas de banque (FUNC + PTN, le clic droit, fait comme PTN)
+  c({ id: 'ptn.func', key: 'ptn', gesture: 'press', mods: ['func'], prio: 90, info: 'pad-edit', run: (e) => (IN_PLUGIN ? ptnToggle(stageNow(), e.t) : ptnBank(stageNow())) }),
   c({ id: 'ptn', key: 'ptn', gesture: 'press', mods: [], prio: 0, info: 'pad-edit', run: (e) => ptnToggle(stageNow(), e.t) }),
 
   /* ---------- PAGE et FILL ---------- */
@@ -305,11 +334,16 @@ export const CHORDS_60: readonly Chord[] = [
     },
     () => menuToggle('tempo'),
   ),
-  ...keyChords('preset', 'preset', () => menuToggle('perform'), () => menuToggle('preset')),
+  // Le plugin (2026-11-11, Mika : "le bouton par defaut c'est presets, donc mets par defaut PERFORM, pour pouvoir faire des
+  // choses en live") : la tape ouvre PERFORM (les effets de toute la machine, le crossfader), sa fonction la liste des presets
+  ...(IN_PLUGIN ? keyChords('preset', 'preset', () => menuToggle('preset'), () => menuToggle('perform')) : keyChords('preset', 'preset', () => menuToggle('perform'), () => menuToggle('preset'))),
   ...keyChords('random', 'random', () => randomPattern(stageNow()), () => randomPattern(stageNow())),
   ...keyChords('sounds', 'sounds', () => menuToggle('samples'), () => menuToggle('sounds')),
   // SETTINGS : sa tape (au lacher) ouvre le menu ; tenue 1 s, elle garde pour un TRIG (trig.settings)
-  ...keyChords('settings', 'settings', () => soon('6.2'), () => menuToggle('settings'), '6.2', '6.0', 'release'),
+  // Le plugin (2026-11-11) : la touche des presets : sa tape ouvre la liste (charger), sa fonction (clic droit) garde un preset
+  ...(IN_PLUGIN
+    ? keyChords('settings', 'settings', () => presetSaveKey(), () => menuToggle('preset'), '6.0', '6.0', 'release')
+    : keyChords('settings', 'settings', () => soon('6.2'), () => menuToggle('settings'), '6.2', '6.0', 'release')),
   // KEYBOARD (2026-11-02, Mika : "Keyboard non plus..") : jeu chromatique sur TRIG 1-16
   ...keyChords('kbd', 'kbd', () => kbdToggle(), () => kbdToggle()),
   // MUTE et SOLO directs en facade + OPEN / + SAMPLE

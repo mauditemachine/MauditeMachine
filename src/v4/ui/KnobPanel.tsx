@@ -48,6 +48,7 @@
  * savent pas encore montrer une piste 9 a 16 (B5).
  */
 
+import { KNOB_LOOK, baseGrey, capGrey, gripRadius, streak } from '../rytm/knobLook';
 import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   anyDial,
@@ -213,7 +214,53 @@ export interface KnobSpec {
 }
 
 /** Un potard : glisser, taper (cran suivant), deux tapes (valeur de depart), clavier. */
-export const KnobView: React.FC<{ spec: KnobSpec; compact?: boolean }> = ({ spec, compact = false }) => {
+/** Le nombre de segments de l'anneau d'un potard en relief (un tous les 10 degres). */
+const RELIEF_SEGS = 27;
+/**
+ * Le potard en relief, d'apres la photo de Mika (rytm/knobLook.ts : ses cotes et ses gris, mesures sur la photo ; "fais-les
+ * chrome alors, les boutons exactement comme sur l'image"). Le meme que les potards de la face (scene/encoders.ts) : une
+ * base ronde, une prise a six lobes, un grand capuchon chrome, un repere blanc epais.
+ */
+const MOOG_R = 22.6;
+const MOOG_CAP = MOOG_R * KNOB_LOOK.cap;
+/** Le contour de la prise : six lobes, un lobe sous le repere (a droite, 0 deg : le groupe tourne a l'angle de la valeur). */
+const MOOG_GRIP: string = (() => {
+  const n = 180;
+  let d = '';
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2;
+    const r = MOOG_R * gripRadius(a);
+    d += `${i === 0 ? 'M' : 'L'}${(C + r * Math.cos(a)).toFixed(2)} ${(C + r * Math.sin(a)).toFixed(2)}`;
+  }
+  return `${d}Z`;
+})();
+/** Un secteur de disque de a0 a a1 (rad), de r0 a r1. */
+const wedge = (a0: number, a1: number, r0: number, r1: number): string => {
+  const p = (a: number, r: number): string => `${(C + r * Math.cos(a)).toFixed(2)} ${(C + r * Math.sin(a)).toFixed(2)}`;
+  return r0 <= 0 ? `M${C} ${C}L${p(a0, r1)}A${r1} ${r1} 0 0 1 ${p(a1, r1)}Z` : `M${p(a0, r0)}L${p(a0, r1)}A${r1} ${r1} 0 0 1 ${p(a1, r1)}L${p(a1, r0)}A${r0} ${r0} 0 0 0 ${p(a0, r0)}Z`;
+};
+const greyFill = (g: number): string => {
+  const v = Math.round(Math.max(6, Math.min(255, g)));
+  return `rgb(${v},${v},${v})`;
+};
+/** Le dessus du capuchon : 144 secteurs, le chrome de la photo par angle (capGrey), ses stries. */
+const MOOG_TOP: readonly { d: string; fill: string }[] = Array.from({ length: 144 }, (_, i) => {
+  const a0 = (i / 144) * Math.PI * 2;
+  const a1 = ((i + 1) / 144) * Math.PI * 2 + 0.012;
+  return { d: wedge(a0, a1, 0, MOOG_CAP - 0.5), fill: greyFill(capGrey((a0 + a1) / 2) * (1 + 0.04 * streak(i))) };
+});
+/** Le dessus de la base : 72 secteurs, presque noirs, son large reflet en haut a gauche (baseGrey). */
+const MOOG_BASE: readonly { d: string; fill: string }[] = Array.from({ length: 72 }, (_, i) => {
+  const a0 = (i / 72) * Math.PI * 2;
+  const a1 = ((i + 1) / 72) * Math.PI * 2 + 0.02;
+  return { d: wedge(a0, a1, MOOG_R * 0.7, MOOG_R), fill: greyFill(baseGrey((a0 + a1) / 2)) };
+});
+/**
+ * relief (2026-11-11, le plugin, Mika devant OPEN : "les knobs devraient etre en 3D aussi ici") : le potard dessine comme
+ * ceux de la face vus de dessus : une ombre portee, une jupe, un capuchon bombe, son reflet, et un anneau de segments (ceux
+ * de la valeur allumes) a la place de l'arc. Le site ne le demande pas : son dessin ne change pas.
+ */
+export const KnobView: React.FC<{ spec: KnobSpec; compact?: boolean; relief?: boolean }> = ({ spec, compact = false, relief = false }) => {
   const value = useSyncExternalStore(spec.subscribe, spec.get, spec.get);
   const [lo, hi] = spec.range;
   const steps = spec.steps;
@@ -224,7 +271,8 @@ export const KnobView: React.FC<{ spec: KnobSpec; compact?: boolean }> = ({ spec
   const tapNext = detents && spec.selector !== false && !spec.lockState;
   const k = hi > lo ? Math.min(1, Math.max(0, (value - lo) / (hi - lo))) : 0;
   const bipolar = spec.bipolar;
-  const drag = useRef<{ y: number; x: number; k0: number; moved: boolean } | null>(null);
+  // acc : la course cumulee, au dixieme avec Maj (le plugin, 2026-11-09 : le reglage fin d'OPEN) ; lx, ly : le dernier point
+  const drag = useRef<{ y: number; x: number; k0: number; moved: boolean; acc: number; lx: number; ly: number } | null>(null);
   const lastTap = useRef(0);
 
   /** Une position 0 a 1 -> la valeur du potard (au cran pres pour un selecteur, au BPM pres pour TEMPO). */
@@ -247,16 +295,19 @@ export const KnobView: React.FC<{ spec: KnobSpec; compact?: boolean }> = ({ spec
     } catch {
       /* pas de capture : le geste reste sur le potard tant qu'on y est */
     }
-    drag.current = { y: ev.clientY, x: ev.clientX, k0: k, moved: false };
+    drag.current = { y: ev.clientY, x: ev.clientX, k0: k, moved: false, acc: 0, lx: ev.clientX, ly: ev.clientY };
     spec.info?.();
   };
   const onMove = (ev: React.PointerEvent<HTMLDivElement>): void => {
     const d = drag.current;
     if (!d) return;
     const travel = d.y - ev.clientY + (ev.clientX - d.x);
+    d.acc += (d.ly - ev.clientY + (ev.clientX - d.lx)) * (ev.shiftKey ? 0.1 : 1);
+    d.lx = ev.clientX;
+    d.ly = ev.clientY;
     if (!d.moved && Math.abs(travel) < 4) return;
     d.moved = true;
-    setAt(d.k0 + travel / POT_UI.pxRange, true);
+    setAt(d.k0 + d.acc / POT_UI.pxRange, true);
   };
   const onUp = (): void => {
     const d = drag.current;
@@ -325,18 +376,51 @@ export const KnobView: React.FC<{ spec: KnobSpec; compact?: boolean }> = ({ spec
         {spec.letter && <span className="v4-knob-letter">{spec.letter}</span>}
         {spec.label}
       </span>
-      <svg className="v4-knob-dial" viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
-        <path className="v4-knob-track" d={arc(A0, A0 + SWEEP, R_ARC)} />
-        {Math.abs(at - from) > 0.5 && <path className="v4-knob-arc" d={from < at ? arc(from, at, R_ARC) : arc(at, from, R_ARC)} />}
-        {detents &&
-          Array.from({ length: steps }, (_, i) => {
-            const [x0, y0] = pt(A0 + (i / (steps - 1)) * SWEEP, R_ARC + 3.5);
-            const [x1, y1] = pt(A0 + (i / (steps - 1)) * SWEEP, R_ARC + 6.5);
-            return <line key={i} className="v4-knob-tick" x1={x0} y1={y0} x2={x1} y2={y1} />;
+      {relief ? (
+        <svg className="v4-knob-dial v4-knob-relief" viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
+          {Array.from({ length: RELIEF_SEGS }, (_, i) => {
+            const a = A0 + ((i + 0.5) / RELIEF_SEGS) * SWEEP;
+            const lit = Math.abs(at - from) > 0.5 && a >= Math.min(from, at) - 0.01 && a <= Math.max(from, at) + 0.01;
+            const [x0, y0] = pt(a, R_ARC + 0.2);
+            const [x1, y1] = pt(a, R_ARC + 5.4);
+            return <line key={i} className={lit ? 'v4-knob-seg v4-knob-seg-on' : 'v4-knob-seg'} x1={x0} y1={y0} x2={x1} y2={y1} />;
           })}
-        <circle className="v4-knob-cap" cx={C} cy={C} r={19} />
-        <line className="v4-knob-mark" x1={qx} y1={qy} x2={px} y2={py} />
-      </svg>
+          <ellipse className="v4-knob-shadow" cx={C + 1.4} cy={C + 3.2} rx={MOOG_R + 0.6} ry={MOOG_R} />
+          {/* La base ronde : elle ne tourne pas (presque noire, son reflet en haut a gauche) */}
+          <circle className="v4-knob-base" cx={C} cy={C} r={MOOG_R} />
+          <g className="v4-knob-baselit">
+            {MOOG_BASE.map((w, i) => (
+              <path key={i} d={w.d} fill={w.fill} />
+            ))}
+          </g>
+          {/* La prise a six lobes et son repere tournent avec la valeur */}
+          <g transform={`rotate(${at.toFixed(2)} ${C} ${C})`}>
+            <path className="v4-knob-grip" d={MOOG_GRIP} />
+            <rect className="v4-knob-mark" x={C + MOOG_CAP - 0.4} y={C - 1.5} width={MOOG_R * 0.95 - MOOG_CAP + 0.4} height={3} />
+          </g>
+          {/* Le capuchon : son dessus (le reflet) ne tourne pas */}
+          <circle className="v4-knob-cap" cx={C} cy={C} r={MOOG_CAP} />
+          <g className="v4-knob-top">
+            {MOOG_TOP.map((w, i) => (
+              <path key={i} d={w.d} fill={w.fill} />
+            ))}
+          </g>
+          <circle className="v4-knob-rim" cx={C} cy={C} r={MOOG_CAP - 0.25} />
+        </svg>
+      ) : (
+        <svg className="v4-knob-dial" viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
+          <path className="v4-knob-track" d={arc(A0, A0 + SWEEP, R_ARC)} />
+          {Math.abs(at - from) > 0.5 && <path className="v4-knob-arc" d={from < at ? arc(from, at, R_ARC) : arc(at, from, R_ARC)} />}
+          {detents &&
+            Array.from({ length: steps }, (_, i) => {
+              const [x0, y0] = pt(A0 + (i / (steps - 1)) * SWEEP, R_ARC + 3.5);
+              const [x1, y1] = pt(A0 + (i / (steps - 1)) * SWEEP, R_ARC + 6.5);
+              return <line key={i} className="v4-knob-tick" x1={x0} y1={y0} x2={x1} y2={y1} />;
+            })}
+          <circle className="v4-knob-cap" cx={C} cy={C} r={19} />
+          <line className="v4-knob-mark" x1={qx} y1={qy} x2={px} y2={py} />
+        </svg>
+      )}
       <span className="v4-knob-value">{spec.valueText()}</span>
       {spec.unit && (
         <span className="v4-knob-unit">
