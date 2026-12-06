@@ -192,6 +192,13 @@
 
       .countdown { margin: 14px 0 0; }
 
+      .mac-help { margin: 24px 0 0; padding: 20px 22px; border: 1px solid var(--yellow); border-radius: 14px; background: var(--card); }
+      .mac-help[hidden] { display: none; }
+      .mac-help h2 { margin-top: 0; }
+      .mac-help p { margin: 0 0 12px; }
+      .mac-help ol { margin: 0 0 12px; }
+      .mac-help strong { color: var(--yellow); }
+
       button.btn { font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; }
 
       footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); }
@@ -204,7 +211,7 @@
       <p class="intro" id="intro">Pick your system and run the installer. Mac and Windows, VST3.</p>
 
       <section class="donate" id="donate" hidden>
-        <p class="label">Before it downloads</p>
+        <p class="label">Before you download</p>
         <p id="donate-text">The plugins are free and stay free. If you want to support them, buy me a coffee. Never required.</p>
         <div class="dl">
           <a class="btn" id="donate-link" href="/" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
@@ -239,12 +246,24 @@
       </div>
       <p class="small" id="other" hidden></p>
 
+      <!-- 2026-12-06 : installeur Mac non signe (choix de Mika), Gatekeeper affiche "Not Opened" au premier lancement -->
+      <section class="mac-help" id="mac-help">
+        <h2>Mac: "Apple could not verify..."?</h2>
+        <p>That is normal, the installer is not signed by Apple yet. It is safe. Click <strong>Done</strong> (not Move to Trash), then:</p>
+        <ol>
+          <li>Open <strong>System Settings &gt; Privacy &amp; Security</strong>.</li>
+          <li>Scroll down to Security. Next to "<span class="pkg">MM-RYTM-Installer-Mac.pkg</span> was blocked", click <strong>Open Anyway</strong>.</li>
+          <li>Enter your password, then click <strong>Open Anyway</strong> again. The installer starts.</li>
+        </ol>
+        <p class="small">Faster, in Terminal (installs it directly, asks for your password):<br><code class="q">sudo installer -pkg "$(ls -t ~/Downloads/<span class="pkgbase">MM-RYTM</span>-Installer-Mac*.pkg | head -1)" -target /</code></p>
+      </section>
+
       <div id="installs">
         <section class="install" id="install-mac">
           <h2>Install on a Mac</h2>
           <ol>
             <li>Open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> and follow the steps: Continue, Agree, Install. macOS asks for your password once.</li>
-            <li>If macOS says it cannot verify the developer: open System Settings &gt; Privacy &amp; Security, scroll down, click "Open Anyway", then open the installer again. Still blocked? In Terminal: <code class="q">xattr -d com.apple.quarantine ~/Downloads/<span class="pkg">MM-RYTM-Installer-Mac.pkg</span></code></li>
+            <li>If macOS says it cannot verify the developer: open System Settings &gt; Privacy &amp; Security, scroll down, click "Open Anyway", then open the installer again. Still blocked? In Terminal: <code class="q">xattr -d com.apple.quarantine ~/Downloads/<span class="pkgbase">MM-RYTM</span>-Installer-Mac*.pkg</code></li>
             <li>Restart your DAW and rescan the plug-ins. In Ableton Live: Settings &gt; Plug-Ins, turn on "Use VST3 Plug-in System Folders", then Option-click Rescan.</li>
             <li>Find it under Plug-Ins &gt; Maudite Machine. If your DAW says it is damaged or blocked: in Terminal, <code class="q">sudo xattr -cr /Library/Audio/Plug-Ins/VST3/<span class="vst">MM-RYTM.vst3</span></code>, then restart the DAW.</li>
           </ol>
@@ -306,6 +325,8 @@
         put('.pkg', name + '-Installer-Mac.pkg');
         put('.exe', name + '-Installer-Windows.exe');
         put('.vst', name + '.vst3');
+        put('.pkgbase', name);
+        if (sys === 'win') document.getElementById('mac-help').hidden = true;
 
         // Le systeme du visiteur en bouton plein, l'autre en contour
         function mark() {
@@ -335,56 +356,43 @@
           started = true;
           clearInterval(timer);
           var cd = document.getElementById('countdown');
-          cd.textContent = 'Your download has started. Thanks for grabbing it.';
+          cd.textContent = sys === 'mac'
+            ? 'Downloading. macOS will block the first launch: follow the steps just below.'
+            : 'Your download has started. Thanks for grabbing it.';
           cd.hidden = false;
           document.getElementById('dl-now').hidden = true;
           track(p, sys);
           location.href = a.href;
+          if (sys === 'mac') setTimeout(function () { document.getElementById('mac-help').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 600);
         }
 
-        function autoStart(withCoffee) {
-          // Un seul depart automatique par plugin et par onglet, l'installeur du systeme du visiteur s'il existe
-          if (!p || !sys) return;
-          var a = document.querySelector('[data-dl="' + p + '"][data-sys="' + sys + '"]');
-          if (!a || a.hidden || a.getAttribute('href') === '#') return;
-          var key = 'mm.vst.auto.' + p;
-          try { if (sessionStorage.getItem(key) === '1') return; sessionStorage.setItem(key, '1'); } catch (e) {}
-          if (!withCoffee) {
-            document.getElementById('intro').textContent = 'Your download starts in a moment. If nothing happens, use the button.';
-            setTimeout(function () { go(a); }, 900);
-            return;
-          }
-          // 2026-11-25 (Mika : "rien pour un cafe pour donner des sous, je pensais qu'il y avait ce genre de chose avant
-          // de download") : le cafe d'abord, le telechargement part seul apres le compte a rebours (ou tout de suite)
-          var left = 8;
-          var cd = document.getElementById('countdown');
+        // 2026-12-06 (Mika : "ne met pas de download automatique lol ! clairement les gens vont jamais me donner de sous") :
+        // plus aucun depart automatique. Le cafe d'abord, le telechargement gratuit seulement sur un clic explicite.
+        function setupDonate() {
+          var a = p && sys ? document.querySelector('[data-dl="' + p + '"][data-sys="' + sys + '"]') : null;
+          if (a && (a.hidden || a.getAttribute('href') === '#')) a = null;
           var now = document.getElementById('dl-now');
-          var tick = function () {
-            cd.textContent = 'Your download starts in ' + left + ' s.';
-            if (left <= 0) go(a);
-            left -= 1;
-          };
+          now.textContent = 'No thanks, just download';
           now.hidden = false;
-          cd.hidden = false;
-          now.addEventListener('click', function () { go(a); });
+          now.addEventListener('click', function () {
+            if (a) { go(a); return; }
+            var list = document.querySelector('.plugins');
+            if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
           document.getElementById('donate-link').addEventListener('click', function () {
             try { if (typeof window.gtag === 'function') window.gtag('event', 'vst_donate_click', { place: 'download', plugin: p }); } catch (e) {}
-            setTimeout(function () { go(a); }, 300);
           });
-          document.getElementById('intro').textContent = name + ' is on its way.';
-          tick();
-          timer = setInterval(tick, 1000);
         }
 
         // Les adresses, les systemes et le don : public/data/vst.json
         fetch('/data/vst.json', { cache: 'no-cache' })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (c) {
-            if (!c) { autoStart(false); return; }
+            if (!c) return;
             if (c.donateUrl) {
               document.getElementById('donate-link').href = c.donateUrl;
               document.getElementById('donate').hidden = false;
-              if (p) document.getElementById('donate-text').textContent = name + ' is free and stays free. If you want to support it, buy me a coffee before it downloads. Never required.';
+              if (p) document.getElementById('donate-text').textContent = name + ' is free and stays free. If you want to support it, buy me a coffee before you download it. Never required.';
             }
             var withWin = [];
             (c.plugins || []).forEach(function (pl) {
@@ -410,9 +418,9 @@
               soon.hidden = false;
             }
             mark();
-            autoStart(Boolean(c.donateUrl));
+            if (c.donateUrl) setupDonate();
           })
-          .catch(function () { autoStart(false); });
+          .catch(function () {});
       })();
     </script>
   </body>
