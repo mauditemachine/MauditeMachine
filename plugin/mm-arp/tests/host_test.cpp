@@ -1319,14 +1319,14 @@ int main() {
                         is(D[mmx::ex_xLfo2Hz].def, 0.4) && is(D[mmx::ex_xLfo4Rate].def, 0.4) && is(D[mmx::ex_xLfo4Shape].def, 0) && D[mmx::ex_xLfo4Shape].nSteps == 7;
             for (int j = 0; j < 8; ++j) {
                 const int e = mmx::ex_xMx1Src + 3 * j;
-                defs = defs && is(D[e].def, 0) && D[e].nSteps == 14 && std::strcmp(D[e].steps[12], "LFO 3") == 0 && is(D[e + 1].def, 0) && D[e + 1].nSteps == 1024 &&
+                defs = defs && is(D[e].def, 0) && D[e].nSteps == 14 && std::strcmp(D[e].steps[12], "DISTO LFO") == 0 && std::strcmp(D[e].steps[13], "LFO 3") == 0 && is(D[e + 1].def, 0) && D[e + 1].nSteps == 1024 &&
                        D[e + 1].steps == nullptr && is(D[e + 2].def, 0.5) && D[e + 2].nSteps == 0;
             }
             MMArpProcessor p;
             auto* dst = p.knobParam(mmx::allIndex("xMx3Dst"));
             const juce::String t0 = dst->getText(0.f, 32), t1 = dst->getText(54.f / 1023, 32), t2 = dst->getText(25.f / 1023, 32), t3 = dst->getText(10.f / 1023, 32);
             const juce::String ta = p.knobParam(mmx::allIndex("xMx3Amt"))->getText(0.75f, 32), ts = p.knobParam(mmx::allIndex("xMx3Src"))->getText(1.f, 32);
-            defs = defs && t0 == "OFF" && t1 == "FILTER CUTOFF" && t2 == "---" && t3 == "CUTOFF" && ta == "+50 %" && ts == "LFO 4";
+            defs = defs && t0 == "OFF" && t1 == "FILTER CUTOFF" && t2 == "---" && t3 == "CUTOFF" && ta == "+50 %" && ts == "LFO 3"; // 2026-12-06 : source 13 = LFO 3 (l ancien LFO 4), 12 = DISTO LFO
             check(defs, "v50 : defauts neutres (SYNC, 0.4, OFF, 0.5), DEST a 1024 crans ; texte de l'hote : " + t0.toStdString() + ", " + t1.toStdString() + ", " + t2.toStdString() +
                             ", " + t3.toStdString() + ", " + ta.toStdString() + ", " + ts.toStdString());
         }
