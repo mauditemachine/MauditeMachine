@@ -449,10 +449,13 @@
 .mm3-lcd > * {
   position: absolute;
 }
+/* Les grands chiffres des ecrans (2026-12-06, Mika : "de partout cette police la je suis plus fan") : plus la police a
+   points (Doto), la SF Pro Display grasse de l'ecran de la face, chiffres a chasse fixe */
 .mm3-dots {
-  font-family: 'MM Dots', 'SF Pro Display', sans-serif;
-  font-weight: 900;
-  letter-spacing: 0.02em;
+  font-family: 'SF Pro Display', -apple-system, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   line-height: 1;
   white-space: nowrap;
 }
@@ -550,6 +553,32 @@
 .mm3-trk .m.solo {
   background: var(--acc);
   box-shadow: 0 0 5px var(--acc-glow);
+}
+.mm3-trk .ms {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  color: #8a8a8a;
+  cursor: pointer;
+  background: linear-gradient(#141415, #0c0c0d);
+  box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.mm3-trk .ms:hover {
+  color: #eee;
+}
+.mm3-trk .ms.mon {
+  color: #fff;
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(255, 61, 46, 0.7);
+}
+.mm3-trk .ms.son {
+  color: #111;
+  background: var(--acc);
+  box-shadow: 0 0 6px var(--acc-glow);
 }
 .mm3-trk.sel {
   background: linear-gradient(#3a3214, #251f08);
@@ -1155,4 +1184,43 @@
   border-radius: 50%;
   background: var(--acc);
   box-shadow: 0 0 6px var(--acc);
+}
+
+/* La DISTO (2026-12-06) : les six caracteres en grosses touches */
+.mm3-style {
+  border-radius: 9px;
+  cursor: pointer;
+  background: linear-gradient(#262628, #18181a);
+  box-shadow: 0 0 0 1px #080808, inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 3px 5px rgba(0, 0, 0, 0.55);
+}
+.mm3-style > * {
+  position: absolute;
+  left: 14px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.mm3-style b {
+  top: 9px;
+  font: 800 14px 'SF Pro Display', sans-serif;
+  letter-spacing: 0.2em;
+  color: #e6e6e6;
+}
+.mm3-style span {
+  top: 31px;
+  font: 600 7px 'SF Pro Display', sans-serif;
+  letter-spacing: 0.12em;
+  color: #7d7d7d;
+}
+.mm3-style:hover b {
+  color: #fff;
+}
+.mm3-style.on {
+  background: linear-gradient(#3a3214, #251f08);
+  box-shadow: 0 0 0 1px var(--acc), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 12px rgba(255, 217, 0, 0.25);
+}
+.mm3-style.on b {
+  color: var(--acc);
+}
+.mm3-style.on span {
+  color: #d8cc8a;
 }

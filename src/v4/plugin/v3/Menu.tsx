@@ -67,6 +67,7 @@ export const Menu: React.FC = () => {
           <Pick label="TRK SELECT" value={p.trkSelect} options={TRKS.map((x) => ({ v: x, t: x.toUpperCase() }))} onPick={(x) => personalize.set({ trkSelect: x })} />
           <Pick label="LED" value={p.led} options={LEDS.map((x) => ({ v: x, t: x.toUpperCase() }))} onPick={(x) => personalize.set({ led: x })} />
           <Pick label="BACKLIGHT" value={p.backlight} options={[{ v: false, t: 'OFF' }, { v: true, t: 'ON' }]} onPick={(x) => personalize.set({ backlight: x })} />
+          <Pick label="KNOB RINGS" value={p.rings} options={[{ v: 'arc' as const, t: 'ARC' }, { v: 'segments' as const, t: 'SEGMENTS' }]} onPick={(x) => personalize.set({ rings: x })} />
           <Pick label="SUBPAGE" value={p.subpage} options={[{ v: false, t: 'FIRST' }, { v: true, t: 'REMEMBER' }]} onPick={(x) => personalize.set({ subpage: x })} />
           <div className="div" />
           <div className="item" onPointerDown={() => fileImport.reveal?.(null)}>

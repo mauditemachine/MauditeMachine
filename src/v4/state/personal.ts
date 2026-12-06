@@ -20,9 +20,17 @@ export interface Personalize {
   subpage: boolean;
   /** TRK + TRIG (manuel DT2 14.7) : NORMAL choisit et joue, SILENT choisit sans jouer, MANUAL, INVERTED */
   trkSelect: TrkSelect;
+  /**
+   * L'anneau de valeur autour des potards du plugin (2026-12-06, Mika : "je prefere sur ARP que les petits carres autour
+   * des knobs.. mais je veux laisser le choix aux gens dans le menu") : ARC, un arc fin et continu comme le MM-ARP ;
+   * SEGMENTS, les petits carres de la Digitakt.
+   */
+  rings: RingStyle;
 }
+export type RingStyle = 'arc' | 'segments';
+export const RING_STYLES: readonly RingStyle[] = ['arc', 'segments'];
 /** Le depart : la machine d'aujourd'hui (TRK SELECT NORMAL est le comportement de la V.5.x, cahier 3.2). */
-export const PERSONALIZE_DEFAULT: Readonly<Personalize> = { led: 'max', backlight: true, subpage: true, trkSelect: 'normal' };
+export const PERSONALIZE_DEFAULT: Readonly<Personalize> = { led: 'max', backlight: true, subpage: true, trkSelect: 'normal', rings: 'arc' };
 export const LEDS: readonly LedIntensity[] = ['low', 'mid', 'max'];
 export const TRKS: readonly TrkSelect[] = ['normal', 'silent', 'manual', 'inverted'];
 
@@ -38,6 +46,7 @@ function persLoad(): Personalize {
       if (typeof o.backlight === 'boolean') pers.backlight = o.backlight;
       if (typeof o.subpage === 'boolean') pers.subpage = o.subpage;
       if (TRKS.includes(o.trkSelect as TrkSelect)) pers.trkSelect = o.trkSelect as TrkSelect;
+      if (RING_STYLES.includes(o.rings as RingStyle)) pers.rings = o.rings as RingStyle;
     }
   } catch {
     // illisible : le depart

@@ -24,7 +24,9 @@ import { UH, UW } from '../scene/screen/consts';
 import { lastList } from '../scene/screen/menus/frame';
 import { menuInput, openMenu, openMenuId, subscribeMenu } from '../scene/screen/menus/open';
 import type { ScreenMenuInputKind, ScreenPoint } from '../scene/screen/menus/registry';
-import { curScreen, lockMode, subscribeDials } from '../actions';
+import { curScreen, curSlots, lockMode, subscribeDials } from '../actions';
+import { blockSpot } from '../scene/screen/consts';
+import { view, type Page } from './v3/view';
 import { srcWave, srcWaveDrag } from '../scene/screen/pluginGfx';
 import { explode } from '../state/explode';
 import { rytmPage } from '../state/rytmPage';
@@ -262,6 +264,55 @@ const WaveDrag: React.FC<{ box: Box }> = ({ box }) => {
   );
 };
 
+/**
+ * Les cases de la page FX (2026-12-06, Mika : "ce serait bien de cliquer sur les boutons quand on est en Fx pour ouvrir la
+ * bonne page") : sur SEND FX et les FX de la piste, un clic sur DIST, CHORUS, DELAY, REVERB, HELL ouvre sa page d'OPEN ;
+ * BIT, COMP et les reglages du bus ouvrent MASTER. Sans menu ni P-LOCK seulement.
+ */
+const FX_SCREENS = new Set<string>(['fxg', 'fxv', 'fxdist', 'fxchorus', 'fxdelay', 'fxreverb', 'fxbit', 'fxcomp', 'fxvdist', 'fxvchorus', 'fxvdelay', 'fxvreverb']);
+export function fxPageOf(label: string): Page | null {
+  const l = label.toUpperCase();
+  if (l.includes('DIST')) return 'DISTO';
+  if (l.includes('CHORUS')) return 'CHORUS';
+  if (l.includes('DELAY')) return 'DELAY';
+  if (l.includes('REVERB') || l.includes('VERB')) return 'REVERB';
+  if (l.includes('HELL')) return 'HELL';
+  if (l.includes('BIT') || l.includes('COMP') || l.includes('MASTER') || l.includes('SIDE')) return 'MASTER';
+  if (l.includes('SWING') || l.includes('STRETCH')) return 'SEQ';
+  return null;
+}
+const fxShown = (): boolean => FX_SCREENS.has(curScreen()) && !openMenuId() && !lockMode();
+const FxTiles: React.FC<{ box: Box }> = ({ box }) => {
+  const show = useSyncExternalStore(subscribeWave, fxShown, fxShown);
+  if (!show) return null;
+  const slots = curSlots();
+  return (
+    <>
+      {slots.slice(0, 8).map((s, k) => {
+        const pg = s.label ? fxPageOf(s.label) : null;
+        if (!pg) return null;
+        const b = blockSpot(k);
+        return (
+          <div
+            key={k}
+            className="mm-fx-tile"
+            title={`${s.label} : open its page`}
+            role="button"
+            aria-label={`Open ${pg}`}
+            style={{ position: 'fixed', left: box.left + b.u0 * box.width, top: box.top + b.v0 * box.height, width: (b.u1 - b.u0) * box.width, height: (b.v1 - b.v0) * box.height, zIndex: 5, cursor: 'pointer' }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              view.open(pg);
+            }}
+          />
+        );
+      })}
+    </>
+  );
+};
+
 export const ScreenMouse: React.FC<{ stage: Stage | null }> = ({ stage }) => {
   const menu = useSyncExternalStore(subscribeMenu, openMenuId, openMenuId);
   const hood = useSyncExternalStore(explode.subscribe, explode.get, explode.get);
@@ -302,6 +353,7 @@ export const ScreenMouse: React.FC<{ stage: Stage | null }> = ({ stage }) => {
     <>
       <ArrowPad box={box} stage={stage} />
       <WaveDrag box={box} />
+      <FxTiles box={box} />
       <div
         ref={ref}
         className="mm-screen-mouse"

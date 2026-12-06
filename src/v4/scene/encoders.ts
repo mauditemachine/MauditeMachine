@@ -37,6 +37,7 @@
  * chacun depuis rytm/faceKnobs.ts ; setValue reste celui du telephone (ses FX globaux).
  */
 
+import { personalize } from '../state/personal';
 import { BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3, BufferGeometry, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLOR, DT_FACE, DT_HEX, ENCODER, FACE_KNOBS, GLOBAL_ENCODERS, HOVER_LIGHT, KNOB_RING, LIT, MATERIAL, PAGE_KNOBS, PORTRAIT, RING_BAND, RING_TONE, TEMPO_UI, gainOf, isBipolar, pageKnobIndex, ringLit, type FaceKnobId, type KnobTone } from '../theme';
@@ -348,10 +349,18 @@ export function encoderSkirtGeometry(mobile: boolean, E: EncoderDims = ENCODER):
   return out;
 }
 
+/** L'anneau du plugin : ARC (le MM-ARP, un trait fin et continu) ou SEGMENTS (les carres de la Digitakt), au menu. */
+export const ringArc = (): boolean => IN_PLUGIN && personalize.get().rings === 'arc';
+
 /** Un segment de l'anneau (2026-10-27) : un secteur a plat, son milieu vers l'arriere (-z, midi : le repere a mi-course). */
 export function ringSegmentGeometry(R: RingDims = KNOB_RING): BufferGeometry {
-  const a = ((TEMPO_UI.sweepDeg / R.segments - R.airDeg) * Math.PI) / 180;
-  const g = new RingGeometry(R.r0, R.r1, 4, 1, Math.PI / 2 - a / 2, a);
+  // ARC (2026-12-06) : les segments se touchent (aucun air) et le trait n'a que 40 % de l'epaisseur, au bord exterieur
+  const arc = ringArc();
+  const air = arc ? 0 : R.airDeg;
+  const r0 = arc ? R.r1 - (R.r1 - R.r0) * 0.4 : R.r0;
+  const a = ((TEMPO_UI.sweepDeg / R.segments - air) * Math.PI) / 180;
+  // Un recouvrement infime entre deux segments de l'arc : pas de fente visible
+  const g = new RingGeometry(r0, R.r1, 4, 1, Math.PI / 2 - a / 2 - (arc ? 0.002 : 0), a + (arc ? 0.004 : 0));
   // (cos t, sin t, 0) -> (cos t, 0, -sin t) : a plat, face vers le haut
   g.rotateX(-Math.PI / 2);
   g.translate(0, R.y, 0);
@@ -494,6 +503,18 @@ export class Encoders {
       rings.instanceMatrix.needsUpdate = true;
       rings.instanceColor?.setUsage(DynamicDrawUsage);
       this.rings = rings;
+      // Le style d'anneau change au menu (le plugin) : la forme des segments est refaite, le reste ne bouge pas
+      if (IN_PLUGIN) {
+        let arc = ringArc();
+        personalize.subscribe(() => {
+          if (ringArc() === arc) return;
+          arc = ringArc();
+          const old = rings.geometry;
+          rings.geometry = ringSegmentGeometry();
+          old.dispose();
+          this.onSwap?.();
+        });
+      }
     }
   }
 

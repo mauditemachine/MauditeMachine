@@ -10,7 +10,7 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { anyDial, anyDialReset, clearKey, faceKeyDown, faceKeyUp, fileImport, lockMode, trackMuteFlip, trackSelect, type DialId } from '../../actions';
 import { lockOf } from '../../audio/locks';
-import { pattern, velocity } from '../../audio/pattern';
+import { DELAY_DIVS, delayDiv, delayFb, pattern, velocity } from '../../audio/pattern';
 import { trigger } from '../../audio/drums';
 import { prefetchFamily, samplePcm, samplesOf } from '../../audio/samples';
 import { CONDS } from '../../audio/trig';
@@ -64,8 +64,39 @@ const TrackStrip: React.FC<{ y?: number }> = ({ y = 72 }) => {
             trackMuteFlip(k);
           }}
         >
-          <div className="n" style={{ top: 6, fontSize: 9 }}>
+          <div className="n" style={{ top: 6, fontSize: 9, right: 34 }}>
             {TRACK_NAMES[i]}
+          </div>
+          {/* MUTE et SOLO de chaque piste (2026-12-06, Mika : "ce serait bien d'avoir Mute et Solo pour chaque") */}
+          <div
+            className={`ms${isMuted(k) ? ' mon' : ''}`}
+            style={{ right: 19, top: 5, pointerEvents: 'auto' }}
+            role="button"
+            aria-label={`Mute ${TRACK_NAMES[i]}`}
+            title={`Mute ${TRACK_NAMES[i]}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              trackMuteFlip(k);
+            }}
+          >
+            M
+          </div>
+          <div
+            className={`ms${isSolo(k) ? ' son' : ''}`}
+            style={{ right: 4, top: 5, pointerEvents: 'auto' }}
+            role="button"
+            aria-label={`Solo ${TRACK_NAMES[i]}`}
+            title={`Solo ${TRACK_NAMES[i]}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              voices.toggleSolo(k);
+            }}
+          >
+            S
           </div>
         </div>
       ))}
@@ -131,46 +162,51 @@ const PresetList: React.FC<{ x: number; y: number; w: number; h: number; title: 
 };
 
 /**
- * Les envois vers un effet (2026-11-25, Mika : "toutes les voices affichees ca fit pas [...] j'aimais bien le principe de
- * l'autre interface") : comme la page FX de la machine, on choisit la piste (ses 16 pastilles : leur barre dit leur envoi)
- * et un seul knob regle l'envoi de la piste choisie ; a droite, le niveau de l'effet.
+ * Les envois vers un effet (2026-12-06, Mika : "ce serait bien d'avoir des knobs au lieu des carres pour monter l'un ou
+ * l'autre et avoir des graduations pour chacun") : un knob gradue par piste, son nom et son envoi dessous ; a droite, le
+ * niveau de l'effet. Un clic sur le nom choisit la piste, un clic droit la coupe ; double clic sur un knob : OFF.
  */
-const SEND_TARGET = { dist: 'vdist', chorus: 'vchorus', delay: 'vdelay', reverb: 'vreverb', hell: 'vhell' } as const;
-const SendRow: React.FC<{ y: number; fx: string; p: 'dist' | 'chorus' | 'delay' | 'reverb' | 'hell'; master: Ctl; mlabel?: string }> = ({ y, fx, p, master, mlabel = 'RETURN' }) => {
+type SendP = 'dist' | 'chorus' | 'delay' | 'reverb' | 'hell';
+const SEND_CTLS: Partial<Record<SendP, Ctl[]>> = {};
+const sendCtls = (p: SendP): Ctl[] => (SEND_CTLS[p] ??= TRACK_KEYS.map((k) => trackCtl(k, p)));
+const SendRow: React.FC<{ y: number; fx: string; p: SendP; master: Ctl; mlabel?: string; title?: string; small?: string }> = ({ y, fx, p, master, mlabel = 'RETURN', title, small }) => {
   useTick();
   useSyncExternalStore(voices.subscribe, () => voices.get());
   const t = useTrack();
-  const ctl = React.useMemo(() => slotCtl('fxv', SEND_TARGET[p]), [p]);
-  const x0 = 196;
+  const ctls = sendCtls(p);
+  const x0 = 64;
   const pw = (1236 - x0) / 16;
+  const on = ctls.filter((c) => c.get() > 0.001).length;
   return (
     <>
       <HRule x={52} y={y - 14} w={1296} />
-      <Title x={52} y={y} w={1296} t={`${fx} · SENDS`} small="PICK A TRACK, TURN ITS SEND" />
-      <Knob x={112} y={y + 56} d={46} kind="k1" ctl={ctl} label={`${TRACK_NAMES[TRACK_KEYS.indexOf(t)]} SEND`} acc />
+      <Title x={52} y={y} w={1296} t={title ?? `${fx} · SENDS`} small={small ?? `HOW MUCH OF EACH TRACK GOES INTO THE ${fx} · ${on} / 16 ON`} />
       {TRACK_KEYS.map((k, i) => {
-        const v = tracks.vfx(k)[p] as number;
+        const cx = x0 + i * pw + pw / 2;
+        const c = ctls[i];
+        const v = c.get();
         return (
-          <div
-            key={k}
-            className={`mm3-trk${k === t ? ' sel' : ''}${isMuted(k) ? ' mute' : ''}`}
-            style={{ left: x0 + i * pw, top: y + 36, width: pw - 6, height: 40 }}
-            role="button"
-            aria-label={`${TRACK_NAMES[i]} ${fx} send ${Math.round(v * 127)}`}
-            title={`${TRACK_NAMES[i]} : ${v > 0.001 ? Math.round(v * 127) : 'OFF'}`}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              trackSelect(k);
-            }}
-          >
-            <div className="n" style={{ top: 7, fontSize: 9 }}>
-              {TRACK_NAMES[i]}
-            </div>
-            <div className="vu" style={{ bottom: 8, height: 4 }}>
-              <b style={{ width: `${Math.round(v * 100)}%`, background: v > 0.001 ? 'linear-gradient(90deg,#8a7400,#ffd900)' : undefined }} />
-            </div>
-          </div>
+          <React.Fragment key={k}>
+            <Knob x={cx} y={y + 52} d={30} kind="tiny" ctl={c} value={false} title={`${TRACK_NAMES[i]} ${fx} send`} />
+            <Note x={cx} y={y + 80} center style={{ fontSize: 8.5, cursor: 'pointer', color: k === t ? 'var(--acc)' : isMuted(k) ? '#5c5c5c' : '#d8d8d8', textDecoration: isMuted(k) ? 'line-through' : undefined }}>
+              <span
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  trackSelect(k);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  trackMuteFlip(k);
+                }}
+              >
+                {TRACK_NAMES[i]}
+              </span>
+            </Note>
+            <Note x={cx} y={y + 94} center style={{ fontSize: 7.5, color: v > 0.001 ? 'var(--acc)' : '#5f5f5f' }}>
+              {v > 0.001 ? Math.round(v * 100) + '%' : 'OFF'}
+            </Note>
+          </React.Fragment>
         );
       })}
       <VRule x={1252} y={y + 22} h={84} />
@@ -877,41 +913,41 @@ const CreamVu: React.FC<{ x: number; y: number; w: number; h: number; label: str
   );
 };
 
+/**
+ * La DISTO (2026-12-06, Mika : "pas clair comment ca fonctionne la disto.. ca devrait etre simple a lire.. et a apply") :
+ * la page se lit dans l'ordre du son, en quatre etapes numerotees. 1 QUI : un knob par piste (et MASTER, tout le mix) ;
+ * 2 LE CARACTERE : six circuits en grosses touches, la courbe de saturation a cote ; 3 COMBIEN : PUNISH, MIX, OUTPUT, AUTO ;
+ * 4 LE TIMBRE : l'EQ (avant la saturation, le HIGH CUT apres). A droite, le niveau et les presets.
+ */
 const DistoPage: React.FC = () => {
   useTick();
   const fx = pattern.fx.get();
   const cur = Math.round(course(DX.style) * 5);
-  const y = 66;
   const flip = (c: Ctl) => () => {
     undo.boundary('mm808', 'step');
     setCourse(c, c.get() >= 0.5 ? 0 : 1);
   };
+  const STY = ['MM', 'TAPE', 'DESK', 'IRON', 'TUBE', 'PENT'] as const;
+  const STY_SHORT: Record<(typeof STY)[number], string> = { MM: 'THE MM-RYTM SOUND', TAPE: 'SOFT AND ROUND', DESK: 'A BRIGHT CONSOLE', IRON: 'TRANSFORMER WEIGHT', TUBE: 'A WARM TRIODE', PENT: 'HARD, AGGRESSIVE' };
+  const y2 = 226;
+  const y4 = 486;
   return (
-    <Frame page="DISTO" hint="THE DIST OF EVERY TRACK AND OF THE MASTER · STYLES OF THE DECAPITATOR KIND · DRAG THE POINTS OF THE EQ" lcd="FX · DISTO">
-      <Title x={52} y={y} w={280} t="DRIVE" small="MASTER" />
-      <Knob x={120} y={y + 96} d={100} kind="k1" ctl={DISTO_C.drive} label="DIST" big min="OFF" max="FULL" />
-      <Toggle x={226} y={y + 72} a="OFF" b="ON" on={DX.punish.get() >= 0.5} onFlip={flip(DX.punish)} title="PUNISH: +20 dB into the saturation" />
-      <Note x={248} y={y + 128} center style={{ fontSize: 16, fontWeight: 700, color: DX.punish.get() >= 0.5 ? 'var(--acc)' : '#8a8a8a', letterSpacing: '.18em' }}>
-        PUNISH
-      </Note>
-      <Note x={248} y={y + 150} center style={{ fontSize: 7.5 }}>
-        +20 DB
-      </Note>
-      <Lcd x={62} y={y + 200} w={260} h={104}>
-        <div className="mm3-t8" style={{ left: 9, top: 6, fontSize: 7, zIndex: 1 }}>
-          TRANSFER
-        </div>
-        <Curve fx={fx} />
-      </Lcd>
-      <VRule x={340} y={y + 4} h={310} />
-      <Title x={356} y={y} w={440} t="STYLE" small="THE CIRCUIT" />
-      {(['MM', 'TAPE', 'DESK', 'IRON', 'TUBE', 'PENT'] as const).map((n, i) => {
+    <Frame page="DISTO" hint="1 TURN UP THE TRACKS · 2 PICK A CHARACTER · 3 SET HOW HARD · 4 SHAPE THE TONE · OR PICK A PRESET" lcd="FX · DISTO">
+      <SendRow y={80} fx="DIST" p="dist" master={DISTO_C.drive} mlabel="MASTER" title="1 · WHO GETS DISTORTED" small="TURN A TRACK UP : IT GOES THROUGH THE DIST · MASTER : THE WHOLE MIX" />
+      <HRule x={52} y={y2 - 14} w={1296} />
+      <Title x={52} y={y2} w={560} t="2 · THE CHARACTER" small={DIST_STYLE_TEXT[STY[cur]].replace(/^[A-Z]+: /, '').toUpperCase()} />
+      {STY.map((n, i) => {
         const on = i === cur;
-        const yy = y + 30 + i * 46;
+        const bx = 62 + (i % 3) * 186;
+        const by = y2 + 30 + Math.floor(i / 3) * 62;
         return (
           <div
             key={n}
-            style={{ left: 366, top: yy, width: 420, height: 40, borderRadius: 8, cursor: 'pointer', background: on ? 'linear-gradient(90deg, rgba(255,217,0,.16), rgba(255,217,0,.03))' : 'transparent', boxShadow: on ? 'inset 3px 0 0 #ffd900' : 'inset 0 -1px 0 rgba(255,255,255,.05)' }}
+            role="button"
+            aria-pressed={on}
+            title={DIST_STYLE_TEXT[n]}
+            className={`mm3-style${on ? ' on' : ''}`}
+            style={{ left: bx, top: by, width: 174, height: 52 }}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.preventDefault();
@@ -919,33 +955,36 @@ const DistoPage: React.FC = () => {
               setCourse(DX.style, i / 5);
             }}
           >
-            <div style={{ position: 'absolute', left: 14, top: 7, font: "700 11px 'SF Pro Display'", letterSpacing: '.18em', color: on ? '#fff' : '#d8d8d8' }}>{n}</div>
-            <div style={{ position: 'absolute', left: 14, top: 23, font: "600 7px 'SF Pro Display'", letterSpacing: '.12em', color: on ? 'var(--acc)' : '#7d7d7d' }}>{DIST_STYLE_TEXT[n].replace(/^[A-Z]+: /, '').toUpperCase()}</div>
-            <div className={`mm3-chip${on ? ' fill' : ''}`} style={{ position: 'absolute', right: 12, top: 11 }}>
-              {on ? (n === 'MM' ? 'MM ENGINE' : 'ON') : 'PICK'}
-            </div>
+            <b>{n}</b>
+            <span>{STY_SHORT[n]}</span>
           </div>
         );
       })}
-      <VRule x={804} y={y + 4} h={310} />
-      <Title x={820} y={y} w={200} t="OUTPUT" />
-      <Knob x={864} y={y + 92} d={44} kind="tiny" ctl={DX.mix} label="MIX" min="DRY" max="WET" />
-      <Knob x={966} y={y + 96} d={62} kind="k1" ctl={DX.out} label="OUTPUT" min="-12" max="+12" />
-      <Toggle x={896} y={y + 210} a="OFF" b="ON" on={DX.auto.get() >= 0.5} label="AUTO" onFlip={flip(DX.auto)} title="AUTO: the output follows the input level" />
-      <VRule x={1034} y={y + 4} h={610} />
-      <Title x={1050} y={y} w={298} t="LEVEL" />
-      <CreamVu x={1062} y={y + 26} w={276} h={150} label="OUTPUT" />
-      <Title x={1050} y={y + 196} w={298} t="PRESETS" />
-      <PresetList x={1062} y={y + 222} w={280} h={380} title="DIST" list={DIST_PRESETS} patchOf={(i) => presetPatch(DIST_PRESETS[i], 'dist') as Record<string, number>} />
-      <HRule x={52} y={y + 326} w={970} />
-      <Title x={52} y={y + 338} w={970} t="EQ" small="BEFORE THE DRIVE · HIGH CUT AFTER" />
-      <DistEq x={62} y={y + 362} w={950} h={162} />
-      <Knob x={150} y={y + 560} d={38} kind="tiny" ctl={DX.low} label="LOW CUT" />
-      <Knob x={300} y={y + 560} d={38} kind="tiny" ctl={DX.thump} label="THUMP" />
-      <Knob x={450} y={y + 560} d={38} kind="tiny" ctl={DX.tilt} label="TONE" />
-      <Knob x={600} y={y + 560} d={38} kind="tiny" ctl={DX.high} label="HIGH CUT" />
-      <Toggle x={736} y={y + 546} a="12" b="36" on={DX.steep.get() >= 0.5} label="STEEP" onFlip={flip(DX.steep)} title="STEEP: the HIGH CUT at 36 dB per octave" />
-      <SendRow y={704} fx="DIST" p="dist" master={DISTO_C.drive} mlabel="MASTER" />
+      <Lcd x={634} y={y2 + 30} w={188} h={114}>
+        <Curve fx={fx} />
+      </Lcd>
+      <VRule x={840} y={y2 + 4} h={240} />
+      <Title x={856} y={y2} w={180} t="3 · HOW HARD" />
+      <Toggle x={870} y={y2 + 38} a="OFF" b="ON" on={DX.punish.get() >= 0.5} label="PUNISH" onFlip={flip(DX.punish)} title="PUNISH: +20 dB into the saturation" />
+      <Note x={972} y={y2 + 42} style={{ fontSize: 7.5, color: DX.punish.get() >= 0.5 ? 'var(--acc)' : '#7d7d7d' }}>
+        +20 DB IN
+      </Note>
+      <Knob x={892} y={y2 + 150} d={44} kind="tiny" ctl={DX.mix} label="MIX" min="DRY" max="WET" />
+      <Knob x={988} y={y2 + 150} d={44} kind="tiny" ctl={DX.out} label="OUTPUT" min="-12" max="+12" />
+      <Toggle x={908} y={y2 + 218} a="OFF" b="ON" on={DX.auto.get() >= 0.5} label="AUTO LEVEL" onFlip={flip(DX.auto)} title="AUTO: the output follows the input level" />
+      <VRule x={1034} y={y2 + 4} h={600} />
+      <Title x={1050} y={y2} w={298} t="LEVEL" />
+      <CreamVu x={1062} y={y2 + 26} w={276} h={130} label="OUTPUT" />
+      <Title x={1050} y={y2 + 176} w={298} t="PRESETS" small="ONE CLICK : ALL OF 2, 3 AND 4" />
+      <PresetList x={1062} y={y2 + 202} w={280} h={390} title="DIST" list={DIST_PRESETS} patchOf={(i) => presetPatch(DIST_PRESETS[i], 'dist') as Record<string, number>} />
+      <HRule x={52} y={y4 - 14} w={970} />
+      <Title x={52} y={y4} w={970} t="4 · THE TONE" small="BEFORE THE DIST · THE HIGH CUT AFTER · DRAG THE POINTS" />
+      <DistEq x={62} y={y4 + 26} w={950} h={162} />
+      <Knob x={150} y={y4 + 226} d={38} kind="tiny" ctl={DX.low} label="LOW CUT" />
+      <Knob x={300} y={y4 + 226} d={38} kind="tiny" ctl={DX.thump} label="THUMP" />
+      <Knob x={450} y={y4 + 226} d={38} kind="tiny" ctl={DX.tilt} label="TONE" />
+      <Knob x={600} y={y4 + 226} d={38} kind="tiny" ctl={DX.high} label="HIGH CUT" />
+      <Toggle x={736} y={y4 + 212} a="12" b="36" on={DX.steep.get() >= 0.5} label="STEEP" onFlip={flip(DX.steep)} title="STEEP: the HIGH CUT at 36 dB per octave" />
     </Frame>
   );
 };
@@ -1002,76 +1041,111 @@ const ChorusPage: React.FC = () => {
 
 const DELAY_C = { amt: slotCtl('fxdelay', 'delay'), time: slotCtl('fxdelay', 'dtime'), fb: slotCtl('fxdelay', 'dfb'), tone: slotCtl('fxdelay', 'dtone') };
 
+/** Des reglages de DELAY tout faits (2026-12-06, Mika : "delay un peu vide") : la division, la reinjection, le timbre. */
+const DELAY_PRESETS: readonly { name: string; tip: string; set: Record<string, number> }[] = [
+  { name: 'DOTTED 1/8', tip: 'The start: a dotted eighth, the classic', set: { dtime: 0.4, dfb: 2 / 3, dtone: 0.638 } },
+  { name: 'SLAP 1/16', tip: 'One short slap, almost no repeat', set: { dtime: 0, dfb: 0.15, dtone: 0.75 } },
+  { name: 'TIGHT 1/8', tip: 'A few eighths, bright', set: { dtime: 0.2, dfb: 0.35, dtone: 0.8 } },
+  { name: 'DUB 1/4', tip: 'Quarters that fade into the dark', set: { dtime: 0.6, dfb: 0.8, dtone: 0.32 } },
+  { name: 'DARK 1/8D', tip: 'Dotted eighths, the highs cut', set: { dtime: 0.4, dfb: 0.72, dtone: 0.15 } },
+  { name: 'LONG 1/2', tip: 'Half notes, a long space', set: { dtime: 1, dfb: 0.55, dtone: 0.5 } },
+  { name: 'WASH 1/4D', tip: 'Dotted quarters that keep going', set: { dtime: 0.8, dfb: 0.92, dtone: 0.3 } },
+  { name: 'RUSH 1/16', tip: 'Sixteenths that pile up, a roll', set: { dtime: 0, dfb: 0.82, dtone: 0.55 } },
+];
+
+/**
+ * Le DELAY (2026-12-06, Mika : "delay un peu vide") : les echos poses sur la grille des temps (leur place et leur hauteur
+ * reelles au tempo), les presets a droite ; la division en touches (1/16 a 1/2), TAP, FEEDBACK et TONE, le niveau ; les envois.
+ */
 const DelayPage: React.FC = () => {
   useTick();
+  const fx = pattern.fx.get();
+  const bpm = pattern.get().bpm;
+  const div = delayDiv(fx.dtime);
+  const stepMs = 60000 / bpm / 4;
+  const ms = div.steps * stepMs;
+  const fbv = delayFb(fx.dfb);
   const W = 900;
-  const H = 250;
-  const x0 = 150;
-  const fb = course(DELAY_C.fb);
-  const tc = course(DELAY_C.time);
-  const gap = 18 + tc * 70;
+  const H = 232;
+  const gx0 = 24;
+  const gx1 = W - 24;
+  const span = 32;
+  const px = (gx1 - gx0) / span;
+  const base = H - 40;
   const taps: React.ReactNode[] = [];
   let a = 1;
-  for (let i = 0; i < 14 && a > 0.04; i += 1) {
-    const x = x0 + i * gap;
-    if (x > W - 30) break;
-    const hh = 100 * a;
-    taps.push(<div key={i} style={{ left: x, top: 125 - hh, width: 4, height: hh, background: i ? '#ffd900' : '#fff', borderRadius: 2, boxShadow: `0 0 8px ${i ? 'rgba(255,217,0,.6)' : 'rgba(255,255,255,.6)'}` }} />);
-    a *= 0.98 * fb;
+  let repeats = 0;
+  for (let i = 0; i * div.steps <= span && a > 0.01; i += 1) {
+    const x = gx0 + i * div.steps * px;
+    const hh = 130 * a;
+    taps.push(<div key={i} style={{ left: x - 2, top: base - hh, width: 5, height: hh, background: i ? '#ffd900' : '#fff', opacity: i ? 0.35 + 0.65 * a : 1, borderRadius: 2, boxShadow: `0 0 8px ${i ? 'rgba(255,217,0,.55)' : 'rgba(255,255,255,.6)'}` }} />);
+    if (i) repeats += 1;
+    a *= fbv;
   }
+  const grid: React.ReactNode[] = [];
+  for (let st = 0; st <= span; st += 1) {
+    const beat = st % 4 === 0;
+    grid.push(<i key={`g${st}`} style={{ left: gx0 + st * px, top: beat ? 56 : base - 6, height: beat ? base - 56 : 6, width: 1, background: beat ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.18)' }} />);
+    if (beat && st < span)
+      grid.push(
+        <div key={`b${st}`} className="mm3-t8" style={{ left: gx0 + st * px + 4, top: base + 8, fontSize: 7 }}>
+          {st % 16 === 0 ? `BAR ${st / 16 + 1}` : `BEAT ${(st % 16) / 4 + 1}`}
+        </div>
+      );
+  }
+  const tail = repeats * ms;
   return (
-    <Frame page="DELAY" hint="THE DELAY OF THE MM-RYTM, ON THE TEMPO · EACH TRACK SENDS INTO IT (ITS FX PAGE ON THE MACHINE)" lcd="FX · DELAY">
+    <Frame page="DELAY" hint="THE DELAY OF THE MM-RYTM, ON THE TEMPO · PICK A DIVISION, SET THE REPEATS · EACH TRACK SENDS INTO IT BELOW" lcd="FX · DELAY">
       <Lcd x={52} y={70} w={W} h={H}>
-        <div style={{ left: 16, top: 16 }}>
-          <div className="mm3-t8 mm3-a">TIME</div>
-          <div className="mm3-dots mm3-w" style={{ fontSize: 40, lineHeight: 1.1 }}>
-            {shown(DELAY_C.time)}
-          </div>
-          <div className="mm3-t8 mm3-a" style={{ marginTop: 26 }}>
-            FEEDBACK
-          </div>
-          <div className="mm3-dots mm3-w" style={{ fontSize: 30, lineHeight: 1.1 }}>
-            {shown(DELAY_C.fb)}
-          </div>
+        <div style={{ left: 18, top: 14, display: 'flex', alignItems: 'baseline', gap: 26 }}>
+          <span>
+            <span className="mm3-t8 mm3-a">TIME </span>
+            <span className="mm3-dots mm3-w" style={{ fontSize: 30 }}>
+              {div.label}
+            </span>
+          </span>
+          <span className="mm3-t8">
+            <span className="mm3-w" style={{ fontSize: 11 }}>{Math.round(ms)}</span> MS AT {bpm.toFixed(bpm % 1 ? 1 : 0)} BPM
+          </span>
+          <span className="mm3-t8">
+            FEEDBACK <span className="mm3-w" style={{ fontSize: 11 }}>{shown(DELAY_C.fb)}</span>
+          </span>
+          <span className="mm3-t8">
+            REPEATS <span className="mm3-w" style={{ fontSize: 11 }}>{repeats}</span>
+          </span>
+          <span className="mm3-t8">
+            TAIL <span className="mm3-w" style={{ fontSize: 11 }}>{tail >= 1000 ? `${(tail / 1000).toFixed(1)} S` : `${Math.round(tail)} MS`}</span>
+          </span>
         </div>
-        <i style={{ left: x0, right: 20, top: 125, height: 1, background: 'rgba(255,255,255,.12)' }} />
+        <i style={{ left: gx0, right: 24, top: base, height: 1, background: 'rgba(255,255,255,.16)' }} />
+        {grid}
         {taps}
-        <div className="mm3-t8 mm3-a" style={{ right: 16, top: 10 }}>
-          ECHOES
+        <div className="mm3-t8 mm3-a" style={{ right: 16, top: 16 }}>
+          ECHOES ON THE BEAT
         </div>
       </Lcd>
-      <Lcd x={972} y={70} w={376} h={H}>
-        <div className="mm3-t8" style={{ left: 14, top: 12 }}>
-          ▶ DELAY · <span className="mm3-w">SEND FX</span>
-        </div>
-        <div className="mm3-dots mm3-w" style={{ left: 14, top: 34, fontSize: 30 }}>
-          {shown(DELAY_C.time)}
-        </div>
-        <div className="mm3-t8" style={{ right: 14, top: 40, lineHeight: 1.9, textAlign: 'right' }}>
-          FEEDBACK <span className="mm3-w">{shown(DELAY_C.fb)}</span>
-          <br />
-          TONE <span className="mm3-w">{shown(DELAY_C.tone)}</span>
-          <br />
-          AMOUNT <span className="mm3-w">{shown(DELAY_C.amt)}</span>
-          <br />
-          SENDS <span className="mm3-w">{TRACK_KEYS.filter((k) => (tracks.vfx(k).delay as number) > 0.001).length} / 16</span>
-        </div>
-      </Lcd>
-      <HRule x={52} y={336} w={1296} />
-      <Title x={52} y={350} w={420} t="TIME" />
-      <Knob x={150} y={448} d={104} kind="sel" ctl={DELAY_C.time} ticks={6} />
-      <Note x={150} y={516} center style={{ color: 'var(--acc)', fontSize: 10, fontWeight: 700 }}>
-        {shown(DELAY_C.time)}
+      <Title x={972} y={58} w={376} t="PRESETS" small="ONE CLICK : TIME, FEEDBACK, TONE" />
+      <PresetList x={972} y={84} w={376} h={218} title="DELAY" list={DELAY_PRESETS} patchOf={(i) => DELAY_PRESETS[i].set} />
+      <HRule x={52} y={322} w={1296} />
+      <Title x={52} y={336} w={520} t="TIME" small="THE DIVISION, ON THE TEMPO OF THE SONG" />
+      <Choice x={62} y={372} ctl={DELAY_C.time} words={DELAY_DIVS.map((d) => d.label)} w={76} h={34} gap={8} cols={6} title="The delay time" />
+      <Knob x={130} y={480} d={70} kind="sel" ctl={DELAY_C.time} ticks={6} />
+      <Note x={130} y={530} center style={{ color: 'var(--acc)', fontSize: 10, fontWeight: 700 }}>
+        {div.label} · {Math.round(ms)} MS
       </Note>
-      <Key x={320} y={434} w={60} h={28} label="TAP" led="off" onDown={() => void import('../../actions/internal/transport').then((m) => m.tapTempo())} title="Tap the tempo" />
-      <VRule x={486} y={354} h={220} />
-      <Title x={502} y={350} w={440} t="FEEDBACK · TONE" />
-      <Knob x={620} y={448} d={90} kind="k1" ctl={DELAY_C.fb} label="FEEDBACK" big min="0" max="FULL" />
-      <Knob x={820} y={448} d={76} kind="k1" ctl={DELAY_C.tone} label="TONE" big min="DARK" max="OPEN" />
-      <VRule x={958} y={354} h={220} />
-      <Title x={974} y={350} w={374} t="AMOUNT" small="MASTER" />
-      <Knob x={1160} y={448} d={90} kind="k1" ctl={DELAY_C.amt} label="DELAY" big />
-      <SendRow y={704} fx="DELAY" p="delay" master={DELAY_C.amt} mlabel="MASTER" />
+      <Key x={268} y={464} w={70} h={30} label="TAP" led="off" onDown={() => void import('../../actions/internal/transport').then((m) => m.tapTempo())} title="Tap the tempo" />
+      <Note x={420} y={470} center style={{ fontSize: 7.5, lineHeight: 1.7, textAlign: 'center' }}>
+        1/8D : A DOTTED EIGHTH
+        <br />D : DOTTED · 3 SIXTEENTHS
+      </Note>
+      <VRule x={580} y={340} h={220} />
+      <Title x={596} y={336} w={370} t="FEEDBACK · TONE" small="HOW MANY REPEATS · HOW DARK" />
+      <Knob x={690} y={450} d={90} kind="k1" ctl={DELAY_C.fb} label="FEEDBACK" big min="1" max="FULL" />
+      <Knob x={880} y={450} d={76} kind="k1" ctl={DELAY_C.tone} label="TONE" big min="DARK" max="OPEN" />
+      <VRule x={972} y={340} h={220} />
+      <Title x={988} y={336} w={360} t="LEVEL" small="THE DELAY IN THE MIX" />
+      <Knob x={1160} y={450} d={90} kind="k1" ctl={DELAY_C.amt} label="DELAY" big />
+      <SendRow y={600} fx="DELAY" p="delay" master={DELAY_C.amt} mlabel="MASTER" />
     </Frame>
   );
 };

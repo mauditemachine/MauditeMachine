@@ -14,7 +14,8 @@
 
 import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three';
 import { COLOR, DT_HEX, ENCODER, HOVER_LIGHT, KNOB_RING, MATERIAL, RING_TONE, ringLit, SIDE_KNOBS, type KnobTone, type SideKnobSpec } from '../theme';
-import { VKNOB_FILL, VKNOB_Y, encoderGeometry, encoderSkirtGeometry, moogTexture, potAngle, ringSegmentGeometry, type EncoderDims } from './encoders';
+import { VKNOB_FILL, VKNOB_Y, encoderGeometry, encoderSkirtGeometry, moogTexture, potAngle, ringArc, ringSegmentGeometry, type EncoderDims } from './encoders';
+import { personalize } from '../state/personal';
 import { VKnobSet, onVKnobLoad, vknobLoaded } from '../plugin/arp/vknob';
 import { IN_PLUGIN } from '../pluginMode';
 
@@ -135,6 +136,18 @@ export class SideKnobs {
       };
       onVKnobLoad(swap);
       swap();
+      // Le style d'anneau du menu (ARC ou SEGMENTS, scene/encoders.ts ringArc)
+      let arc = ringArc();
+      personalize.subscribe(() => {
+        if (ringArc() === arc) return;
+        arc = ringArc();
+        this.rings.forEach((r, i) => {
+          const old = r.geometry;
+          r.geometry = ringSegmentGeometry({ ...SIDE_KNOBS[i].ring, y: KNOB_RING.y });
+          old.dispose();
+        });
+        this.onSwap?.();
+      });
     }
   }
 
