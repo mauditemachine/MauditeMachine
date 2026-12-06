@@ -8,7 +8,7 @@
 //   seul, l'ordre de l'hote) ; un code absent de MOD_DESTS : "---", sans effet.
 // - Amt : -100 a +100 % (0.5 : rien). Cible 32 + k : valeur effective = clamp(valeur + somme(source x (2 Amt - 1)), 0, 1).
 
-export const MOD_SOURCES: readonly string[] = ['OFF', 'VELOCITY', 'MOD WHEEL', 'AFTERTOUCH', 'PITCH BEND', 'KEY', 'LFO 1', 'LFO 2', 'FILTER ENV', 'AMP ENV', 'S&H', 'RANDOM', 'LFO 3', 'LFO 4'];
+export const MOD_SOURCES: readonly string[] = ['OFF', 'VELOCITY', 'MOD WHEEL', 'AFTERTOUCH', 'PITCH BEND', 'KEY', 'LFO 1', 'LFO 2', 'FILTER ENV', 'AMP ENV', 'S&H', 'RANDOM', 'DISTO LFO', 'LFO 3'];
 export const MOD_BIPOLAR: readonly boolean[] = [false, false, false, false, true, true, true, true, false, false, true, true, true, true];
 export const MOD_DST_N = 1024;
 export interface ModDest {
@@ -150,7 +150,7 @@ export const MOD_DESTS: readonly ModDest[] = [
   { code: 225, id: 'xDB3Level', label: 'DISTO HIGH LEVEL', group: 'DISTO' },
   { code: 228, id: 'xDEnvAmt', label: 'DISTO ENV AMOUNT', group: 'DISTO' },
   { code: 229, id: 'xDEnvSpd', label: 'DISTO ENV SPEED', group: 'DISTO' },
-  { code: 231, id: 'xDLfoRate', label: 'LFO 3 RATE', group: 'LFO' },
+  { code: 231, id: 'xDLfoRate', label: 'DISTO LFO RATE', group: 'DISTO' },
   { code: 233, id: 'xDLfoAmt', label: 'DISTO LFO AMOUNT', group: 'DISTO' },
   { code: 236, id: 'xDPreFreq', label: 'DISTO PRE FREQ', group: 'DISTO' },
   { code: 237, id: 'xDPreReso', label: 'DISTO PRE RESO', group: 'DISTO' },
@@ -223,7 +223,7 @@ export const MOD_DESTS: readonly ModDest[] = [
   { code: 355, id: 'xSkyDuck', label: 'REVERB DUCK', group: 'REVERB' },
   { code: 359, id: 'xLfo1Hz', label: 'LFO 1 FREE RATE', group: 'LFO' },
   { code: 361, id: 'xLfo2Hz', label: 'LFO 2 FREE RATE', group: 'LFO' },
-  { code: 362, id: 'xLfo4Rate', label: 'LFO 4 RATE', group: 'LFO' },
+  { code: 362, id: 'xLfo4Rate', label: 'LFO 3 RATE', group: 'LFO' },
 ];
 export const MOD_GROUPS: readonly string[] = ['OSC', 'FILTER', 'ENV', 'ARP', 'LFO', 'SOUND', 'DISTO', 'DELAY', 'HELL', 'REVERB', 'MASTER'];
 const BY_CODE = new Map<number, ModDest>(MOD_DESTS.map((d): [number, ModDest] => [d.code, d]));

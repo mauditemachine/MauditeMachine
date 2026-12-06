@@ -1,7 +1,7 @@
 // GENERE par tests/extra-gen.mjs depuis extra-params.json et dsp/ParamTable.inc : ne pas editer.
 // v50 : la matrice de modulation (xMx{n}Src / Dst / Amt). Inclus par src/ExtraParams.h (namespace mmx).
 constexpr int kModSources = 14;
-static const char* const kModSourceNames[kModSources] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
+static const char* const kModSourceNames[kModSources] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
 static const bool kModBipolar[kModSources] = { false, false, false, false, true, true, true, true, false, false, true, true, true, true };
 constexpr int kModDstN = 1024;
 constexpr int kModSlots = 8;
@@ -141,7 +141,7 @@ static const ModDestDef kModDests[kModDestCount] = {
   { 225, 193, "xDB3Level", "DISTO HIGH LEVEL", "DISTO" },
   { 228, 196, "xDEnvAmt", "DISTO ENV AMOUNT", "DISTO" },
   { 229, 197, "xDEnvSpd", "DISTO ENV SPEED", "DISTO" },
-  { 231, 199, "xDLfoRate", "LFO 3 RATE", "LFO" },
+  { 231, 199, "xDLfoRate", "DISTO LFO RATE", "DISTO" },
   { 233, 201, "xDLfoAmt", "DISTO LFO AMOUNT", "DISTO" },
   { 236, 204, "xDPreFreq", "DISTO PRE FREQ", "DISTO" },
   { 237, 205, "xDPreReso", "DISTO PRE RESO", "DISTO" },
@@ -214,7 +214,7 @@ static const ModDestDef kModDests[kModDestCount] = {
   { 355, 323, "xSkyDuck", "REVERB DUCK", "REVERB" },
   { 359, 327, "xLfo1Hz", "LFO 1 FREE RATE", "LFO" },
   { 361, 329, "xLfo2Hz", "LFO 2 FREE RATE", "LFO" },
-  { 362, 330, "xLfo4Rate", "LFO 4 RATE", "LFO" },
+  { 362, 330, "xLfo4Rate", "LFO 3 RATE", "LFO" },
 };
 // le code (0..kModDstN - 1) -> l'indice dans kModDests, -1 : sans cible ("---", 0 : OFF)
 static const short kModDstIndex[kModDstN] = {

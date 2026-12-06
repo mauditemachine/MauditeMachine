@@ -110,14 +110,14 @@ static const char* const kExSteps_xLfo1Sync[] = { "FREE", "SYNC" };
 static const char* const kExSteps_xLfo2Sync[] = { "FREE", "SYNC" };
 static const char* const kExSteps_xLfo4Shape[] = { "SINE", "TRI", "SAW", "RAMP", "SQR", "S&H", "RND" };
 static const char* const kExSteps_xLfo4Sync[] = { "FREE", "SYNC" };
-static const char* const kExSteps_xMx1Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx2Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx3Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx4Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx5Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx6Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx7Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
-static const char* const kExSteps_xMx8Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "LFO 3", "LFO 4" };
+static const char* const kExSteps_xMx1Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx2Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx3Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx4Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx5Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx6Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx7Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
+static const char* const kExSteps_xMx8Src[] = { "OFF", "VELOCITY", "MOD WHEEL", "AFTERTOUCH", "PITCH BEND", "KEY", "LFO 1", "LFO 2", "FILTER ENV", "AMP ENV", "S&H", "RANDOM", "DISTO LFO", "LFO 3" };
 static const char* const kExSteps_xKey[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 static const char* const kExSteps_xScale[] = { "MINOR", "MAJOR", "DORIAN", "PHRYGIAN" };
 static const ExtraDef kExtraDefs[ex_COUNT] = {
@@ -389,9 +389,9 @@ static const ExtraDef kExtraDefs[ex_COUNT] = {
   { "xLfo1Hz", "LFO 1 FREE RATE", "lfo", 0.4, 0, nullptr },
   { "xLfo2Sync", "LFO 2 SYNC", "lfo", 1, 2, kExSteps_xLfo2Sync },
   { "xLfo2Hz", "LFO 2 FREE RATE", "lfo", 0.4, 0, nullptr },
-  { "xLfo4Rate", "LFO 4 RATE", "lfo", 0.4, 0, nullptr },
-  { "xLfo4Shape", "LFO 4 SHAPE", "lfo", 0, 7, kExSteps_xLfo4Shape },
-  { "xLfo4Sync", "LFO 4 SYNC", "lfo", 1, 2, kExSteps_xLfo4Sync },
+  { "xLfo4Rate", "LFO 3 RATE", "lfo", 0.4, 0, nullptr },
+  { "xLfo4Shape", "LFO 3 SHAPE", "lfo", 0, 7, kExSteps_xLfo4Shape },
+  { "xLfo4Sync", "LFO 3 SYNC", "lfo", 1, 2, kExSteps_xLfo4Sync },
   { "xMx1Src", "MOD 1 SOURCE", "mod", 0, 14, kExSteps_xMx1Src },
   { "xMx1Dst", "MOD 1 DEST", "mod", 0, 1024, nullptr },
   { "xMx1Amt", "MOD 1 AMOUNT", "mod", 0.5, 0, nullptr },

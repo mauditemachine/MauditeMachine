@@ -14,7 +14,7 @@
  *   HELL) : glisser regle, un clic bascule un levier ou passe une touche au cran suivant (hellKnob.tsx faceDbl), la
  *   valeur s'ecrit sur l'ecran de la machine. Les notes de la suite vont a la page SEQ : le verre ne prend plus de geste.
  * - v46 : l'encart a trois pages, une bascule SYNTH | LFO | FX MOD a sa gauche (encartPage) : SYNTH (ce qui precede,
- *   resserre), LFO (les quatre LFO facon MOD, le potard k1 de la face), FX MOD (PHASER, FLANGER, CHORUS, PUMP).
+ *   resserre), LFO (les trois LFO facon MOD, le potard k1 de la face), FX MOD (PHASER, FLANGER, CHORUS, PUMP).
  * - v50 (Mika : "C et SQ ok, go") : quatre pages, SYNTH | LFO | SQ | FX MOD, touches mates a LED (encart50.ts) : LFO = les
  *   quatre LFO generiques et la MOD MATRIX (option C), SQ = le sequenceur en petit ; FX MOD y gagne HELL WARP / SPIN (HELL
  *   v2) ou HELL LFO (l'ancien HELL). La section MOD quitte la face (voyager/params.ts, voyager/theme.ts).
@@ -308,7 +308,7 @@ for (const c of CTLS) {
  * v46 (2026-11-20, Mika : "les LFOS tous les LFOS quand on clic sur Edit !") : une bascule a gauche de l'encart (la page
  * montree allumee). v50 (Mika, 2026-11-23 : "C et SQ ok, go") : quatre touches mates a LED (encart50.ts TABS50) :
  * - SYNTH : les sections synthe d'avant ;
- * - LFO : les quatre LFO generiques et la MOD MATRIX (encart50.ts) ;
+ * - LFO : les trois LFO generiques et la MOD MATRIX (encart50.ts) ;
  * - SQ : le sequenceur de la page SEQ en petit (encart50.ts) ;
  * - FX MOD : PHASER, FLANGER, CHORUS, PUMP, et HELL WARP / SPIN (HELL v2) ou HELL LFO (l'ancien HELL, un projet d'avant).
  * La page est gardee entre deux ouvertures d'EDIT (pas entre deux fenetres) ; la premiere : LFO. Chaque piece a sa zone de
@@ -834,7 +834,7 @@ export const FaceExtras: React.FC<{ stage: Stage | null }> = ({ stage }) => {
           edDefs.push({ d: { id: hid(id), kind: 'encoder', param: (ED + id) as EncId, layer: sq.group, shape: 'box', x: p.x, z: p.z, hx: 0.3 * (p.s / 0.9), hz: 0.16, y0: 0, y1: y + 0.17, enabled: false, machine: 'voy' }, page });
         }
       }
-      // v50 : les pages LFO (les quatre LFO, la MOD MATRIX) et SQ (encart50.ts) : leurs toiles, leurs pieces, leurs zones
+      // v50 : les pages LFO (les trois LFO, la MOD MATRIX) et SQ (encart50.ts) : leurs toiles, leurs pieces, leurs zones
       for (const page of ['lfo', 'sq'] as const) {
         const pg = page === 'lfo' ? lfoPage50() : sqPage50(y);
         pages50[page] = pg;

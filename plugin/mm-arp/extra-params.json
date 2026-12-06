@@ -2691,14 +2691,14 @@
     },
     {
       "id": "xLfo4Rate",
-      "label": "LFO 4 RATE",
+      "label": "LFO 3 RATE",
       "section": "lfo",
       "def": 0.4,
       "help": "v50 : FREE 0.02 x 500^v Hz ; SYNC : 8 BAR a 1/32 (la loi de xDLfoRate), la phase calee sur le transport quand il joue"
     },
     {
       "id": "xLfo4Shape",
-      "label": "LFO 4 SHAPE",
+      "label": "LFO 3 SHAPE",
       "section": "lfo",
       "def": 0,
       "steps": [
@@ -2714,7 +2714,7 @@
     },
     {
       "id": "xLfo4Sync",
-      "label": "LFO 4 SYNC",
+      "label": "LFO 3 SYNC",
       "section": "lfo",
       "def": 1,
       "steps": [
@@ -2741,10 +2741,10 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ],
-      "help": "v50 : la matrice de modulation, 8 emplacements (source, destination, quantite). Sources : celles de xM{n}Src puis LFO 3 (le LFO de la DISTO) et LFO 4 ; on n'ajoute qu'a la fin"
+      "help": "v50 : la matrice de modulation, 8 emplacements (source, destination, quantite). Sources : celles de xM{n}Src puis DISTO LFO (le LFO de la DISTO) et LFO 3 (l ancien LFO 4, renomme le 2026-12-06 : trois LFO sur la face) ; on n ajoute qu a la fin"
     },
     {
       "id": "xMx1Dst",
@@ -2779,8 +2779,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2814,8 +2814,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2849,8 +2849,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2884,8 +2884,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2919,8 +2919,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2954,8 +2954,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {
@@ -2989,8 +2989,8 @@
         "AMP ENV",
         "S&H",
         "RANDOM",
-        "LFO 3",
-        "LFO 4"
+        "DISTO LFO",
+        "LFO 3"
       ]
     },
     {

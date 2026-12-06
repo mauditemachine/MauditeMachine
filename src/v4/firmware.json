@@ -2,7 +2,7 @@
   "mm808": {
     "name": "MM-RYTM",
     "version": "7.5",
-    "fingerprint": "sha256:9aa7458ed53cb919dce3dd61a93a72725ec5ef2455f1721ab9665d06f6bfae47",
+    "fingerprint": "sha256:5be28465d435eb9dd9ca882b1fb26738f4b5a39f6a7898d71ebed0efe28e2196",
     "history": [
       { "version": "3.0", "date": "2026-10-08", "note": "machine Elektron, pages, P-LOCK" },
       { "version": "4.0", "date": "2026-10-27", "note": "face V.4.0 256 x 156 mm, ecran 4.3 pouces, 8 potards, 12 touches, sans pads" },

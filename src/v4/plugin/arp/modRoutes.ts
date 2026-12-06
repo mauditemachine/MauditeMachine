@@ -44,10 +44,15 @@ const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-4;
 /** Un reglage du contrat v50 encore inconnu (la face avant la fusion du moteur) : sa valeur de depart. */
 const valOr = (id: string, d: number): number => (isExtra(id) ? arpExtra.of(id) : d);
 
-/* ---------------- les quatre LFO ---------------- */
+/* ---------------- les trois LFO ---------------- */
+
+// 2026-12-06 (Mika : "les lfo j'en ai plein mais en avoir trois en tout c bien mais configurables comme le premier") :
+// trois LFO sur la face, tous SPEED / SHAPE / FREE-SYNC. Le LFO de la DISTO (l'ancien LFO 3) reste sur la page DISTO ;
+// comme source de la matrice il s'appelle DISTO LFO et n'est plus propose au menu (un preset qui le lit le garde).
+// LFO 3 = l'ancien LFO 4 (reglages hote xLfo4*, source 13 de la matrice) : rien ne change pour l'hote ni les sessions.
 
 export interface LfoDef {
-  n: 1 | 2 | 3 | 4;
+  n: 1 | 2 | 3;
   /** le levier FREE / SYNC */
   syncId: string;
   sync: () => boolean;
@@ -96,19 +101,8 @@ export const LFOS: readonly LfoDef[] = [
     rateText: () => textOf(valOr('xLfo2Sync', 1) >= 0.5 || !isExtra('xLfo2Hz') ? 'xLfo2Rate' : 'xLfo2Hz'),
   },
   {
-    // LFO 3 : l'ancien DISTO LFO (la meme vitesse dans les deux modes)
+    // LFO 3 : l'ancien LFO 4 (ses reglages hote xLfo4*)
     n: 3,
-    syncId: 'xDLfoSync',
-    sync: () => valOf('xDLfoSync') >= 0.5,
-    speedId: () => 'xDLfoRate',
-    shapeId: 'xDLfoShape',
-    shapeName: () => shapeOf('xDLfoShape', ['SINE', 'TRI', 'SAW', 'SQUARE', 'RANDOM']),
-    beats: () => (valOf('xDLfoSync') >= 0.5 ? hellBeat(valOf('xDLfoRate')) : null),
-    hz: () => (valOf('xDLfoSync') >= 0.5 ? null : lfoFreeHz(valOf('xDLfoRate'))),
-    rateText: () => textOf('xDLfoRate'),
-  },
-  {
-    n: 4,
     syncId: 'xLfo4Sync',
     sync: () => valOr('xLfo4Sync', 1) >= 0.5,
     speedId: () => 'xLfo4Rate',

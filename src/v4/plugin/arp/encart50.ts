@@ -4,7 +4,8 @@
  * pieces (les potards k1 / k3 de Mika, les leviers, les touches) et les zones de prise ; ce fichier dessine les toiles,
  * dit ou vont les pieces, et ce que fait chaque geste.
  *
- * - LFO (option C) : a gauche les quatre LFO (LFO 1 = l'ancien MOD de la face, LFO 2, LFO 3 = l'ancien DISTO LFO, LFO 4) :
+ * - LFO (option C) : a gauche les trois LFO (2026-12-06 : LFO 1 = l'ancien MOD de la face, LFO 2, LFO 3 = l'ancien LFO 4 ;
+ *   le LFO de la DISTO reste sur sa page, DISTO LFO dans la matrice) :
  *   la vue de la forme (le point qui la parcourt : Encart50Overlay.tsx, seulement page montree), SPEED, SHAPE, le levier
  *   FREE / SYNC ; a droite la MOD MATRIX, 2 x 4 : #n, SOURCE (menu), AMT (k3), DESTINATION (menu groupe), le viseur. Les
  *   lignes liees d'abord (les anciennes routes non neutres, modRoutes.ts), puis les emplacements xMx ; au-dela de huit
@@ -427,13 +428,13 @@ function pageOf(draw: (c: HTMLCanvasElement) => void, key: () => string): { tex:
   };
 }
 
-/* ---------------- LFO : les quatre LFO a gauche, la matrice (2 x 4) a droite ---------------- */
+/* ---------------- LFO : les trois LFO a gauche (2026-12-06), la matrice (2 x 4) a droite ---------------- */
 
 const SPLIT = CL + 4.36;
-const LCW = (SPLIT - CL) / 4;
+const LCW = (SPLIT - CL) / LFOS.length;
 const M0 = SPLIT + 0.14;
 const SW = (CR - M0) / 4;
-const LFO_KNOB = { v: 0.85, R: 0.19, dx: 0.26 } as const;
+const LFO_KNOB = { v: 0.85, R: 0.21, dx: 0.33 } as const;
 const WAVE_BOX = { v: 0.27, h: 0.31, inset: 0.08 } as const;
 const slotAt = (p: number): { u0: number; v0: number } => ({ u0: M0 + (p % 4) * SW, v0: p < 4 ? 0.28 : 0.93 });
 const PAGER = { prev: CR - 0.62, next: CR - 0.1, text: CR - 0.36, v: 0.15 } as const;
@@ -460,7 +461,7 @@ function drawLfo(c: HTMLCanvasElement): void {
     const s = l.sync();
     P.text('FREE', uc - 0.24, 1.39, 0.036, 700, s ? DIM : INK, 0.06, 'right');
     P.text('SYNC', uc + 0.24, 1.39, 0.036, 700, s ? INK : DIM, 0.06, 'left');
-    if (i < 3) P.vline(u0 + LCW, 0.22, GD - 0.12, 0.09);
+    if (i < LFOS.length - 1) P.vline(u0 + LCW, 0.22, GD - 0.12, 0.09);
   });
   P.vline(SPLIT + 0.04, 0.12, GD - 0.12);
   P.text('MOD MATRIX', (M0 + CR) / 2, 0.15, 0.062, 700, INK, 0.22);
@@ -542,7 +543,7 @@ export function lfoPage50(): Page50 {
     const uc = CL + i * LCW + LCW / 2;
     const sp = at(uc - LFO_KNOB.dx, LFO_KNOB.v);
     const sh = at(uc + LFO_KNOB.dx, LFO_KNOB.v);
-    // les arcs : la vitesse continue (FREE de LFO 1 et 2 ; LFO 3 et 4 toujours) ; la forme a crans n'en a pas
+    // les arcs : la vitesse continue (FREE de LFO 1 et 2 ; LFO 3 toujours) ; la forme a crans n'en a pas
     const arcs = l.n === 1 ? [{ id: 'xLfo1Hz', live: () => !l.sync() }] : l.n === 2 ? [{ id: 'xLfo2Hz', live: () => !l.sync() }] : [{ id: l.speedId(), live: () => true }];
     place.push({ k: 'k1', ...sp, R: LFO_KNOB.R, v: () => valOf(l.speedId()), arcs });
     place.push({ k: 'k1', ...sh, R: LFO_KNOB.R, v: () => valOf(l.shapeId) });
@@ -663,8 +664,11 @@ for (let p = 0; p < 8; p += 1) {
     set: (v) => {
       const r = row();
       if (!r || r.kind !== 'mx') return;
-      const s = Math.round(Math.min(1, Math.max(0, v)) * NS);
-      if (s === srcOf(r)) return;
+      let s = Math.round(Math.min(1, Math.max(0, v)) * NS);
+      const cur = srcOf(r);
+      // DISTO LFO (12) n'est plus propose : le glisser passe par-dessus
+      if (s === 12 && cur !== 12) s = cur < 12 ? 13 : 11;
+      if (s === cur) return;
       setSource(r, s);
       rowSay(p);
     },
@@ -676,6 +680,13 @@ for (let p = 0; p < 8; p += 1) {
 spec(`${ED}mx:prev`, { value: () => 0, set: noop, text: () => 'PREVIOUS' });
 spec(`${ED}mx:next`, { value: () => 0, set: noop, text: () => 'NEXT' });
 
+/**
+ * 2026-12-06 : l'ordre du menu des sources (index de MOD_SOURCES) : LFO 3 (source 13) apres LFO 2 ; DISTO LFO (source
+ * 12, le LFO de la page DISTO) seulement s'il est deja choisi (un ancien preset).
+ */
+const DISTO_LFO_SRC = 12;
+const SRC_MENU: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 13, 8, 9, 10, 11, 12].filter((i) => i < MOD_SOURCES.length);
+
 function openSource(p: number): void {
   const r = modView.rowAt(p);
   if (!r) return;
@@ -685,15 +696,15 @@ function openSource(p: number): void {
     anchor: `ved-mx-src-${p}`,
     title: `#${modView.numberAt(p)} SOURCE`,
     cols: 2,
-    items: MOD_SOURCES.map((s, i) => ({
-      label: s,
+    items: SRC_MENU.filter((i) => i !== DISTO_LFO_SRC || i === cur).map((i) => ({
+      label: MOD_SOURCES[i],
       on: i === cur,
       pick: () => {
         setSource(r, i);
         const rows = modRows();
         const k = rows.findIndex((x) => x.key === r.key);
         if (k >= 0 && isLinkedOrSlot(r)) voyMsg.show(routeSay(r, k + 1), 2000);
-        else voyMsg.show(`SOURCE ${s}`, 1600);
+        else voyMsg.show(`SOURCE ${MOD_SOURCES[i]}`, 1600);
       },
     })),
   });

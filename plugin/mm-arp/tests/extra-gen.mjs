@@ -45,7 +45,7 @@ const SOURCES = params.find((p) => p.id === 'xMx1Src').steps;
 const xmSrc = params.find((p) => p.id === 'xM1Src').steps;
 if (SOURCES.length !== 14 || xmSrc.some((n, i) => SOURCES[i] !== n)) throw new Error('xMx1Src : les 12 premieres sources sont celles de xM1Src');
 // Deux signes (-1..1) : PITCH BEND, KEY (la hauteur autour du do central, Voyager.cpp keyOf), les LFO, S&H, RANDOM
-const BIPOLAR = new Set(['PITCH BEND', 'KEY', 'LFO 1', 'LFO 2', 'LFO 3', 'LFO 4', 'S&H', 'RANDOM']);
+const BIPOLAR = new Set(['PITCH BEND', 'KEY', 'LFO 1', 'LFO 2', 'LFO 3', 'DISTO LFO', 'S&H', 'RANDOM']);
 
 // 1..19 : les destinations synthe de xM{n}Dst (par voix, le code de la matrice du moteur)
 const xmDst = params.find((p) => p.id === 'xM1Dst').steps;
@@ -85,7 +85,7 @@ const SECTION_GROUP = {
   disto: 'DISTO', delay: 'DELAY',
 };
 const EXTRA_DEST = {
-  xLfo1Depth2: ['LFO 1 AMOUNT 2', 'LFO'], xLfo2Depth: ['LFO 2 AMOUNT', 'LFO'], xDLfoRate: ['LFO 3 RATE', 'LFO'],
+  xLfo1Depth2: ['LFO 1 AMOUNT 2', 'LFO'], xLfo2Depth: ['LFO 2 AMOUNT', 'LFO'], xDLfoRate: ['DISTO LFO RATE', 'DISTO'],
   xWarmth: ['MASTER WARMTH'], xBass: ['MASTER BASS'], xAir: ['MASTER AIR'], xWidth: ['MASTER WIDTH'], xSwing: ['ARP SWING'],
   xRing: ['OSC RING MOD'], xFold: ['OSC FOLD'], xNoiseColor: ['NOISE COLOR', 'FILTER'], xHpf: ['FILTER HIGH PASS'], xComb: ['FILTER COMB'],
   xCombFb: ['FILTER COMB FB'], xPhMix: ['PHASER MIX'], xPhRate: ['PHASER RATE'], xPhDepth: ['PHASER DEPTH'], xPhFb: ['PHASER FEEDBACK'],
