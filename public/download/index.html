@@ -34,6 +34,9 @@
         font-display: swap;
       }
 
+      @font-face { font-family: 'MMS Radicals'; src: url('/fonts/RobotRadicals.woff2') format('woff2'); font-display: swap; }
+      @font-face { font-family: 'MMS SF'; src: url('/fonts/SF-Pro-Display-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
       :root {
         --bg: #0c0b09;
         --card: #191714;
@@ -49,7 +52,7 @@
 
       body {
         margin: 0;
-        padding: 7vh 16px 12vh;
+        padding: 0 0 12vh;
         background: var(--bg);
         color: var(--ink);
         font-family: 'Larsseit', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
@@ -58,7 +61,43 @@
         -webkit-font-smoothing: antialiased;
       }
 
-      main { max-width: 720px; margin: 0 auto; }
+      main { max-width: 720px; margin: 0 auto; padding: 4vh 16px 0; }
+
+      /* 2026-12-06 (Mika : "quand je suis ici jaimerais avoir le menu aussi") : l'en-tete des pages du site
+         (src/pages/site/SiteShell.tsx + site.css) recopie en HTML : logo, MENU plein ecran, fil d'Ariane. */
+      .mms-head { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 40px; border-bottom: 1px solid #1d1d20; background: var(--bg); }
+      .mms-logo img { display: block; width: 150px; height: auto; }
+      .mms-burger { display: inline-flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px 0 18px; border: 1px solid #2e3036; border-radius: 999px; background: transparent; color: var(--ink); font-family: 'MMS SF', 'SF Pro Display', system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; cursor: pointer; transition: border-color 0.15s; }
+      .mms-burger:hover, .mms-burger[data-open='1'] { border-color: var(--yellow); }
+      .mms-burger:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+      .mms-burger-bars { display: grid; gap: 4px; width: 18px; }
+      .mms-burger-bars i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.2s, opacity 0.2s; }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(2) { opacity: 0; }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+      html.mms-menu-open, html.mms-menu-open body { overflow: hidden; }
+      .mms-menu { position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); padding: 110px 40px 40px; }
+      .mms-menu[hidden] { display: none; }
+      .mms-menu-list { list-style: none; margin: 0 auto; padding: 0; max-width: 1320px; }
+      .mms-menu-list li { margin: 0; border-bottom: 1px solid #1d1d20; }
+      .mms-menu-list a { display: flex; align-items: baseline; gap: 28px; padding: 14px 0; font-family: 'MMS Radicals', 'Robot Radicals', 'MMS SF', sans-serif; font-size: clamp(36px, 6vw, 72px); line-height: 1; color: var(--ink); text-decoration: none; transition: color 0.15s; }
+      .mms-menu-list a:hover, .mms-menu-list a[aria-current='page'] { color: var(--yellow); }
+      .mms-menu-machines { color: var(--yellow) !important; }
+      .mms-menu-num { font-family: 'MMS SF', system-ui, sans-serif; font-size: 13px; letter-spacing: 0.1em; color: #9a968e; }
+      .mms-crumbs { padding: 14px 40px 0; max-width: 1320px; margin: 0 auto; }
+      .mms-crumbs ol { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a968e; }
+      .mms-crumbs li { margin: 0; }
+      .mms-crumbs li + li::before { content: '/'; margin-right: 8px; color: #2e3036; }
+      .mms-crumbs a { text-decoration: none; }
+      .mms-crumbs a:hover, .mms-crumbs [aria-current='page'] { color: var(--ink); }
+      @media (max-width: 640px) {
+        .mms-head { padding: 14px 16px; }
+        .mms-logo img { width: 120px; }
+        .mms-crumbs { padding: 12px 16px 0; }
+        .mms-menu { padding: 90px 16px 32px; }
+        .mms-menu-list a { gap: 16px; }
+      }
+      .also { margin: 10px 0 -2px; }
 
       a { color: inherit; }
 
@@ -224,6 +263,32 @@
     </style>
   </head>
   <body>
+    <header class="mms-head">
+      <a href="/" class="mms-logo" aria-label="Maudite Machine, home"><img src="/logo/mauditemachine-logo-gold.svg" alt="Maudite Machine" width="150" height="33"></a>
+      <button type="button" class="mms-burger" id="mms-burger" data-open="0" aria-expanded="false" aria-controls="mms-menu" aria-label="Open the menu">
+        <span class="mms-burger-word" aria-hidden="true">Menu</span>
+        <span class="mms-burger-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+    </header>
+    <nav id="mms-menu" class="mms-menu" aria-label="Site" hidden>
+      <ol class="mms-menu-list">
+        <li><a href="/tracks/"><span class="mms-menu-num" aria-hidden="true">01</span>Tracks</a></li>
+        <li><a href="/mixtapes/"><span class="mms-menu-num" aria-hidden="true">02</span>Mixtapes</a></li>
+        <li><a href="/studio/" id="mms-studio" aria-current="page"><span class="mms-menu-num" aria-hidden="true">03</span>Studio</a></li>
+        <li><a href="/goodies/"><span class="mms-menu-num" aria-hidden="true">04</span>Goodies</a></li>
+        <li><a href="/shows/"><span class="mms-menu-num" aria-hidden="true">05</span>Shows</a></li>
+        <li><a href="/presskit/"><span class="mms-menu-num" aria-hidden="true">06</span>Press</a></li>
+        <li><a href="/contact/"><span class="mms-menu-num" aria-hidden="true">07</span>Contact</a></li>
+        <li><a href="/?m=rytm" class="mms-menu-machines"><span class="mms-menu-num" aria-hidden="true">08</span>Machines <span aria-hidden="true">&#8599;</span></a></li>
+      </ol>
+    </nav>
+    <nav class="mms-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Maudite Machine</a></li>
+        <li><a href="/studio/" id="crumb-studio">Studio</a></li>
+        <li aria-current="page">Download</li>
+      </ol>
+    </nav>
     <main>
       <p class="label"><a href="/">Maudite Machine</a> · Free VST3 plugins</p>
       <h1 id="title">Your plugins</h1>
@@ -358,14 +423,41 @@
         var sys = /Windows/i.test(ua) ? 'win' : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : '';
         var name = p ? NAMES[p] : 'MM-RYTM';
 
+        // Le menu du site (comme SiteShell.tsx) ; STUDIO sur ordi = le plugin entier (v4/state/fullPlugins.ts)
+        (function () {
+          var b = document.getElementById('mms-burger');
+          var menu = document.getElementById('mms-menu');
+          var set = function (open) {
+            menu.hidden = !open;
+            b.setAttribute('data-open', open ? '1' : '0');
+            b.setAttribute('aria-expanded', open ? 'true' : 'false');
+            b.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');
+            b.querySelector('.mms-burger-word').textContent = open ? 'Close' : 'Menu';
+            document.documentElement.classList.toggle('mms-menu-open', open);
+          };
+          b.addEventListener('click', function () { set(menu.hidden); });
+          window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !menu.hidden) { set(false); b.focus(); } });
+          try {
+            var desk = !window.matchMedia('(max-width: 767px)').matches && !window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+            if (desk) { document.getElementById('mms-studio').href = '/mm-rytm/play/'; document.getElementById('crumb-studio').href = '/mm-rytm/play/'; }
+          } catch (e) {}
+        })();
+
+        // 2026-12-06 (Mika : "que je puisse avoir la possibilite de download ARP") : les deux plugins toujours a
+        // l'ecran ; celui du lien d'abord, l'autre sous "Also free".
         var cards = document.querySelectorAll('.plugin');
         if (p) {
-          for (var i = 0; i < cards.length; i++) cards[i].hidden = cards[i].getAttribute('data-id') !== p;
+          var list = document.querySelector('.plugins');
+          for (var i = 0; i < cards.length; i++) {
+            if (cards[i].getAttribute('data-id') !== p) {
+              var also = document.createElement('p');
+              also.className = 'label also';
+              also.textContent = 'Also free';
+              list.appendChild(also);
+              list.appendChild(cards[i]);
+            }
+          }
           document.getElementById('title').textContent = name;
-          var otherId = p === 'rytm' ? 'arp' : 'rytm';
-          var o = document.getElementById('other');
-          o.innerHTML = 'Also free: <a href="?p=' + otherId + '">' + NAMES[otherId] + '</a>.';
-          o.hidden = false;
         }
 
         // Windows : son installation en premier
@@ -420,7 +512,10 @@
         for (var m = 0; m < links.length; m++) {
           links[m].addEventListener('click', function () {
             track(this.getAttribute('data-dl'), this.getAttribute('data-sys'));
-            if (this.getAttribute('data-sys') === 'mac') showMacSteps();
+            if (this.getAttribute('data-sys') === 'mac') {
+              put('.pkg', NAMES[this.getAttribute('data-dl')] + '-Installer-Mac.pkg');
+              showMacSteps();
+            }
           });
         }
 

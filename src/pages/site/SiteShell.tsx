@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import './site.css';
 
 const LOGO = '/logo/mauditemachine-logo-gold.svg';
+// Recopie en HTML dans public/download/index.html (menu de /download/) : la tenir a jour aussi.
 export const SITE_NAV: readonly [string, string][] = [
   ['Tracks', '/tracks/'],
   ['Mixtapes', '/mixtapes/'],
