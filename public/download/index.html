@@ -192,16 +192,31 @@
 
       .countdown { margin: 14px 0 0; }
 
-      .mac-help { margin: 24px 0 0; padding: 20px 22px; border: 1px solid var(--yellow); border-radius: 14px; background: var(--card); }
+      .mac-help { margin: 28px 0 0; padding: 22px 24px; border: 1px solid var(--yellow); border-radius: 14px; background: var(--card); scroll-margin-top: 20px; transition: box-shadow 0.4s; }
+      .mac-help.lit { box-shadow: 0 0 0 4px rgba(242, 194, 48, 0.35); }
       .mac-help[hidden] { display: none; }
       .mac-help .label { margin: 0 0 6px; color: var(--yellow); }
-      .mac-help .mac-title { margin: 0 0 14px; font-size: 22px; letter-spacing: 0.02em; text-transform: none; font-family: inherit; color: var(--ink); }
-      .mac-help .cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 4px; }
+      .mac-help .mac-title { margin: 0 0 8px; font-size: 22px; letter-spacing: 0.01em; text-transform: none; font-family: inherit; color: var(--ink); }
+      .mac-help p { margin: 0 0 10px; }
+      .mac-help strong { color: var(--yellow); }
+      .steps { list-style: none; padding: 0; margin: 18px 0 14px; display: grid; gap: 16px; }
+      .steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; margin: 0; align-items: start; }
+      .steps .n { width: 28px; height: 28px; border-radius: 50%; background: var(--yellow); color: #1a1508; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+      .steps .dl { margin-top: 10px; }
+      .btn-yellow { background: var(--yellow); border-color: var(--yellow); color: #1a1508; }
+      .mock { margin-top: 10px; width: 250px; max-width: 100%; padding: 16px 14px 12px; border-radius: 16px; background: #2b2a2c; border: 1px solid rgba(255, 255, 255, 0.12); text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; }
+      .mock-warn { width: 30px; height: 28px; display: block; margin: 0 auto 8px; }
+      .mock-t { font-size: 12px; font-weight: 700; color: #f2f2f2; margin: 0 0 10px !important; word-break: break-word; }
+      .mock-s { font-size: 12px; color: #e6e6e6; margin: 0 !important; text-align: left; flex: 1; word-break: break-word; }
+      .mock-b { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 8px; font-size: 12px; background: #49484b; color: #f2f2f2; }
+      .mock-blue { background: #2f6fe4; opacity: 0.45; }
+      .mock-hit { outline: 2px solid var(--yellow); outline-offset: 2px; background: #5a595c; font-weight: 700; }
+      .mock-row { width: auto; display: flex; align-items: center; gap: 14px; border-radius: 10px; padding: 12px 14px; }
+      .mock-row .mock-b { margin: 0; white-space: nowrap; }
+      .alt { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+      .mac-help .cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 8px; }
       .mac-help .cmd code { flex: 1 1 320px; padding: 12px 14px; font-size: 13px; }
       .mac-help .cmd .btn { padding: 10px 18px; }
-      .mac-help p { margin: 0 0 10px; }
-      .mac-help ol { margin: 0 0 12px; }
-      .mac-help strong { color: var(--yellow); }
 
       button.btn { font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; }
 
@@ -222,23 +237,6 @@
           <button class="btn btn-ghost" id="dl-now" type="button" hidden>Just download</button>
         </div>
         <p class="small countdown" id="countdown" hidden></p>
-      </section>
-
-      <!-- 2026-12-06 (Mika : "je veux que des gens puisse telecharger le vst.. et avoir un installer correcte") :
-           sur Mac, l'installation en une ligne (public/install/mac.sh) passe a cote du blocage Gatekeeper d'un .pkg
-           non signe telecharge par le navigateur. Le .pkg reste en secours. -->
-      <section class="mac-help" id="mac-help">
-        <p class="label">Install on a Mac, recommended</p>
-        <h2 class="mac-title">One line, no warning</h2>
-        <ol>
-          <li>Open <strong>Terminal</strong>: press <strong>Cmd + Space</strong>, type Terminal, press Return.</li>
-          <li>Paste this line and press Return:
-            <div class="cmd"><code class="q" id="mac-cmd">curl -fsSL https://mauditemachine.com/install/mac.sh | bash</code><button class="btn" id="mac-copy" type="button">Copy</button></div>
-          </li>
-          <li>Type your Mac password (nothing shows while you type, that is normal) and press Return. Then rescan the plug-ins in your DAW.</li>
-        </ol>
-        <p class="small">Why: the plugins are not signed by Apple yet, so macOS blocks a downloaded installer with "Apple could not verify...". This line downloads the same official installer and installs it directly. Nothing on your Mac is turned off. <a href="/install/mac.sh" target="_blank" rel="noopener">Read the script</a>.</p>
-        <p class="small">Prefer the .pkg? If macOS shows "Not Opened": click <strong>Done</strong> (not Move to Trash), open System Settings &gt; Privacy &amp; Security, scroll down and click <strong>Open Anyway</strong> next to "<span class="pkg">MM-RYTM-Installer-Mac.pkg</span> was blocked".</p>
       </section>
 
       <div class="plugins">
@@ -267,12 +265,60 @@
       </div>
       <p class="small" id="other" hidden></p>
 
+      <!-- 2026-12-06 (Mika : "les gens quand ils telechargent ils font quoi ? je veux que ca fonctionne pour tout le
+           monde") : sans compte Apple Developer (refuse par Mika), un .pkg telecharge est toujours bloque une fois.
+           Le parcours guide : Done, le bouton qui ouvre Confidentialite et securite, Ouvrir quand meme. La ligne
+           Terminal (public/install/mac.sh) reste l'option sans alerte. -->
+      <section class="mac-help" id="mac-help">
+        <p class="label">On a Mac, the first time</p>
+        <h2 class="mac-title">macOS will say "Not Opened". Here is the 30-second fix.</h2>
+        <p class="small">The plugins are free and not signed by Apple, so macOS asks you to confirm once. It is safe, and you only do it once.</p>
+        <ol class="steps">
+          <li>
+            <span class="n">1</span>
+            <div>Open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> from your Downloads.</div>
+          </li>
+          <li>
+            <span class="n">2</span>
+            <div>macOS shows "Not Opened". Click <strong>Done</strong>, not Move to Trash.
+              <div class="mock" aria-hidden="true">
+                <svg class="mock-warn" viewBox="0 0 24 22"><path d="M12 1 23 21H1z" fill="#e8b630"/><path d="M12 8v6" stroke="#2a2418" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.3" fill="#2a2418"/></svg>
+                <p class="mock-t">"<span class="pkg">MM-RYTM-Installer-Mac.pkg</span>" Not Opened</p>
+                <span class="mock-b mock-blue">Move to Trash</span>
+                <span class="mock-b mock-hit">Done</span>
+              </div>
+            </div>
+          </li>
+          <li>
+            <span class="n">3</span>
+            <div>Click this button, then allow your browser to open System Settings:
+              <div class="dl"><a class="btn btn-yellow" id="open-settings" href="x-apple.systempreferences:com.apple.preference.security">Open Privacy &amp; Security</a></div>
+            </div>
+          </li>
+          <li>
+            <span class="n">4</span>
+            <div>Scroll down to Security and click <strong>Open Anyway</strong>. Enter your password, click <strong>Open Anyway</strong> again: the installer opens. Continue, Agree, Install.
+              <div class="mock mock-row" aria-hidden="true">
+                <p class="mock-s">"<span class="pkg">MM-RYTM-Installer-Mac.pkg</span>" was blocked to protect your Mac.</p>
+                <span class="mock-b mock-hit">Open Anyway</span>
+              </div>
+            </div>
+          </li>
+        </ol>
+        <p class="small">Then restart your DAW and rescan the plug-ins. Older macOS: right-click the file, Open, then Open.</p>
+        <div class="alt">
+          <p class="small"><strong>Faster, no warning at all:</strong> open Terminal (Cmd + Space, type Terminal, Return), paste this line, press Return and type your Mac password.</p>
+          <div class="cmd"><code class="q" id="mac-cmd">curl -fsSL https://mauditemachine.com/install/mac.sh | bash</code><button class="btn btn-ghost" id="mac-copy" type="button">Copy</button></div>
+          <p class="small">It downloads the same official installer and installs it directly. <a href="/install/mac.sh" target="_blank" rel="noopener">Read the script</a>.</p>
+        </div>
+      </section>
+
       <div id="installs">
         <section class="install" id="install-mac">
           <h2>Install on a Mac</h2>
           <ol>
-            <li>Easiest: the one-line install above. Or open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> and follow the steps: Continue, Agree, Install. macOS asks for your password once.</li>
-            <li>If macOS says it cannot verify the developer: open System Settings &gt; Privacy &amp; Security, scroll down, click "Open Anyway", then open the installer again. Still blocked? In Terminal: <code class="q">xattr -d com.apple.quarantine ~/Downloads/<span class="pkgbase">MM-RYTM</span>-Installer-Mac*.pkg</code></li>
+            <li>Open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> and follow the steps: Continue, Agree, Install. macOS asks for your password once.</li>
+            <li>If macOS says "Not Opened": follow the 4 steps above (Done, Privacy &amp; Security, Open Anyway). Still blocked? In Terminal: <code class="q">xattr -d com.apple.quarantine ~/Downloads/<span class="pkgbase">MM-RYTM</span>-Installer-Mac*.pkg</code></li>
             <li>Restart your DAW and rescan the plug-ins. In Ableton Live: Settings &gt; Plug-Ins, turn on "Use VST3 Plug-in System Folders", then Option-click Rescan.</li>
             <li>Find it under Plug-Ins &gt; Maudite Machine. If your DAW says it is damaged or blocked: in Terminal, <code class="q">sudo xattr -cr /Library/Audio/Plug-Ins/VST3/<span class="vst">MM-RYTM.vst3</span></code>, then restart the DAW.</li>
           </ol>
@@ -372,8 +418,25 @@
         }
         var links = document.querySelectorAll('[data-dl]');
         for (var m = 0; m < links.length; m++) {
-          links[m].addEventListener('click', function () { track(this.getAttribute('data-dl'), this.getAttribute('data-sys')); });
+          links[m].addEventListener('click', function () {
+            track(this.getAttribute('data-dl'), this.getAttribute('data-sys'));
+            if (this.getAttribute('data-sys') === 'mac') showMacSteps();
+          });
         }
+
+        // Apres un telechargement Mac : les 4 etapes a l'ecran, en surbrillance
+        function showMacSteps() {
+          var box = document.getElementById('mac-help');
+          box.hidden = false;
+          setTimeout(function () {
+            box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            box.classList.add('lit');
+            setTimeout(function () { box.classList.remove('lit'); }, 2400);
+          }, 500);
+        }
+        document.getElementById('open-settings').addEventListener('click', function () {
+          try { if (typeof window.gtag === 'function') window.gtag('event', 'vst_open_settings', { plugin: p || 'all' }); } catch (e) {}
+        });
 
         var started = false;
         var timer = 0;
@@ -383,13 +446,13 @@
           clearInterval(timer);
           var cd = document.getElementById('countdown');
           cd.textContent = sys === 'mac'
-            ? 'Downloading. If macOS blocks it, use the one-line install just above.'
+            ? 'Downloading. Then follow the 4 steps below: it takes 30 seconds, once.'
             : 'Your download has started. Thanks for grabbing it.';
           cd.hidden = false;
           document.getElementById('dl-now').hidden = true;
           track(p, sys);
           location.href = a.href;
-          if (sys === 'mac') setTimeout(function () { document.getElementById('mac-help').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 600);
+          if (sys === 'mac') showMacSteps();
         }
 
         // 2026-12-06 (Mika : "ne met pas de download automatique lol ! clairement les gens vont jamais me donner de sous") :
@@ -400,12 +463,7 @@
           var now = document.getElementById('dl-now');
           now.textContent = 'No thanks, just download';
           now.hidden = false;
-          if (sys === 'mac') now.textContent = 'No thanks, just install';
           now.addEventListener('click', function () {
-            if (sys === 'mac') {
-              document.getElementById('mac-help').scrollIntoView({ behavior: 'smooth', block: 'start' });
-              return;
-            }
             if (a) { go(a); return; }
             var list = document.querySelector('.plugins');
             if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
