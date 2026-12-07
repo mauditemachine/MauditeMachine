@@ -1,0 +1,146 @@
+name: Plugin MM-DELAY
+# 2026-12-07 (Mika : "un gros plugin de delai avec un super beau fini et graphique de delay ... qui reunit les parametres
+# des meilleurs delais en plugin et en hardware") : plugin/mm-delay, face JUCE native (pas de WebView, rien a construire
+# avec npm). 1) le banc sur Linux (temps a l'echantillon, retour, FREEZE, auto-oscillation, presets, charge, capture de
+# la face) ; 2) le VST3 macOS universel signe ad hoc ; 3) le VST3 Windows x64. Release fixe mm-delay-latest (les essais
+# de Mika) : ni le site ni /download/.
+on:
+  push:
+    paths:
+      - 'plugin/mm-delay/**'
+      - '.github/workflows/plugin-delay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugin-delay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Banc (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependances de JUCE (Linux)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxcomposite-dev libasound2-dev libfreetype-dev libfontconfig1-dev xvfb
+      - name: Construire le banc
+        run: |
+          cmake -S plugin/mm-delay -B build-test -DMM_FACE_TEST=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-test -j 4 --target mmdelay_face_test
+      - name: Temps, retour, FREEZE, presets, charge, face
+        run: xvfb-run -a ./build-test/mmdelay_face_test_artefacts/Release/mmdelay_face_test out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DELAY-face
+          path: out/*.png
+          retention-days: 14
+
+  mac:
+    name: Plugin macOS (VST3)
+    runs-on: macos-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - uses: actions/checkout@v4
+      - name: ccache
+        run: brew install ccache
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-delay-mac-${{ github.sha }}
+          restore-keys: ccache-delay-mac-
+      - name: Configurer (universel arm64 + x86_64)
+        run: cmake -S plugin/mm-delay -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Construire
+        run: cmake --build build --config Release -j 4 --target MM_DELAY_VST3
+      - name: Signer ad hoc et empaqueter
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-DELAY
+          B=build/MM_DELAY_artefacts/Release/VST3/MM-DELAY.vst3
+          codesign --force --deep --sign - "$B"
+          codesign --verify --deep --strict "$B"
+          ditto "$B" pkg/MM-DELAY/MM-DELAY.vst3
+          cp plugin/mm-delay/INSTALL.md plugin/mm-delay/update.sh pkg/MM-DELAY/
+          printf 'commit %s, branche %s, %s\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-DELAY/BUILD.txt
+          ditto -c -k --keepParent pkg/MM-DELAY MM-DELAY-macOS.zip
+          unzip -l MM-DELAY-macOS.zip | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DELAY-macOS
+          path: MM-DELAY-macOS.zip
+          retention-days: 30
+
+  windows:
+    name: Plugin Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer (x64)
+        shell: bash
+        run: cmake -S plugin/mm-delay -B build -A x64
+      - name: Construire
+        shell: bash
+        run: cmake --build build --config Release -j 4 --target MM_DELAY_VST3
+      - name: Dependances de la DLL (aucun runtime MSVC)
+        shell: pwsh
+        run: |
+          $dll = 'build/MM_DELAY_artefacts/Release/VST3/MM-DELAY.vst3/Contents/x86_64-win/MM-DELAY.vst3'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $deps = & $dumpbin.FullName /DEPENDENTS $dll
+          $deps
+          if ($deps -match 'MSVCP|VCRUNTIME') { throw 'Le plugin depend encore du runtime MSVC' }
+      - name: Empaqueter
+        shell: bash
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-DELAY
+          cp -R build/MM_DELAY_artefacts/Release/VST3/MM-DELAY.vst3 pkg/MM-DELAY/MM-DELAY.vst3
+          printf 'commit %s, branche %s, %s, Windows x64\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-DELAY/BUILD.txt
+          (cd pkg && 7z a -tzip ../MM-DELAY-Windows.zip MM-DELAY > /dev/null)
+          7z l MM-DELAY-Windows.zip | tail -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DELAY-Windows
+          path: MM-DELAY-Windows.zip
+          retention-days: 30
+
+  publish:
+    name: Publier (release mm-delay-latest)
+    needs: [test, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-DELAY-macOS
+      - name: Publier le dernier build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view mm-delay-latest >/dev/null 2>&1; then
+            gh release create mm-delay-latest --prerelease --target "$GITHUB_SHA" --title "MM-DELAY (dernier build)" --notes "Le VST3 du dernier build."
+          fi
+          gh release upload mm-delay-latest MM-DELAY-macOS.zip plugin/mm-delay/update.sh --clobber
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mm-delay-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit mm-delay-latest --notes "MM-DELAY, le VST3 macOS (universel, signe ad hoc) et Windows x64 du commit ${GITHUB_SHA::7}, branche ${GITHUB_REF_NAME}. Pour l'installer sur Mac, dans le Terminal : curl -fsSL https://github.com/${GH_REPO}/releases/download/mm-delay-latest/update.sh | bash"
+
+  publish-windows:
+    name: Publier Windows (release mm-delay-latest)
+    needs: [publish, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-DELAY-Windows
+      - name: Le zip Windows dans mm-delay-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload mm-delay-latest MM-DELAY-Windows.zip --clobber

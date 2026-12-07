@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'plugin/**'
+      # MM-DELAY a son propre workflow (plugin-delay.yml) : ses essais ne reconstruisent pas le MM-RYTM
+      - '!plugin/mm-delay/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'
