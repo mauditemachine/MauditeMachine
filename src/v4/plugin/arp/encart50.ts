@@ -47,6 +47,10 @@ import { modMenu } from './modMenu';
 import {
   aimSourceName,
   amtIdOf,
+  claimForLfo,
+  lfoAimLit,
+  lfoSlot,
+  LFO_SRC,
   amtText,
   destName,
   dstOf,
@@ -434,8 +438,13 @@ const SPLIT = CL + 4.36;
 const LCW = (SPLIT - CL) / LFOS.length;
 const M0 = SPLIT + 0.14;
 const SW = (CR - M0) / 4;
-const LFO_KNOB = { v: 0.85, R: 0.21, dx: 0.33 } as const;
-const WAVE_BOX = { v: 0.27, h: 0.31, inset: 0.08 } as const;
+const LFO_KNOB = { v: 0.7, R: 0.17, dx: 0.33 } as const;
+const WAVE_BOX = { v: 0.24, h: 0.24, inset: 0.08 } as const;
+/** 2026-12-06 : le levier FREE / SYNC, puis la ligne de la route du LFO (DESTINATION, quantite, viseur) en bas. */
+const LFO_LEVER = 1.08;
+const LFO_ROW = { v: 1.38, top: 1.24, h: 0.28 } as const;
+/** Les bornes de la ligne d'un LFO dans sa colonne : la fenetre de la destination, le potard, le viseur. */
+const lfoRowGeo = (u0: number): { w0: number; w1: number; amt: number; aim: number } => ({ w0: u0 + 0.12, w1: u0 + LCW - 0.58, amt: u0 + LCW - 0.4, aim: u0 + LCW - 0.16 });
 const slotAt = (p: number): { u0: number; v0: number } => ({ u0: M0 + (p % 4) * SW, v0: p < 4 ? 0.28 : 0.93 });
 const PAGER = { prev: CR - 0.62, next: CR - 0.1, text: CR - 0.36, v: 0.15 } as const;
 
@@ -459,8 +468,18 @@ function drawLfo(c: HTMLCanvasElement): void {
     P.text('SPEED', uc - LFO_KNOB.dx, lv, 0.044, 600, INK, 0.1);
     P.text('SHAPE', uc + LFO_KNOB.dx, lv, 0.044, 600, INK, 0.1);
     const s = l.sync();
-    P.text('FREE', uc - 0.24, 1.39, 0.036, 700, s ? DIM : INK, 0.06, 'right');
-    P.text('SYNC', uc + 0.24, 1.39, 0.036, 700, s ? INK : DIM, 0.06, 'left');
+    P.text('FREE', uc - 0.24, LFO_LEVER, 0.036, 700, s ? DIM : INK, 0.06, 'right');
+    P.text('SYNC', uc + 0.24, LFO_LEVER, 0.036, 700, s ? INK : DIM, 0.06, 'left');
+    // la route du LFO : la ligne de la MOD MATRIX qui le lit (modRoutes.ts lfoSlot)
+    const g = lfoRowGeo(u0);
+    const rr = lfoSlot(l.n);
+    const mine = rr !== null && srcOf(rr) === LFO_SRC[l.n];
+    const lit = rr !== null && lfoAimLit(rr, l.n);
+    const d = mine && rr ? dstOf(rr) : null;
+    const off = !d || d.code === 0;
+    P.frame(u0 + 0.05, LFO_ROW.top, LCW - 0.1, LFO_ROW.h, 0.09, lit ? rgba(accent50(), 0.85) : undefined);
+    P.win((g.w0 + g.w1) / 2, LFO_ROW.v, g.w1 - g.w0, 0.19, lit ? 'CLICK A KNOB' : off ? 'DESTINATION' : d!.name, { off: off && !lit, lit, cap: 0.05, col: lit ? accent50() : undefined });
+    P.cross(g.aim, LFO_ROW.v, 0.06, lit);
     if (i < LFOS.length - 1) P.vline(u0 + LCW, 0.22, GD - 0.12, 0.09);
   });
   P.vline(SPLIT + 0.04, 0.12, GD - 0.12);
@@ -524,7 +543,10 @@ function drawLfo(c: HTMLCanvasElement): void {
 
 const lfoKey = (): string =>
   JSON.stringify([
-    LFOS.map((l) => [l.shapeName(), l.sync(), l.rateText()]),
+    LFOS.map((l) => {
+      const rr = lfoSlot(l.n);
+      return [l.shapeName(), l.sync(), l.rateText(), rr?.key, rr ? srcOf(rr) : 0, rr ? dstOf(rr).code : 0, rr ? lfoAimLit(rr, l.n) : false];
+    }),
     modView.page(),
     modView.pages(),
     modAim.key(),
@@ -547,11 +569,25 @@ export function lfoPage50(): Page50 {
     const arcs = l.n === 1 ? [{ id: 'xLfo1Hz', live: () => !l.sync() }] : l.n === 2 ? [{ id: 'xLfo2Hz', live: () => !l.sync() }] : [{ id: l.speedId(), live: () => true }];
     place.push({ k: 'k1', ...sp, R: LFO_KNOB.R, v: () => valOf(l.speedId()), arcs });
     place.push({ k: 'k1', ...sh, R: LFO_KNOB.R, v: () => valOf(l.shapeId) });
-    place.push({ k: 'lever', ...at(uc, 1.39), s: 0.66, right: l.sync });
+    place.push({ k: 'lever', ...at(uc, LFO_LEVER), s: 0.66, right: l.sync });
+    // la ligne de la route : le potard de la quantite (au neutre tant que le LFO n'a pas d'emplacement)
+    const g = lfoRowGeo(CL + i * LCW);
+    const own = (): ReturnType<typeof lfoSlot> => {
+      const rr = lfoSlot(l.n);
+      return rr && srcOf(rr) === LFO_SRC[l.n] ? rr : null;
+    };
+    const amtAt = at(g.amt, LFO_ROW.v);
+    place.push({ k: 'k3', ...amtAt, R: 0.1, v: () => {
+      const rr = own();
+      return rr ? valOf(amtIdOf(rr)) : 0.5;
+    } });
+    hits.push({ id: `ved-lfo${l.n}-dst`, dial: `${ED}lfo:${l.n}:dst`, shape: 'box', ...at((g.w0 + g.w1) / 2, LFO_ROW.v), hx: (g.w1 - g.w0) / 2, hz: 0.11 });
+    hits.push({ id: `ved-lfo${l.n}-amt`, dial: `${ED}lfo:${l.n}:amt`, shape: 'disc', ...amtAt, hx: 0.12, hz: 0.12 });
+    hits.push({ id: `ved-lfo${l.n}-aim`, dial: `${ED}lfo:${l.n}:aim`, shape: 'disc', ...at(g.aim, LFO_ROW.v), hx: 0.11, hz: 0.11 });
     const r = LFO_KNOB.R * 1.15;
     hits.push({ id: `ved-lfo${l.n}-speed`, dial: `${ED}lfo:${l.n}:speed`, shape: 'disc', ...sp, hx: r, hz: r });
     hits.push({ id: `ved-lfo${l.n}-shape`, dial: `${ED}lfo:${l.n}:shape`, shape: 'disc', ...sh, hx: r, hz: r });
-    hits.push({ id: `ved-lfo${l.n}-sync`, dial: `${ED}lfo:${l.n}:sync`, shape: 'box', ...at(uc, 1.39), hx: 0.36, hz: 0.12 });
+    hits.push({ id: `ved-lfo${l.n}-sync`, dial: `${ED}lfo:${l.n}:sync`, shape: 'box', ...at(uc, LFO_LEVER), hx: 0.36, hz: 0.12 });
   });
   for (let p = 0; p < 8; p += 1) {
     const { u0, v0 } = slotAt(p);
@@ -625,6 +661,49 @@ for (const l of LFOS) {
     say: (v) => `LFO ${l.n} SHAPE ${textOf(l.shapeId, v)}`,
   });
   spec(`${ED}lfo:${l.n}:sync`, { value: () => (l.sync() ? 1 : 0), set: noop, text: () => (l.sync() ? 'SYNC' : 'FREE') });
+  // la quantite de la route du LFO : un premier geste sur un emplacement vide y pose la source du LFO
+  const own = (): Route | null => {
+    const rr = lfoSlot(l.n);
+    return rr && srcOf(rr) === LFO_SRC[l.n] ? rr : null;
+  };
+  const lfoSay = (rr: Route): void => {
+    const k = modRows().findIndex((x) => x.key === rr.key);
+    voyMsg.show(k >= 0 ? routeSay(rr, k + 1) : `LFO ${l.n} ${amtText(rr)}`, 2000);
+  };
+  spec(`${ED}lfo:${l.n}:amt`, {
+    value: () => {
+      const rr = own();
+      return rr ? valOf(amtIdOf(rr)) : 0.5;
+    },
+    set: (v) => {
+      let rr = own();
+      if (!rr) {
+        const free = lfoSlot(l.n);
+        if (!free) {
+          voyMsg.show('MOD MATRIX FULL', 1800);
+          return;
+        }
+        claimForLfo(free, l.n);
+        rr = free;
+      }
+      setAmt(rr, v);
+      lfoSay(rr);
+    },
+    text: (v) => {
+      const rr = own();
+      return rr ? amtText(rr, v) : '';
+    },
+    reset: () => 0.5,
+    say: (v) => {
+      const rr = own();
+      return rr ? `LFO ${l.n} AMOUNT ${amtText(rr, v)}` : `LFO ${l.n} AMOUNT`;
+    },
+  });
+  spec(`${ED}lfo:${l.n}:dst`, { value: () => 0, set: noop, text: () => {
+    const rr = own();
+    return rr ? dstOf(rr).name : 'DESTINATION';
+  } });
+  spec(`${ED}lfo:${l.n}:aim`, { value: () => 0, set: noop, text: () => 'TARGET' });
 }
 
 const rowSay = (p: number): void => {
@@ -726,6 +805,26 @@ function openDest(p: number): void {
         const k = modRows().findIndex((x) => x.key === r.key);
         voyMsg.show(k >= 0 ? routeSay(r, k + 1) : `DESTINATION ${destName(code)}`, 2000);
       } else voyMsg.show(`DESTINATION ${destName(code)}`, 1600);
+    },
+  });
+}
+
+/** Le menu DESTINATION de la ligne d'un LFO : sur un emplacement vide, la source du LFO y est posee au choix. */
+function openLfoDest(n: 1 | 2 | 3, r: Route): void {
+  const mine = srcOf(r) === LFO_SRC[n];
+  modMenu.open({
+    kind: 'dest',
+    anchor: `ved-lfo${n}-dst`,
+    title: `LFO ${n} > DESTINATION`,
+    current: mine ? (dstOf(r).code ?? -1) : -1,
+    pick: (code) => {
+      if (!mine) {
+        if (code === 0) return;
+        claimForLfo(r, n);
+      }
+      setDest(r, code);
+      const k = modRows().findIndex((x) => x.key === r.key);
+      voyMsg.show(k >= 0 ? routeSay(r, k + 1) : `DESTINATION ${destName(code)}`, 2000);
     },
   });
 }
@@ -1033,10 +1132,20 @@ function sqClear(): void {
 export function tap50(dial: string): boolean {
   if (!dial.startsWith(ED)) return false;
   const d = dial.slice(ED.length);
-  let m = /^lfo:(\d):(speed|shape|sync)$/.exec(d);
+  let m = /^lfo:(\d):(speed|shape|sync|dst|amt|aim)$/.exec(d);
   if (m) {
     const l = LFOS[Number(m[1]) - 1];
     if (!l) return false;
+    if (m[2] === 'dst' || m[2] === 'aim') {
+      const rr = lfoSlot(l.n);
+      if (!rr) {
+        voyMsg.show('MOD MATRIX FULL', 1800);
+        return true;
+      }
+      if (m[2] === 'aim') modAim.toggle(rr, LFO_SRC[l.n]);
+      else openLfoDest(l.n, rr);
+      return true;
+    }
     if (m[2] === 'sync') {
       setVal(l.syncId, l.sync() ? 0 : 1);
       voyMsg.show(`LFO ${l.n} ${l.sync() ? 'SYNC' : 'FREE'} · SPEED ${l.rateText()}`, 2000);

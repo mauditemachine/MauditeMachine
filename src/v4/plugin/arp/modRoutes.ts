@@ -431,7 +431,32 @@ export function setAmt(r: Route, v: number): void {
 /* ---------------- le viseur ---------------- */
 
 /** La source montree pendant l'assignation (OFF : LFO 1, ce que l'assignation posera). */
-export const aimSourceName = (r: Route): string => (srcOf(r) === 0 ? MOD_SOURCES[6] : srcName(r));
+export const aimSourceName = (r: Route): string => (srcOf(r) === 0 ? MOD_SOURCES[pendingSrc ?? 6] : srcName(r));
+
+/* ---------------- la ligne de chaque LFO (2026-12-06) ---------------- */
+
+/**
+ * Mika (2026-12-06, "oui je veux") : sous chaque LFO, sa ligne DESTINATION / quantite / viseur, comme une ligne de la MOD
+ * MATRIX. Rien de neuf pour l'hote : la ligne d'un LFO est le premier emplacement xMx dont la source est ce LFO (il se
+ * voit aussi dans la matrice) ; sans emplacement, la ligne montre le premier emplacement libre et le premier geste
+ * (destination, quantite, viseur) y pose la source du LFO.
+ */
+export const LFO_SRC: Readonly<Record<1 | 2 | 3, number>> = { 1: 6, 2: 7, 3: 13 };
+/** La source que posera l'assignation en cours sur un emplacement vide (null : LFO 1, comme avant). */
+let pendingSrc: number | null = null;
+export function lfoSlot(n: 1 | 2 | 3): Route | null {
+  const src = LFO_SRC[n];
+  const own = SLOTS.find((s) => isExtra(`xMx${s.n}Src`) && srcOf(s) === src);
+  return own ?? freeSlots(1)[0] ?? null;
+}
+/** Un emplacement vide pris par la ligne d'un LFO : sa source et une quantite audible (+50 %). */
+export function claimForLfo(r: Route, n: 1 | 2 | 3): void {
+  if (r.kind !== 'mx' || srcOf(r) !== 0) return;
+  setVal(`xMx${r.n}Src`, LFO_SRC[n] / (MOD_SOURCES.length - 1));
+  if (near(valOf(`xMx${r.n}Amt`), 0.5)) setVal(`xMx${r.n}Amt`, 0.75);
+}
+/** Le viseur de la ligne d'un LFO allume (sur un emplacement vide partage : seulement pour ce LFO). */
+export const lfoAimLit = (r: Route, n: 1 | 2 | 3): boolean => aimKey === r.key && (srcOf(r) !== 0 || (pendingSrc ?? 6) === LFO_SRC[n]);
 
 let escOn = false;
 const onEsc = (e: KeyboardEvent): void => {
@@ -446,8 +471,9 @@ export const modAim = {
   key: (): string | null => aimKey,
   on: (): boolean => aimKey !== null,
   route: (): Route | null => (aimKey === null ? null : ([...LINKABLE, ...SLOTS].find((r) => r.key === aimKey) ?? null)),
-  start(r: Route): void {
+  start(r: Route, src: number | null = null): void {
     aimKey = r.key;
+    pendingSrc = src;
     if (!escOn && typeof window !== 'undefined') {
       escOn = true;
       window.addEventListener('keydown', onEsc, true);
@@ -458,6 +484,7 @@ export const modAim = {
   cancel(): void {
     if (aimKey === null) return;
     aimKey = null;
+    pendingSrc = null;
     if (escOn) {
       escOn = false;
       window.removeEventListener('keydown', onEsc, true);
@@ -466,9 +493,9 @@ export const modAim = {
     emit();
   },
   /** Le viseur d'une route : l'assignation commence, ou s'annule (second clic). */
-  toggle(r: Route): void {
-    if (aimKey === r.key) modAim.cancel();
-    else modAim.start(r);
+  toggle(r: Route, src: number | null = null): void {
+    if (aimKey === r.key && (src === null || pendingSrc === src || srcOf(r) !== 0)) modAim.cancel();
+    else modAim.start(r, src);
   },
   /**
    * Un potard clique pendant l'assignation (son reglage) : la cible de la route (code modDestCodeOf). Un reglage qui n'est
@@ -490,10 +517,11 @@ export const modAim = {
     }
     if (r.kind === 'mx') {
       // un emplacement neuf : LFO 1 et +50 %, pour que l'assignation s'entende tout de suite
-      if (srcOf(r) === 0) setVal(`xMx${r.n}Src`, 6 / (MOD_SOURCES.length - 1));
+      if (srcOf(r) === 0) setVal(`xMx${r.n}Src`, (pendingSrc ?? 6) / (MOD_SOURCES.length - 1));
       if (near(valOf(`xMx${r.n}Amt`), 0.5)) setVal(`xMx${r.n}Amt`, 0.75);
     }
     setDest(r, code);
+    pendingSrc = null;
     const rows = modRows();
     const at = rows.findIndex((x) => x.key === r.key);
     voyMsg.show(at >= 0 ? routeSay(r, at + 1) : `${destName(code)}`, 2200);
