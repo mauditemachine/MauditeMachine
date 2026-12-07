@@ -175,6 +175,8 @@ void Hell::reset() {
     seed_ = 0x4e11u;
     tick_ = 0;
     fb_.fill(0);
+    frz_ = 0;
+    duckEnv_ = duckGr_ = envF_ = envN_ = 0;
     d_ = tgtD_;
 }
 
@@ -261,7 +263,36 @@ void Hell::process(float* L, float* R, int n) {
     const double smearG = 0.7 * clamp01(s_.smear);
     const double phase0 = 2 * kPi * clamp01(s_.phase);
     const double dMax = static_cast<double>(mask_) - 4;
+    // v2.0 : FREEZE (fondu de 30 ms), DRIVE, DUCK, ENV, WIDTH ; neutres par defaut (le chemin du MM-ARP, au bit pres)
+    const double kF = 1.0 - std::exp(-1.0 / (0.03 * sr_));
+    const double frzTgt = s_.freeze ? 1.0 : 0.0;
+    const double inG = s_.inGain;
+    const double drv = clamp01(s_.drive);
+    const double dG = 1.0 + 11.0 * drv * drv;
+    const double duckAmt = clamp01(s_.duck);
+    const double dAtt = 1.0 - std::exp(-1.0 / (0.003 * sr_));
+    const double dRel = 1.0 - std::exp(-1.0 / (std::max(0.01, s_.duckRelMs * 0.001) * sr_));
+    const double eAtt = 1.0 - std::exp(-1.0 / (0.008 * sr_));
+    const double eRel = 1.0 - std::exp(-1.0 / (0.15 * sr_));
+    const double envD = s_.envDepthHz;
+    const double width = std::max(0.0, std::min(2.0, s_.width));
+    const bool plain = drv <= 0 && frz_ == 0 && frzTgt == 0 && inG == 1.0;
     for (int i = 0; i < n; ++i) {
+        // les enveloppes de l'entree (DUCK, ENV), seulement si elles servent
+        if (duckAmt > 0 || envD != 0) {
+            const double pk = std::max(std::fabs(static_cast<double>(io[0][i])), std::fabs(static_cast<double>(io[1][i])));
+            duckEnv_ += (pk - duckEnv_) * (pk > duckEnv_ ? dAtt : dRel);
+            envF_ += (pk - envF_) * (pk > envF_ ? eAtt : eRel);
+            duckGr_ = duckAmt * std::min(1.0, duckEnv_ * 4.0);
+            const double db = 20 * std::log10(envF_ + 1e-9);
+            envN_ = std::max(0.0, std::min(1.0, (db + 48) / 42));
+        } else {
+            duckGr_ = 0;
+            envN_ = 0;
+        }
+        frz_ += (frzTgt - frz_) * kF;
+        if (frzTgt == 0 && frz_ < 1e-5) frz_ = 0;
+        if (frzTgt == 1 && frz_ > 1 - 1e-5) frz_ = 1;
         // MIX glisse vers sa cible
         if (mixStep_ != 0) {
             mix_ += mixStep_;
@@ -301,7 +332,7 @@ void Hell::process(float* L, float* R, int n) {
             if (smearG > 0)
                 for (auto& ap : smear_[cc]) rd = ap.run(rd, smearG);
             // le decalage du moment (le LFO vers FREQ, l'ancien LFO DEPTH)
-            const double hz = (c == 1 ? s_.shiftHz * (1 - 2 * spread) : s_.shiftHz) + freqDepth * lfo;
+            const double hz = (c == 1 ? s_.shiftHz * (1 - 2 * spread) : s_.shiftHz) + freqDepth * lfo + envD * envN_;
             // ANTI REFL : une bande qui descend de |hz| : ce qui est sous |hz| partirait sous 0 Hz et s'y replierait
             if (s_.antiRefl) {
                 const bool down = (hz > 0 && gDown > 0) || (hz < 0 && gUp > 0);
@@ -340,14 +371,30 @@ void Hell::process(float* L, float* R, int n) {
             }
             yc[c] = flush(y);
         }
+        // ce qu'on entend du mouille : la largeur (WIDTH), le ducking (DUCK)
+        double out[2] = {yc[0], yc[1]};
+        if (width != 1.0) {
+            const double mid = 0.5 * (yc[0] + yc[1]), side = 0.5 * (yc[0] - yc[1]) * width;
+            out[0] = mid + side;
+            out[1] = mid - side;
+        }
+        const double wetD = wet * (1 - duckGr_);
         for (int c = 0; c < 2; ++c) {
             const size_t cc = static_cast<size_t>(c);
             fb_[cc] = yc[c];
             const double x = io[c][i];
             // ce qui entre dans la ligne : l'entree, plus la boucle limitee (CROSS : celle de l'autre canal)
             const double back = s_.cross ? yc[1 - c] : yc[c];
-            line_[cc][static_cast<size_t>(w_)] = static_cast<float>(flush(x + fb * soft(back)));
-            io[c][i] = static_cast<float>(dry * x + wet * yc[c]);
+            if (plain) {
+                line_[cc][static_cast<size_t>(w_)] = static_cast<float>(flush(x + fb * soft(back)));
+            } else {
+                // DRIVE : une lampe dans la boucle (tanh, sans gain en petit signal) ; FREEZE : l'entree se ferme, la
+                // boucle passe a 100 %
+                const double sat = drv > 0 ? std::tanh(dG * back) / dG * (1 + 0.3 * drv) : back;
+                const double fbk = fb + (1 - fb) * frz_;
+                line_[cc][static_cast<size_t>(w_)] = static_cast<float>(flush(x * inG * (1 - frz_) + fbk * soft(sat)));
+            }
+            io[c][i] = static_cast<float>(dry * x + wetD * out[c]);
         }
         w_ = (w_ + 1) & mask_;
     }

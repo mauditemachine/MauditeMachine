@@ -49,7 +49,17 @@ struct HellPatch {
     double lfoAmt = 0;       // -1..1
     bool lfoStereo = false;
     int lfoTarget = 0;
+    // v2.0 (2026-12-07) : neutres par defaut, les 72 presets d'avant sonnent comme avant
+    double inDb = 0;         // INPUT : -24..+12 dB, ce qui entre dans la boucle
+    double drive = 0;        // DRIVE 0..1 : la lampe dans la boucle
+    double duck = 0;         // DUCK 0..1
+    double duckRel = 250;    // DUCK RELEASE, ms (20..2000)
+    double width = 1;        // WIDTH 0..2
+    double env = 0;          // ENV -1..1 : l'enveloppe de l'entree pousse le decalage
 };
+
+/** ENV : le decalage ajoute a fond, selon RANGE (FINE, SYNC, MIDI : 200 Hz ; WIDE : 2 kHz). */
+double envDepthHz(int range);
 
 struct HellPreset {
     std::string name, desc;
@@ -88,6 +98,9 @@ std::string hp(double v);
 std::string lp(double v);
 std::string lfoRate(double v);
 std::string bipolar(double v); // -1..1 -> "-35 %"
+std::string db(double v);       // "+3.0 DB"
+std::string ms(double v);       // "250 MS"
+std::string width(double v);    // 0..2 -> "MONO", "100 %"
 std::string hz(double f);      // "440 HZ", "1.20 KHZ"
 std::string noteName(double hz); // "A3" (0 : "")
 } // namespace text

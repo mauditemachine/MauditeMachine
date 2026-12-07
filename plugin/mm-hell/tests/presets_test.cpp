@@ -53,7 +53,7 @@ int main() {
     const auto& bank = factory();
     // 1. la banque = celle du MM-ARP, nom par nom, valeur par valeur
     {
-        bool ok = bank.size() == 72;
+        bool ok = bank.size() == 80;
         double worst = 0;
         for (size_t i = 0; ok && i < 24; ++i) {
             ok = ok && bank[i].name == kRef[i].name && bank[i].desc == kRef[i].desc;
@@ -70,7 +70,7 @@ int main() {
             }
         }
         char msg[160];
-        std::snprintf(msg, sizeof msg, "banque : 72 presets, les 24 premiers = ceux du MM-ARP (noms, descriptions, valeurs ; ecart max %.1e)", worst);
+        std::snprintf(msg, sizeof msg, "banque : 80 presets, les 24 premiers = ceux du MM-ARP (noms, descriptions, valeurs ; ecart max %.1e)", worst);
         check(ok, msg);
     }
     // 1b. le sens du decalage : un sinus de 1 kHz, sans reinjection ni LFO ni filtres ; ce qui doit descendre descend
@@ -88,6 +88,10 @@ int main() {
             p.lp = 1;
             p.smear = 0;
             p.spread = 0;
+            p.env = 0; // v2.0 : ni l'enveloppe, ni la lampe, ni le ducking (on mesure le decaleur seul)
+            p.drive = 0;
+            p.duck = 0;
+            p.width = 1;
             const double sh = shiftHz(p, 120, 0);
             if (p.range == 3 || std::fabs(sh) < 1 || std::fabs(p.sideband - 0.5) < 0.01) continue;
             mmarp::Hell h;
@@ -121,16 +125,16 @@ int main() {
     //     qui saute au visage : un son de 0.35 s (dent de scie de 220 Hz et un coup de bruit), MIX a fond, 4 s ecoutees,
     //     le niveau mouille entre -20 et +6 dB de l'entree, la crete sous 2
     {
-        const char* const banks[8] = {"THE CLASSICS", "MORE HELL", "SPACE & DUB", "METAL & RESONATORS", "MOTION", "SPIRALS & ALIENS", "HARMONIC & RHYTHM", "TEXTURES & DRONES"};
+        const char* const banks[9] = {"THE CLASSICS", "MORE HELL", "SPACE & DUB", "METAL & RESONATORS", "MOTION", "SPIRALS & ALIENS", "HARMONIC & RHYTHM", "TEXTURES & DRONES", "HELL MACHINE"};
         bool ok = true;
-        for (int k = 0; k < 8; ++k) {
+        for (int k = 0; k < 9; ++k) {
             int n = 0;
             for (const auto& pr : bank) n += pr.bank == banks[k] ? 1 : 0;
             ok = ok && n == (k < 2 ? 12 : 8);
         }
         for (size_t i = 0; i < bank.size(); ++i)
             for (size_t j = i + 1; j < bank.size(); ++j) ok = ok && bank[i].name != bank[j].name;
-        check(ok, "categories : THE CLASSICS 12, MORE HELL 12, puis six de 8 ; 72 noms uniques");
+        check(ok, "categories : THE CLASSICS 12, MORE HELL 12, puis sept de 8 (HELL MACHINE en v2.0) ; 80 noms uniques");
 
         const double SR = 48000, PI = 3.14159265358979323846;
         const size_t N = static_cast<size_t>(SR * 4), on = static_cast<size_t>(SR * 0.35);
@@ -178,7 +182,7 @@ int main() {
             if (db < -20 || db > 6 || pk >= 2) bad += " " + pr.name;
         }
         char msg[220];
-        std::snprintf(msg, sizeof msg, "niveau : les 72 presets mouilles entre %.1f et %+.1f dB de l'entree, crete max %.2f (bornes -20 / +6 dB, 2)%s", lo, hi, crest, bad.c_str());
+        std::snprintf(msg, sizeof msg, "niveau : les 80 presets mouilles entre %.1f et %+.1f dB de l'entree, crete max %.2f (bornes -20 / +6 dB, 2)%s", lo, hi, crest, bad.c_str());
         check(bad.empty(), msg);
     }
     // 2. les reglages par defaut sont INIT ; chaque preset se reconnait lui-meme
@@ -247,7 +251,7 @@ int main() {
             worst = std::max(worst, peak);
         }
         char msg[200];
-        std::snprintf(msg, sizeof msg, "les 72 presets a MIX 50 %% : finis, sans sous-normaux, crete max %.2f (entree a +/-1 ; borne a 6)%s", worst, bad.c_str());
+        std::snprintf(msg, sizeof msg, "les 80 presets a MIX 50 %% : finis, sans sous-normaux, crete max %.2f (entree a +/-1 ; borne a 6)%s", worst, bad.c_str());
         check(ok, msg);
     }
     // 5. les textes (l'hote et l'interface)

@@ -66,6 +66,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout MMHellProcessor::layout(MMHe
         juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return juce::String(t::bipolar(static_cast<double>(v))); })));
     l.add(onOff(pid::lfoStereo, "LFO STEREO", d.lfoStereo));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID{pid::lfoTarget, 1}, "LFO TARGET", names(mmhell::kTargetNames, 4), d.lfoTarget));
+    // v2.0 (2026-12-07) : toujours en fin de liste (les projets gardent les anciens)
+    const auto real = [&](const char* id, const char* name, juce::NormalisableRange<float> r, float def, std::function<std::string(double)> txt) {
+        l.add(std::make_unique<AudioParameterFloat>(ParameterID{id, 2}, name, r, def,
+                                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction(
+                                                        [txt](float v, int) { return juce::String(txt(static_cast<double>(v))); })));
+    };
+    real(pid::in, "INPUT", {-24.f, 12.f, 0.01f}, 0.f, t::db);
+    real(pid::out, "OUTPUT", {-24.f, 12.f, 0.01f}, 0.f, t::db);
+    real(pid::drive, "DRIVE", {0.f, 1.f}, 0.f, t::percent);
+    l.add(std::make_unique<AudioParameterBool>(ParameterID{pid::freeze, 2}, "FREEZE", false));
+    real(pid::duck, "DUCK", {0.f, 1.f}, 0.f, t::percent);
+    juce::NormalisableRange<float> rel(20.f, 2000.f);
+    rel.setSkewForCentre(250.f);
+    real(pid::duckRel, "DUCK RELEASE", rel, 250.f, t::ms);
+    real(pid::width, "WIDTH", {0.f, 2.f}, 1.f, t::width);
+    real(pid::env, "ENV TO SHIFT", {-1.f, 1.f}, 0.f, t::bipolar);
     return l;
 }
 
@@ -95,6 +111,14 @@ MMHellProcessor::MMHellProcessor()
     raw_.lfoAmt = raw(pid::lfoAmt);
     raw_.lfoStereo = raw(pid::lfoStereo);
     raw_.lfoTarget = raw(pid::lfoTarget);
+    raw_.in = raw(pid::in);
+    raw_.out = raw(pid::out);
+    raw_.drive = raw(pid::drive);
+    raw_.freeze = raw(pid::freeze);
+    raw_.duck = raw(pid::duck);
+    raw_.duckRel = raw(pid::duckRel);
+    raw_.width = raw(pid::width);
+    raw_.env = raw(pid::env);
     program_ = mmhell::initIndex();
 }
 
@@ -124,11 +148,18 @@ mmhell::HellPatch MMHellProcessor::patch() const {
     p.lfoAmt = v(raw_.lfoAmt);
     p.lfoStereo = on(raw_.lfoStereo);
     p.lfoTarget = ix(raw_.lfoTarget);
+    p.inDb = v(raw_.in);
+    p.drive = v(raw_.drive);
+    p.duck = v(raw_.duck);
+    p.duckRel = v(raw_.duckRel);
+    p.width = v(raw_.width);
+    p.env = v(raw_.env);
     return p;
 }
 
 void MMHellProcessor::prepareToPlay(double sampleRate, int) {
     hell_.prepare(sampleRate);
+    meters.sampleRate = sampleRate;
     lfo_.store(std::numeric_limits<float>::quiet_NaN());
 }
 
@@ -157,9 +188,48 @@ void MMHellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     if (buffer.getNumChannels() < 2 || n <= 0) return;
     // une entree mono : la meme a droite
     if (getTotalNumInputChannels() == 1) buffer.copyFrom(1, 0, buffer, 0, 0, n);
-    hell_.set(mmhell::settingsOf(patch(), static_cast<double>(raw_.mix->load()), bpm, noteHz_.load(std::memory_order_relaxed)), bpm);
+    const double t0 = juce::Time::getMillisecondCounterHiRes();
+    // l'entree : la crete (la face) et les coups (l'ECHO MAP s'allume quand le vrai signal revient)
+    {
+        const float* L = buffer.getReadPointer(0);
+        const float* R = buffer.getReadPointer(1);
+        const double sr = meters.sampleRate.load();
+        const float aF = 1.f - std::exp(-1.f / (0.002f * static_cast<float>(sr))), aS = 1.f - std::exp(-1.f / (0.12f * static_cast<float>(sr)));
+        float pk = 0;
+        for (int i = 0; i < n; ++i) {
+            const float x = std::max(std::fabs(L[i]), std::fabs(R[i]));
+            pk = std::max(pk, x);
+            inEnvFast_ += (x - inEnvFast_) * aF;
+            inEnvSlow_ += (x - inEnvSlow_) * aS;
+            ++sinceOnset_;
+            if (inEnvFast_ > 0.02f && inEnvFast_ > inEnvSlow_ * 2.2f && sinceOnset_ > static_cast<int>(0.09 * sr)) {
+                sinceOnset_ = 0;
+                meters.onsetAt.store(counter_ + i);
+                meters.onsetCount.fetch_add(1);
+            }
+        }
+        meters.inPeak.store(std::max(pk, meters.inPeak.load() * 0.8f));
+    }
+    auto settings = mmhell::settingsOf(patch(), static_cast<double>(raw_.mix->load()), bpm, noteHz_.load(std::memory_order_relaxed));
+    settings.freeze = raw_.freeze->load() >= 0.5f;
+    hell_.set(settings, bpm);
     hell_.process(buffer.getWritePointer(0), buffer.getWritePointer(1), n);
+    // OUTPUT : glisse (pas de clic), 0 dB = rien ne change au bit pres
+    const float og = juce::Decibels::decibelsToGain(raw_.out->load());
+    if (og != 1.f || outGain_ != 1.f) {
+        buffer.applyGainRamp(0, n, outGain_, og);
+        outGain_ = og;
+    }
+    counter_ += n;
+    meters.now.store(counter_);
+    meters.outPeak.store(std::max(buffer.getMagnitude(0, n), meters.outPeak.load() * 0.8f));
+    meters.duck.store(hell_.active() ? static_cast<float>(hell_.duckValue()) : 0.f);
+    meters.env.store(hell_.active() ? static_cast<float>(hell_.envValue()) : 0.f);
+    meters.freeze.store(hell_.active() ? static_cast<float>(hell_.freezeValue()) : 0.f);
     lfo_.store(hell_.active() ? static_cast<float>(hell_.lfoValue()) : std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+    const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    const double blockMs = 1000.0 * n / std::max(1000.0, meters.sampleRate.load());
+    meters.cpu.store(meters.cpu.load() * 0.9f + 0.1f * static_cast<float>(ms / blockMs));
 }
 
 int MMHellProcessor::getNumPrograms() { return static_cast<int>(mmhell::factory().size()); }
@@ -212,12 +282,18 @@ void MMHellProcessor::loadPreset(int index) {
     put(pid::lfoAmt, f(p.lfoAmt));
     put(pid::lfoStereo, b01(p.lfoStereo));
     put(pid::lfoTarget, f(p.lfoTarget));
+    put(pid::in, f(p.inDb));
+    put(pid::drive, f(p.drive));
+    put(pid::duck, f(p.duck));
+    put(pid::duckRel, f(p.duckRel));
+    put(pid::width, f(p.width));
+    put(pid::env, f(p.env));
     if (raw_.mix->load() <= 0.f) put(pid::mix, kDefaultMix);
 }
 
 void MMHellProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto st = apvts.copyState();
-    st.setProperty("editorW", editorW_.load(), nullptr);
+    st.setProperty("faceW", editorW_.load(), nullptr); // v2.0 (l'editorW de la v1 est ignore : la face s'ouvre plus grand)
     st.setProperty("program", program_.load(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -227,7 +303,7 @@ void MMHellProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
     const auto t = juce::ValueTree::fromXml(*xml);
     apvts.replaceState(t);
-    setEditorWidth(static_cast<int>(t.getProperty("editorW", kEditorDefaultW)));
+    setEditorWidth(static_cast<int>(t.getProperty("faceW", kEditorDefaultW)));
     program_.store(juce::jlimit(0, getNumPrograms() - 1, static_cast<int>(t.getProperty("program", mmhell::initIndex()))));
 }
 

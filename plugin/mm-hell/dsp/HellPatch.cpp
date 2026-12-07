@@ -62,6 +62,8 @@ struct U {
     double amt = 0;
     bool st = false;
     std::string tgt = "FREQ";
+    // v2.0
+    double inDb = 0, drive = 0, duck = 0, duckRel = 250, width = 1, env = 0;
 };
 
 HellPreset P(const char* name, const char* desc, const std::function<void(U&)>& f) {
@@ -90,6 +92,12 @@ HellPreset P(const char* name, const char* desc, const std::function<void(U&)>& 
     p.lfoAmt = o.amt;
     p.lfoStereo = o.st;
     p.lfoTarget = indexOf(kTargetNames, 4, o.tgt);
+    p.inDb = o.inDb;
+    p.drive = o.drive;
+    p.duck = o.duck;
+    p.duckRel = o.duckRel;
+    p.width = o.width;
+    p.env = o.env;
     return {name, desc, p, {}};
 }
 
@@ -404,6 +412,33 @@ std::vector<HellPreset> build() {
     add("ACID WATER", "A saw opens the low-pass on every eighth", [](U& u) {
         u.t = "1/16"; u.fb = 0.75; u.sh = 20; u.shape = "SAW"; u.lrNote = "1/8"; u.amt = 0.8; u.tgt = "LOW-PASS"; u.lp = 1500;
     });
+
+    // ---- v2.0 (2026-12-07) : la machine complete, les nouveaux reglages (DRIVE, DUCK, ENV, WIDTH) au travail ----
+    bank = "HELL MACHINE";
+    add("TUBE SPIRAL", "A rising spiral through a hot tube: each pass gets denser", [](U& u) {
+        u.t = "1/8."; u.fb = 0.8; u.sh = 14; u.drive = 0.55; u.lp = 4200; u.hp = 140; u.sp = 0.25;
+    });
+    add("DUCKED DESCENT", "Falling echoes that wait for the vocal to stop", [](U& u) {
+        u.t = "1/4"; u.fb = 0.78; u.sh = -9; u.ar = true; u.duck = 0.8; u.duckRel = 350; u.lp = 5000; u.hp = 180;
+    });
+    add("TOUCH SHIFT", "Play harder, the repeats bend further up", [](U& u) {
+        u.t = "1/8"; u.fb = 0.6; u.sh = 0; u.env = 0.6; u.lp = 6000; u.hp = 150;
+    });
+    add("DARK DRIVE DUB", "Saturated quarter-dot dub, loud hits push it down", [](U& u) {
+        u.t = "1/4."; u.fb = 0.88; u.sh = -2; u.drive = 0.7; u.env = -0.35; u.lp = 2200; u.hp = 220; u.smear = 0.25; u.duck = 0.4;
+    });
+    add("WIDE BARBER", "An endless rising staircase, spread very wide", [](U& u) {
+        u.t = "1/16"; u.fb = 0.9; u.sh = 22; u.sp = 0.6; u.width = 1.8; u.lp = 6500; u.hp = 200;
+    });
+    add("MONO HELL", "All the hell in the middle: tight for clubs", [](U& u) {
+        u.t = "1/8"; u.fb = 0.75; u.sh = -25; u.ar = true; u.width = 0; u.drive = 0.3; u.lp = 5000; u.hp = 250;
+    });
+    add("SCREAMING LOOP", "A driven loop on the edge of feedback", [](U& u) {
+        u.tMs = 180; u.fb = 0.96; u.range = "WIDE"; u.sh = 260; u.drive = 0.9; u.lp = 3800; u.hp = 300; u.smear = 0.3;
+    });
+    add("GHOST RIDER", "Soft, wide ghosts that dodge the drums", [](U& u) {
+        u.t = "1/8."; u.fb = 0.82; u.sh = 4; u.smear = 0.7; u.width = 1.6; u.duck = 0.6; u.duckRel = 500; u.lp = 3000; u.hp = 200;
+    });
     return b;
 }
 
@@ -436,8 +471,11 @@ bool same(const HellPatch& a, const HellPatch& b) {
            a.range == b.range && eq(a.shift, b.shift) && eq(a.sideband, b.sideband) && eq(a.spread, b.spread) && eq(a.phase, b.phase) &&
            a.antiRefl == b.antiRefl && eq(a.smear, b.smear) && eq(a.hp, b.hp) && eq(a.lp, b.lp) && a.lfoShape == b.lfoShape && a.lfoSync == b.lfoSync &&
            (!a.lfoSync || a.lfoNote == b.lfoNote) && (a.lfoSync || eq(a.lfoRate, b.lfoRate)) && eq(a.lfoAmt, b.lfoAmt) && a.lfoStereo == b.lfoStereo &&
-           a.lfoTarget == b.lfoTarget;
+           a.lfoTarget == b.lfoTarget && eq(a.inDb, b.inDb) && eq(a.drive, b.drive) && eq(a.duck, b.duck) &&
+           (a.duck <= 0 || eq(a.duckRel, b.duckRel)) && eq(a.width, b.width) && eq(a.env, b.env);
 }
+
+double envDepthHz(int range) { return range == 1 ? 2000.0 : 200.0; }
 
 int match(const HellPatch& p) {
     const auto& b = factory();
@@ -479,6 +517,12 @@ mmarp::HellSettings settingsOf(const HellPatch& p, double mix, double bpm, doubl
     s.lfoStereo = p.lfoStereo;
     s.lfoTarget = std::clamp(p.lfoTarget, 0, 3);
     s.tone = 0.5;
+    s.inGain = std::pow(10.0, std::max(-24.0, std::min(12.0, p.inDb)) / 20.0);
+    s.drive = clamp01(p.drive);
+    s.duck = clamp01(p.duck);
+    s.duckRelMs = std::max(20.0, std::min(2000.0, p.duckRel));
+    s.width = std::max(0.0, std::min(2.0, p.width));
+    s.envDepthHz = std::max(-1.0, std::min(1.0, p.env)) * envDepthHz(p.range);
     return s;
 }
 
@@ -492,6 +536,10 @@ std::string hz(double f) {
     if (a >= 100) return sgn + fmt("%.0f HZ", a);
     return sgn + fmt("%.1f HZ", a);
 }
+
+std::string db(double v) { return std::fabs(v) < 0.05 ? "0 DB" : (v > 0 ? "+" : "") + fmt("%.1f DB", v); }
+std::string ms(double v) { return fmt("%.0f MS", v); }
+std::string width(double v) { return v < 0.005 ? "MONO" : fmt("%.0f %%", v * 100); }
 
 std::string mix(double v) { return v <= 0.0005 ? "OFF" : fmt("%.0f %%", v * 100); }
 

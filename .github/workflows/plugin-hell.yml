@@ -27,7 +27,7 @@ jobs:
           cmake --build build-dsp -j
       - name: "HELL (copie conforme du MM-ARP) : MIX 0 au bit pres, SIDEBAND, CROSS, ANTI REFL, RANGE, LFO, stabilite, blocs"
         run: ./build-dsp/mmhell_hell_test
-      - name: "Banque : 72 presets (les 24 du MM-ARP, 5 corriges ; 48 du MM-HELL), sens, niveaux, stabilite, textes"
+      - name: "Banque : 80 presets (les 24 du MM-ARP, 5 corriges ; 48 du MM-HELL ; 8 HELL MACHINE), sens, niveaux, stabilite, textes"
         run: ./build-dsp/mmhell_presets_test
 
   host:
@@ -40,13 +40,11 @@ jobs:
       - name: Construire les bancs
         run: |
           cmake -S plugin/mm-hell -B build-host -DMM_HOST_TEST=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-host -j 4 --target mmhell_host_test mmhell_ui_test mmhell_snapshot
+          cmake --build build-host -j 4 --target mmhell_host_test mmhell_face_test
       - name: "Processeur : INIT, MIX 0 au bit pres, programmes, etat du projet, MIDI, entree mono, blocs, textes"
         run: ./build-host/mmhell_host_test_artefacts/Release/mmhell_host_test
-      - name: "Fenetre : glisser, Maj, double-clic, Alt + clic, molette, leviers, touches, PREV / NEXT / INIT, automation, tailles, SETTINGS"
-        run: xvfb-run -a ./build-host/mmhell_ui_test_artefacts/Release/mmhell_ui_test
-      - name: Captures de la fenetre (PNG)
-        run: xvfb-run -a ./build-host/mmhell_snapshot_artefacts/Release/mmhell_snapshot snapshots
+      - name: "v2.0 : neutre au bit pres, FREEZE, DRIVE, DUCK, WIDTH, ENV, OUTPUT, 80 presets, charge, captures de la face"
+        run: xvfb-run -a ./build-host/mmhell_face_test_artefacts/Release/mmhell_face_test snapshots
       - uses: actions/upload-artifact@v4
         with:
           name: MM-HELL-captures

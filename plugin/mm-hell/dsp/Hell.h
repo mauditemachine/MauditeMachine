@@ -58,6 +58,15 @@ struct HellSettings {
     bool lfoStereo = false;
     int lfoTarget = 0;     // 0 FREQ, 1 PHASE, 2 LOW-PASS, 3 DELAY
     double tone = 0.5;     // 0.5 neutre (l'ancien reglage, toujours lu)
+    // MM-HELL v2.0 (2026-12-07, Mika : "ameliore, vraiment realiste et fonctionnalites"). Tous neutres par defaut : le
+    // son reste celui du MM-ARP au bit pres tant qu'on n'y touche pas.
+    double inGain = 1;      // INPUT : ce qui entre dans la boucle (lineaire)
+    double drive = 0;       // DRIVE 0..1 : saturation a lampe dans la boucle (repetitions plus denses, plus sales)
+    bool freeze = false;    // FREEZE : plus rien n'entre, la boucle tourne a 100 % (et continue de se decaler)
+    double duck = 0;        // DUCK 0..1 : le mouille s'efface quand on joue
+    double duckRelMs = 250; // le retour du ducking
+    double width = 1;       // WIDTH 0..2 : largeur du mouille (0 mono, 1 tel quel, 2 tres large)
+    double envDepthHz = 0;  // ENV : l'enveloppe de l'entree ajoute jusqu'a +/- envDepthHz au decalage
 };
 
 class Hell {
@@ -87,6 +96,9 @@ public:
     bool active() const { return on_; }
     double delaySeconds() const { return tgtD_[0] / sr_; } // la ligne gauche visee (tests)
     double lfoValue() const { return lfoOut_[0]; }          // -1..1, la sortie du LFO (le VU)
+    double duckValue() const { return duckGr_; }            // 0..1, la part du mouille retiree par DUCK
+    double envValue() const { return envN_; }               // 0..1, l'enveloppe de l'entree (ENV)
+    double freezeValue() const { return frz_; }             // 0..1, le FREEZE (fondu)
 
 private:
     struct Hilbert {
@@ -140,6 +152,8 @@ private:
     uint64_t tick_ = 0;
     double mix_ = 0, mixTgt_ = 0, mixStep_ = 0;
     std::array<double, 2> fb_{};
+    // v2.0
+    double frz_ = 0, duckEnv_ = 0, duckGr_ = 0, envF_ = 0, envN_ = 0;
 };
 
 } // namespace mmarp

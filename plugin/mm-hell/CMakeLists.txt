@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # MM-HELL (2026-11-18), un plugin Maudite Machine (la famille de MM-RYTM et MM-ARP) : un delay infernal facon Echobode (un
 # decaleur de frequence de Bode dans la boucle), effet audio VST3 avec une interface native (JUCE, sans WebView). Son moteur
 # est celui du module HELL du MM-ARP. Usage perso.
-project(MM_HELL VERSION 1.2.0 LANGUAGES C CXX)
+project(MM_HELL VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,20 +47,21 @@ else()
   FetchContent_MakeAvailable(JUCE)
 endif()
 
-# Les images (celles de la face du MM-ARP : leviers, touches, cuir, bois), les logos Maudite Machine (public/logo) et les
-# polices (SF Pro Display ; Montserrat Bold pour le nom de la machine, licence OFL : assets/OFL-Montserrat.txt), dans le binaire
-juce_add_binary_data(mmhell_assets HEADER_NAME HellAssets.h NAMESPACE HellAssets SOURCES
-  assets/key.png assets/leather.png
-  assets/toggle-body.png assets/toggle-lever-off.png assets/toggle-lever-on.png assets/wood-l.jpg assets/wood-r.jpg
-  assets/SF-Pro-Display-Medium.otf assets/SF-Pro-Display-Semibold.otf assets/SF-Pro-Display-Bold.otf
-  assets/Montserrat-Bold.ttf assets/mauditemachine-logo.svg assets/mauditemachine-logotype.svg)
+# v2.0 (2026-12-07) : la face de MM-DISTO / MM-DELAY. Les matieres (assets/out, rendues par assets/render.py : panneau
+# de cuir et de bois, knobs Moog et inverseurs repris de MM-DECKS et MM-ARP, logotype) et SF Pro Display, dans le binaire
+juce_add_binary_data(mmhell_fonts HEADER_NAME FontData.h NAMESPACE FontData SOURCES
+  fonts/SFProDisplay-Medium.otf fonts/SFProDisplay-Semibold.otf fonts/SFProDisplay-Bold.otf)
+set_target_properties(mmhell_fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+file(GLOB MMHELL_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/out/*.png ${CMAKE_CURRENT_SOURCE_DIR}/assets/out/*.jpg ${CMAKE_CURRENT_SOURCE_DIR}/assets/out/*.svg)
+juce_add_binary_data(mmhell_art HEADER_NAME ArtData.h NAMESPACE ArtData SOURCES ${MMHELL_ART})
+set_target_properties(mmhell_art PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-set(MM_UI_SOURCES src/PluginEditor.cpp src/HellLook.cpp src/HellControls.cpp src/HellViews.cpp)
-# MMHELL_VERSION : la version du projet (FIRMWARE V.1.0 dans l'en-tete, comme les autres machines Maudite Machine)
+set(MM_UI_SOURCES src/PluginEditor.cpp)
+# MMHELL_VERSION_STR : la version du projet (FIRMWARE V.2.0 dans l'en-tete, comme les autres machines Maudite Machine)
 set(MM_JUCE_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
-  MMHELL_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+  MMHELL_VERSION_STR="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
-# Le banc du processeur et la capture de l'interface (Linux ou Mac, sans hote ni son)
+# Les bancs (Linux ou Mac, sans hote ni son) : le processeur seul, puis la face (DSP v2.0, charge, captures PNG)
 if(MM_HOST_TEST)
   juce_add_console_app(mmhell_host_test PRODUCT_NAME "mmhell_host_test")
   target_sources(mmhell_host_test PRIVATE src/PluginProcessor.cpp tests/host_test.cpp)
@@ -68,18 +69,11 @@ if(MM_HOST_TEST)
   target_compile_definitions(mmhell_host_test PRIVATE MMHELL_HEADLESS=1 ${MM_JUCE_DEFS} JUCE_STANDALONE_APPLICATION=1)
   target_link_libraries(mmhell_host_test PRIVATE mmhell_dsp juce::juce_audio_processors juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
-  juce_add_console_app(mmhell_snapshot PRODUCT_NAME "mmhell_snapshot")
-  target_sources(mmhell_snapshot PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES} tests/snapshot.cpp)
-  target_include_directories(mmhell_snapshot PRIVATE src)
-  target_compile_definitions(mmhell_snapshot PRIVATE ${MM_JUCE_DEFS} JUCE_STANDALONE_APPLICATION=1)
-  target_link_libraries(mmhell_snapshot PRIVATE mmhell_dsp mmhell_assets juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_extra
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
-  # les gestes de la souris sur la vraie fenetre -> les parametres de l'hote
-  juce_add_console_app(mmhell_ui_test PRODUCT_NAME "mmhell_ui_test")
-  target_sources(mmhell_ui_test PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES} tests/ui_test.cpp)
-  target_include_directories(mmhell_ui_test PRIVATE src)
-  target_compile_definitions(mmhell_ui_test PRIVATE ${MM_JUCE_DEFS} JUCE_STANDALONE_APPLICATION=1)
-  target_link_libraries(mmhell_ui_test PRIVATE mmhell_dsp mmhell_assets juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_extra
+  juce_add_console_app(mmhell_face_test PRODUCT_NAME "mmhell_face_test")
+  target_sources(mmhell_face_test PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES} tests/face_test.cpp)
+  target_include_directories(mmhell_face_test PRIVATE src)
+  target_compile_definitions(mmhell_face_test PRIVATE ${MM_JUCE_DEFS} JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(mmhell_face_test PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_extra
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
   return()
 endif()
@@ -103,5 +97,5 @@ target_sources(MM_HELL PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES})
 target_include_directories(MM_HELL PRIVATE src)
 target_compile_definitions(MM_HELL PUBLIC ${MM_JUCE_DEFS})
 target_link_libraries(MM_HELL
-  PRIVATE mmhell_dsp mmhell_assets juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+  PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

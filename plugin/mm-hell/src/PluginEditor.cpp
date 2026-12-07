@@ -1,478 +1,1269 @@
+// MM-HELL v2.0 : la face. Voir PluginEditor.h.
 #include "PluginEditor.h"
 
-#include <cmath>
+#include "Art.h"
+#include "FontData.h"
 
-using hl::Knob;
-using hl::KeyButton;
-using hl::KeyRow;
-using hl::Lever;
+#include <map>
+
+namespace mmhell {
+using namespace juce;
 
 namespace {
+// ---------------------------------------------------------------------------------------------------------------
+// Les cotes (les memes que assets/render.py)
+const Rectangle<float> kMap{60, 68, 1160, 190};
+const Rectangle<float> kPlot{112, 98, 1084, 140}; // le trace de la SPIRAL MAP
+const Rectangle<float> kDelay{60, 282, 330, 240};
+const Rectangle<float> kShifter{402, 282, 476, 240};
+const Rectangle<float> kOutput{890, 282, 330, 240};
+const Rectangle<float> kLoop{60, 536, 330, 270};
+const Rectangle<float> kLfo{402, 536, 476, 270};
+const Rectangle<float> kDyn{890, 536, 330, 270};
+const Rectangle<float> kScope{418, 572, 216, 98};
+const Rectangle<float> kSections[] = {kDelay, kShifter, kOutput, kLoop, kLfo, kDyn};
+const Rectangle<float> kPreset{430, 10, 380, 38};
+const Rectangle<float> kTempo{826, 17, 170, 24};
+const Rectangle<float> kHeaderLive{820, 8, 410, 44};
+constexpr int K = 14; // les repetitions montrees
 
-constexpr float W = MMHellProcessor::kCanvasW;
-constexpr float H = MMHellProcessor::kCanvasH;
+namespace col {
+const Colour silk(0xffd9d3c7), dim(0xff8e887e), faint(0xff4a4640), ink(0xff0b0a09);
+const Colour amber(0xffff7a1a), amberHi(0xffffb25a), red(0xffe2412a), screen(0xff030303), cream(0xffe9dcc0);
+const Colour ice(0xff7cc4ff);
+} // namespace col
 
-// Les cadres (le plan de 1000 x 620)
-constexpr float kTop = 84, kBottom = 432;              // DELAY, FREQUENCY SHIFTER, HELL
-constexpr float kDelayX0 = 40, kDelayX1 = 292;
-constexpr float kShiftX0 = 304, kShiftX1 = 696;
-constexpr float kHellX0 = 708, kHellX1 = 960;
-constexpr float kLfoY0 = 446, kLfoY1 = 566;
-constexpr float kInfoY = 576;
+// ---------------------------------------------------------------------------------------------------------------
+// Polices (SF Pro Display, celles du site) : gardees tant qu'une fenetre est ouverte (un Typeface statique detruit
+// apres le registre de JUCE plante l'hote a la sortie, voir MM-DECKS)
+std::array<Typeface::Ptr, 3>& typefaceSlots() {
+    static std::array<Typeface::Ptr, 3> tf;
+    return tf;
+}
+Typeface::Ptr typeface(int weight) {
+    auto& tf = typefaceSlots();
+    const auto i = static_cast<size_t>(weight >= 700 ? 2 : weight >= 600 ? 1 : 0);
+    if (tf[i] == nullptr) {
+        if (i == 2) tf[i] = Typeface::createSystemTypefaceFor(FontData::SFProDisplayBold_otf, FontData::SFProDisplayBold_otfSize);
+        if (i == 1) tf[i] = Typeface::createSystemTypefaceFor(FontData::SFProDisplaySemibold_otf, FontData::SFProDisplaySemibold_otfSize);
+        if (i == 0) tf[i] = Typeface::createSystemTypefaceFor(FontData::SFProDisplayMedium_otf, FontData::SFProDisplayMedium_otfSize);
+    }
+    return tf[i];
+}
+Font font(float size, int weight = 700, float tracking = 0.0f) { return Font(FontOptions(typeface(weight)).withHeight(size)).withExtraKerningFactor(tracking); }
+float textWidth(const String& s, float size, int weight, float tracking = 0.0f) {
+    GlyphArrangement ga;
+    ga.addLineOfText(font(size, weight, tracking), s, 0, 0);
+    return ga.getBoundingBox(0, -1, true).getWidth();
+}
+// Un texte centre verticalement sur cy
+void say(Graphics& g, const String& s, float x, float cy, float size, int weight, Colour c, Justification just = Justification::centredLeft, float tracking = 0.0f) {
+    const Font f = font(size, weight, tracking);
+    GlyphArrangement ga;
+    ga.addLineOfText(f, s, 0, 0);
+    const float w = ga.getBoundingBox(0, -1, true).getWidth();
+    float x0 = x;
+    if (just.testFlags(Justification::horizontallyCentred)) x0 = x - w / 2;
+    if (just.testFlags(Justification::right)) x0 = x - w;
+    const float base = cy + f.getAscent() * 0.36f;
+    Path p;
+    ga.createPath(p);
+    g.setColour(c);
+    g.fillPath(p, AffineTransform::translation(x0, base));
+}
+void label(Graphics& g, const String& s, float cx, float cy, Colour c = col::silk, float size = 9.5f) { say(g, s, cx, cy, size, 700, c, Justification::horizontallyCentred, 0.16f); }
 
-juce::RangedAudioParameter& P(MMHellProcessor& p, const char* id) { return *p.apvts.getParameter(id); }
+float gS = 2.0f; // pixels par unite logique pour les images (fixe avant chaque dessin)
 
-// Les pictogrammes des formes du LFO, sur les touches
-void shapeIcon(juce::Graphics& g, int i, juce::Rectangle<float> r) {
-    juce::Path p;
-    const float x0 = r.getX(), x1 = r.getRight(), y0 = r.getY(), y1 = r.getBottom(), ym = r.getCentreY();
-    if (i == 0) {
-        p.startNewSubPath(x0, ym);
-        for (int k = 1; k <= 24; ++k) {
-            const float t = k / 24.f;
-            p.lineTo(x0 + t * (x1 - x0), ym - std::sin(t * juce::MathConstants<float>::twoPi) * (ym - y0));
-        }
-    } else if (i == 1) {
-        p.startNewSubPath(x0, y1);
-        p.lineTo(x0 + (x1 - x0) * 0.5f, y0);
-        p.lineTo(x0 + (x1 - x0) * 0.5f, y1);
-        p.lineTo(x1, y0);
-    } else if (i == 2) {
-        p.startNewSubPath(x0, y1);
-        p.lineTo(x0, y0);
-        p.lineTo(x0 + (x1 - x0) * 0.5f, y0);
-        p.lineTo(x0 + (x1 - x0) * 0.5f, y1);
-        p.lineTo(x1, y1);
-        p.lineTo(x1, y0);
+// ---------------------------------------------------------------------------------------------------------------
+// Les knobs Moog (k1, rendu de MM-DECKS) ; le selecteur (sel)
+void knobShadow(Graphics& g, float cx, float cy, float r) {
+    const float rr = r * 1.24f, sx = cx + r * 0.06f, sy = cy + r * 0.16f;
+    ColourGradient grad(Colour(0xb0000000), sx, sy, Colour(0x00000000), sx + rr, sy, true);
+    grad.addColour(0.7, Colour(0x60000000));
+    g.setGradientFill(grad);
+    g.fillEllipse(sx - rr, sy - rr, 2 * rr, 2 * rr);
+}
+inline float knobAngle(float v) { return MathConstants<float>::pi * (-0.75f + 1.5f * v); }
+void knobBig(Graphics& g, float cx, float cy, float r, float v) {
+    knobShadow(g, cx, cy, r);
+    art::drawRotated(g, "k1.png", cx, cy, 288.0f * r / 120.0f, 142.1f, 143.5f, knobAngle(v) - degreesToRadians(30.3f), gS);
+}
+// Les graduations serigraphiees autour d'un knob
+void knobScale(Graphics& g, float cx, float cy, float r, bool centre, int n = 10) {
+    for (int i = 0; i <= n; ++i) {
+        const float a = MathConstants<float>::pi * (-0.75f + 1.5f * static_cast<float>(i) / static_cast<float>(n));
+        const bool ends = i == 0 || i == n, major = ends || (centre && i * 2 == n);
+        const float r0 = r + 4.0f, r1 = r + (major ? 10.0f : 7.0f);
+        g.setColour(major ? Colour(0xffb9b3a8) : Colour(0xff6d6860));
+        g.drawLine(cx + r0 * std::sin(a), cy - r0 * std::cos(a), cx + r1 * std::sin(a), cy - r1 * std::cos(a), major ? 1.5f : 1.1f);
+    }
+}
+// L'anneau d'une modulation autour d'un knob (de v0 a v1, 0..1)
+void ring(Graphics& g, float cx, float cy, float r, float v0, float v1, Colour c = col::amber) {
+    if (std::abs(v1 - v0) < 0.003f) return;
+    const float rr = r + 6.0f;
+    Path p;
+    p.addCentredArc(cx, cy, rr, rr, 0, knobAngle(jmin(v0, v1)), knobAngle(jmax(v0, v1)), true);
+    g.setColour(c.withAlpha(0.25f));
+    g.strokePath(p, PathStrokeType(5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setColour(c);
+    g.strokePath(p, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+// Une touche pilule a LED (comme MM-ARP)
+void pillKey(Graphics& g, Rectangle<float> r, const String& s, bool on, float size = 9.0f, bool hover = false) {
+    const float rad = r.getHeight() * 0.5f;
+    g.setColour(Colour(0x55000000));
+    g.fillRoundedRectangle(r.translated(0, 1.5f).expanded(0.5f), rad);
+    g.setGradientFill(ColourGradient(Colour(hover ? 0xff34312d : 0xff2a2724), r.getX(), r.getY(), Colour(0xff141311), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(Colour(0x1effffff));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 0.8f);
+    const float lx = r.getX() + rad * 0.9f, ly = r.getCentreY();
+    if (on) {
+        g.setColour(col::amber.withAlpha(0.25f));
+        g.fillEllipse(lx - 5, ly - 5, 10, 10);
+        g.setColour(col::amber);
+        g.fillEllipse(lx - 2.4f, ly - 2.4f, 4.8f, 4.8f);
+        g.setColour(Colours::white.withAlpha(0.6f));
+        g.fillEllipse(lx - 1.0f, ly - 1.6f, 1.8f, 1.4f);
     } else {
-        const float lv[5] = {0.3f, 0.9f, 0.1f, 0.65f, 0.4f};
-        p.startNewSubPath(x0, y0 + lv[0] * (y1 - y0));
-        for (int k = 0; k < 5; ++k) {
-            const float xa = x0 + (x1 - x0) * k / 5.f, xb = x0 + (x1 - x0) * (k + 1) / 5.f, y = y0 + lv[k] * (y1 - y0);
-            p.lineTo(xa, y);
-            p.lineTo(xb, y);
+        g.setColour(Colour(0xff0d0c0b));
+        g.fillEllipse(lx - 2.4f, ly - 2.4f, 4.8f, 4.8f);
+    }
+    say(g, s, r.getCentreX() + rad * 0.35f, r.getCentreY(), size, 700, on ? col::silk : col::dim, Justification::horizontallyCentred, 0.12f);
+}
+// Une case d'ecran (texte ambre sur noir)
+void lcdPill(Graphics& g, Rectangle<float> r, const String& s, bool on, float size = 8.5f, bool hover = false) {
+    g.setColour(Colour(0xff050505));
+    g.fillRoundedRectangle(r, 3);
+    g.setColour(on ? col::amber.withAlpha(0.18f) : (hover ? Colour(0x16ffffff) : Colour(0x0affffff)));
+    g.fillRoundedRectangle(r, 3);
+    g.setColour(on ? col::amber : Colour(0x30ffffff));
+    g.drawRoundedRectangle(r.reduced(0.5f), 3, on ? 1.2f : 0.8f);
+    say(g, s, r.getCentreX(), r.getCentreY(), size, 700, on ? col::amberHi : col::dim, Justification::horizontallyCentred, 0.1f);
+}
+// L'inverseur a levier de MM-ARP ; sa LED a droite quand il est leve
+void toggleSwitch(Graphics& g, Rectangle<float> r, bool on) {
+    art::draw(g, "toggle-body.png", r, gS);
+    art::draw(g, on ? "toggle-lever-on.png" : "toggle-lever-off.png", r, gS);
+    const float lx = r.getRight() + 6, ly = r.getCentreY();
+    g.setColour(on ? col::amber.withAlpha(0.25f) : Colours::transparentBlack);
+    g.fillEllipse(lx - 5, ly - 5, 10, 10);
+    g.setColour(on ? col::amber : Colour(0xff0d0c0b));
+    g.fillEllipse(lx - 2.3f, ly - 2.3f, 4.6f, 4.6f);
+}
+// La forme d'onde du LFO dessinee dans r
+Path shapePath(int shape, Rectangle<float> r) {
+    Path p;
+    const float x0 = r.getX(), w = r.getWidth(), cy = r.getCentreY(), h = r.getHeight() * 0.5f;
+    if (shape == 0)
+        for (int i = 0; i <= 32; ++i) {
+            const float t = static_cast<float>(i) / 32.0f, y = cy - h * std::sin(t * MathConstants<float>::twoPi);
+            if (i == 0) p.startNewSubPath(x0, y); else p.lineTo(x0 + w * t, y);
+        }
+    else if (shape == 1) {
+        p.startNewSubPath(x0, cy + h);
+        p.lineTo(x0 + w * 0.5f, cy - h);
+        p.lineTo(x0 + w * 0.5f, cy + h);
+        p.lineTo(x0 + w, cy - h);
+    } else if (shape == 2) {
+        p.startNewSubPath(x0, cy);
+        p.lineTo(x0, cy - h);
+        p.lineTo(x0 + w * 0.5f, cy - h);
+        p.lineTo(x0 + w * 0.5f, cy + h);
+        p.lineTo(x0 + w, cy + h);
+        p.lineTo(x0 + w, cy);
+    } else {
+        const float lv[] = {0.3f, -0.8f, 0.9f, -0.2f, 0.5f, -0.6f};
+        p.startNewSubPath(x0, cy - h * lv[0]);
+        for (int i = 0; i < 6; ++i) {
+            p.lineTo(x0 + w * static_cast<float>(i) / 6.0f, cy - h * lv[i]);
+            p.lineTo(x0 + w * static_cast<float>(i + 1) / 6.0f, cy - h * lv[i]);
         }
     }
-    g.setColour(hl::kSilk.withAlpha(0.8f));
-    g.strokePath(p, juce::PathStrokeType(1.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    return p;
 }
 
-void sectionTitle(juce::Graphics& g, const juce::String& t, float cx, float y) {
-    hl::text(g, t, {cx - 120, y, 240, 14}, hl::font(10.5f, hl::Weight::Semibold, 0.26f), hl::kSilk);
-}
+// Les menus deroulants aux couleurs de la face
+struct MenuLook : public LookAndFeel_V4 {
+    MenuLook() {
+        setColour(PopupMenu::backgroundColourId, Colour(0xff121110));
+        setColour(PopupMenu::textColourId, col::silk);
+        setColour(PopupMenu::headerTextColourId, col::dim);
+        setColour(PopupMenu::highlightedBackgroundColourId, col::amber.withAlpha(0.22f));
+        setColour(PopupMenu::highlightedTextColourId, col::amberHi);
+    }
+    Font getPopupMenuFont() override { return font(14.0f, 700, 0.06f); }
+    void drawPopupMenuBackground(Graphics& g, int w, int h) override {
+        g.fillAll(findColour(PopupMenu::backgroundColourId));
+        g.setColour(Colour(0x30ffffff));
+        g.drawRect(0, 0, w, h, 1);
+    }
+};
 
+String S(const std::string& s) { return String(s); }
+// Une frequence courte pour une echelle : "30", "1.2K"
+String shortHz(double hz) {
+    const double a = std::fabs(hz);
+    return a >= 1000 ? String(a / 1000, a >= 9950 ? 0 : 1) + "K" : String(roundToInt(a));
+}
 } // namespace
 
-/* ------------------------------------------------------------------ le fond ------------------------------------------------------------------ */
+// =================================================================================================================
+class Face : public Component {
+public:
+    explicit Face(MMHellProcessor& p) : proc(p) {
+        setOpaque(true);
+        setLookAndFeel(&look);
+        buildControls();
+        resolve();
+        loadLogo();
+        scopeHist.fill(0.0f);
+    }
+    ~Face() override { setLookAndFeel(nullptr); }
 
-void MMHellEditor::Panel::paint(juce::Graphics& g) {
-    const float phys = hl::physicalScale(g);
-    const auto look = hl::SharedLook()->state();
-    const auto& img = bg.get(W, H, phys, [look](juce::Graphics& b) {
-        hl::paintPanel(b, {0, 0, W, H}, look);
-        // l'en-tete : le wordmark et le nom, comme la face du MM-ARP
-        // v1.2 (Mika : "les logos a utiliser pour toutes les machines") : le logo MAUDITE / MACHINE sur deux lignes, puis le
-        // nom de la machine en Montserrat Bold serre, la ligne de firmware dessous
-        hl::drawLogo(b, hl::Logo::Stack, {88, 20, 148, 33}, hl::kSilk.withAlpha(0.95f), juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
-        hl::text(b, "MM-HELL", {252, 13, 220, 34}, hl::nameFont(29.f), juce::Colour(0xfff3eee6), juce::Justification::centredLeft);
-        hl::text(b, "FIRMWARE V." MMHELL_VERSION " / 2026", {254, 47, 200, 10}, hl::font(6.5f, hl::Weight::Semibold, 0.24f), hl::kSilkDim,
-                 juce::Justification::centredLeft);
-        // le M, la ou il y a de la place : en haut a gauche du FREQUENCY SHIFTER
-        hl::drawLogo(b, hl::Logo::Mark, {kShiftX0 + 18, kTop + 28, 38, 33}, hl::kSilk.withAlpha(0.8f), juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yTop);
-        // les cadres : les titres, les filets entre eux
-        sectionTitle(b, "DELAY", (kDelayX0 + kDelayX1) / 2, kTop + 4);
-        sectionTitle(b, "FREQUENCY SHIFTER", (kShiftX0 + kShiftX1) / 2, kTop + 4);
-        sectionTitle(b, "HELL", (kHellX0 + kHellX1) / 2 - 6, kTop + 4);
-        sectionTitle(b, "LFO", 500, kLfoY0 + 2);
-        b.setColour(hl::kLine);
-        for (float x : {(kDelayX1 + kShiftX0) / 2, (kShiftX1 + kHellX0) / 2}) b.fillRect(x, kTop + 2, 1.f, kBottom - kTop - 4);
-        b.fillRect(kDelayX0, kLfoY0 - 6, kHellX1 - kDelayX0, 1.f);
-        b.fillRect(kDelayX0, kInfoY - 3, kHellX1 - kDelayX0, 1.f);
-        b.setColour(juce::Colours::black.withAlpha(0.35f));
-        for (float x : {(kDelayX1 + kShiftX0) / 2 + 1, (kShiftX1 + kHellX0) / 2 + 1}) b.fillRect(x, kTop + 2, 1.f, kBottom - kTop - 4);
-        b.fillRect(kDelayX0, kLfoY0 - 5, kHellX1 - kDelayX0, 1.f);
-        // IN THE LOOP, entre deux filets
-        {
-            const float y = 314, cx = (kDelayX0 + kDelayX1) / 2;
-            hl::text(b, "IN THE LOOP", {cx - 60, y - 5, 120, 10}, hl::font(7.5f, hl::Weight::Bold, 0.24f), hl::kSilkDim);
-            b.setColour(hl::kLine);
-            b.fillRect(kDelayX0 + 12, y, cx - 48 - (kDelayX0 + 12), 1.f);
-            b.fillRect(cx + 48, y, kDelayX1 - 12 - (cx + 48), 1.f);
-        }
-        // SIDEBAND : la modulation en anneau au centre de sa course
-        hl::text(b, "R.M.", {346, 172, 40, 9}, hl::font(6.5f, hl::Weight::Semibold, 0.1f), hl::kSilkDim);
-    });
-    g.setOpacity(1.f);
-    g.drawImage(img, juce::Rectangle<float>(0, 0, W, H));
-}
-
-void MMHellEditor::Burger::paint(juce::Graphics& g) {
-    const auto b = getLocalBounds().toFloat().reduced(1);
-    const bool hot = isMouseOver() || open;
-    // une petite touche sombre encastree, trois traits de serigraphie (l'accent quand le menu est ouvert ou survole)
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillRoundedRectangle(b.translated(0, 1), 4);
-    juce::ColourGradient cg(juce::Colour(0xff1d1b1a), 0, b.getY(), juce::Colour(0xff0e0d0c), 0, b.getBottom(), false);
-    g.setGradientFill(cg);
-    g.fillRoundedRectangle(b, 4);
-    g.setColour(juce::Colours::white.withAlpha(hot ? 0.16f : 0.09f));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4, 1);
-    g.setColour(hot ? hl::accent() : hl::kSilk);
-    const float w = 14, x = b.getCentreX() - w / 2;
-    for (int i = -1; i <= 1; ++i) g.fillRoundedRectangle(x, b.getCentreY() + i * 4.5f - 0.75f, w, 1.5f, 0.75f);
-}
-
-void MMHellEditor::ShiftValue::paint(juce::Graphics& g) {
-    const auto b = getLocalBounds().toFloat();
-    const auto f = hl::font(15.f, hl::Weight::Bold, 0.08f);
-    hl::text(g, value, b.withHeight(20).translated(0, 0.6f), f, hl::accent().withAlpha(0.3f));
-    hl::text(g, value, b.withHeight(20), f, hl::accent());
-    hl::text(g, line, b.withTrimmedTop(21).withHeight(10), hl::font(6.8f, hl::Weight::Semibold, 0.2f), hl::kSilkDim);
-}
-
-void MMHellEditor::Info::paint(juce::Graphics& g) {
-    auto b = getLocalBounds().toFloat();
-    const auto tf = hl::font(8.5f, hl::Weight::Bold, 0.18f), vf = hl::font(8.5f, hl::Weight::Bold, 0.08f), hf = hl::font(8.f, hl::Weight::Medium, 0.03f);
-    float x = b.getX();
-    const auto put = [&](const juce::String& s, const juce::Font& f, juce::Colour c, float gap) {
-        if (s.isEmpty()) return;
-        const float w = juce::GlyphArrangement::getStringWidth(f, s) + 2;
-        hl::text(g, s, {x, b.getY(), w, b.getHeight()}, f, c, juce::Justification::centredLeft);
-        x += w + gap;
+    // ---------------------------------------------------------------------------------------------------------
+    enum class Kind { Knob, Toggle, Key, ChoiceValue, BoolPill, Shape };
+    struct Ctl {
+        Kind kind;
+        std::function<String()> pid;
+        Point<float> c;
+        float r = 0;
+        Rectangle<float> hit;
+        String name;
+        int value = 0;
+        std::function<String(float)> fmt;
+        bool centre = false;
+        String lo, hi; // les mots aux bouts de course
+        RangedAudioParameter* prm = nullptr;
+        float last = -1.0f;
+        std::function<bool()> dim;
+        Rectangle<float> area;
     };
-    // le M de Maudite Machine au bout de la bande, le tempo et la note a sa gauche
-    const float mw = 18;
-    hl::drawLogo(g, hl::Logo::Mark, {b.getRight() - mw, b.getCentreY() - 7.5f, mw, 15}, hl::kSilk.withAlpha(0.8f), juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid);
-    const float sw = (status.isEmpty() ? 0 : juce::GlyphArrangement::getStringWidth(vf, status) + 16) + mw + 12;
-    hl::text(g, status, b.withTrimmedLeft(b.getWidth() - sw).withTrimmedRight(mw + 12), hl::font(7.5f, hl::Weight::Semibold, 0.14f), hl::kSilkDim,
-             juce::Justification::centredRight);
-    put(title, tf, hl::kSilk, 10);
-    put(value, vf, hl::accent(), 14);
-    hl::text(g, help, {x, b.getY(), b.getRight() - sw - x - 8, b.getHeight()}, hf, hl::kSilk.withAlpha(0.62f), juce::Justification::centredLeft);
+    std::vector<Ctl> ctls;
+    MenuLook look;
+
+    float value(const String& id) const { return proc.apvts.getRawParameterValue(id)->load(); }
+    bool on(const char* id) const { return value(id) >= 0.5f; }
+    int ix(const char* id) const { return roundToInt(value(id)); }
+    RangedAudioParameter* param(const String& id) const { return proc.apvts.getParameter(id); }
+
+    static Rectangle<float> sectionOf(Point<float> p) {
+        for (auto& s : kSections)
+            if (s.contains(p)) return s;
+        return {};
+    }
+    Ctl& addKnob(std::function<String()> pid, float cx, float cy, float r, const String& name, std::function<String(float)> fmt, bool centre = false,
+                 const String& lo = {}, const String& hi = {}, std::function<bool()> dim = {}) {
+        Ctl c{Kind::Knob, std::move(pid), {cx, cy}, r, Rectangle<float>(cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12), name, 0, std::move(fmt), centre, lo, hi};
+        c.dim = std::move(dim);
+        c.area = sectionOf(c.c);
+        ctls.push_back(std::move(c));
+        return ctls.back();
+    }
+    void addPill(Kind k, const String& id, Rectangle<float> r, const String& name, int v = 0, std::function<bool()> dim = {}) {
+        Ctl c{k, [p = id] { return p; }, r.getCentre(), 0, r, name, v};
+        c.dim = std::move(dim);
+        c.area = sectionOf(c.c);
+        ctls.push_back(std::move(c));
+    }
+    void addToggle(const String& id, Point<float> centre, const String& name) {
+        Ctl c{Kind::Toggle, [p = id] { return p; }, centre, 0, Rectangle<float>(66, 30).withCentre(centre), name};
+        c.area = sectionOf(c.c);
+        ctls.push_back(std::move(c));
+    }
+
+    static auto fixed(const char* s) {
+        return [p = String(s)] { return p; };
+    }
+    std::function<String(float)> txt(std::string (*f)(double)) {
+        return [f](float v) { return S(f(static_cast<double>(v))); };
+    }
+
+    void buildControls() {
+        namespace t = mmhell::text;
+        // --- DELAY ---
+        addPill(Kind::BoolPill, pid::sync, {200, 289, 78, 24}, "SYNC");
+        addPill(Kind::BoolPill, pid::cross, {284, 289, 78, 24}, "CROSS");
+        addKnob([this] { return String(on(pid::sync) ? pid::note : pid::time); }, 140, 372, 42, "TIME", [this](float) { return timeText(); });
+        addKnob(fixed(pid::feedback), 300, 372, 42, "FEEDBACK", txt(t::percent), false, "0", "100");
+        // --- FREQUENCY SHIFTER ---
+        for (int i = 0; i < 4; ++i) addPill(Kind::ChoiceValue, pid::range, {600 + 56.0f * static_cast<float>(i), 289, 52, 22}, mmhell::kRangeNames[i], i);
+        addKnob(fixed(pid::shift), 640, 404, 56, "SHIFT", [this](float v) { return S(t::shift(v, ix(pid::range))); }, true);
+        addKnob(fixed(pid::sideband), 474, 350, 28, "SIDEBAND", txt(t::sideband), true, "DOWN", "UP");
+        addKnob(fixed(pid::phase), 474, 452, 28, "PHASE", txt(t::phase), false, String::fromUTF8("0\xC2\xB0"), String::fromUTF8("360\xC2\xB0"));
+        addKnob(fixed(pid::spread), 806, 350, 28, "SPREAD", txt(t::percent), false, "0", "FULL");
+        addToggle(pid::antiRefl, {800, 446}, "ANTI REFL");
+        // --- OUTPUT ---
+        addKnob(fixed(pid::mix), 975, 386, 46, "MIX", txt(t::mix), false, "DRY", "WET");
+        addKnob(fixed(pid::in), 1104, 350, 24, "INPUT", txt(t::db), true);
+        addKnob(fixed(pid::out), 1176, 350, 24, "OUTPUT", txt(t::db), true);
+        {
+            Ctl c{Kind::Key, fixed(pid::freeze), {1140, 450}, 0, Rectangle<float>(1084, 428, 112, 42), "FREEZE"};
+            c.area = kOutput;
+            ctls.push_back(c);
+        }
+        // --- IN THE LOOP ---
+        addKnob(fixed(pid::hp), 140, 616, 34, "HIGH-PASS", txt(t::hp), false, "OFF", "4K");
+        addKnob(fixed(pid::lp), 300, 616, 34, "LOW-PASS", txt(t::lp), false, "300", "OFF");
+        addKnob(fixed(pid::smear), 140, 730, 34, "SMEAR", txt(t::percent), false, "0", "FULL");
+        addKnob(fixed(pid::drive), 300, 730, 34, "DRIVE", txt(t::percent), false, "CLEAN", "HOT");
+        // --- LFO ---
+        for (int i = 0; i < 4; ++i) addPill(Kind::Shape, pid::lfoShape, {418 + 55.0f * static_cast<float>(i), 682, 50, 30}, mmhell::kShapeNames[i], i);
+        addKnob([this] { return String(on(pid::lfoSync) ? pid::lfoNote : pid::lfoRate); }, 706, 614, 32, "RATE",
+                [this](float v) { return on(pid::lfoSync) ? String(mmhell::kLfoNoteNames[jlimit(0, mmhell::kLfoNotes - 1, roundToInt(v))]) : S(t::lfoRate(v)); });
+        addKnob(fixed(pid::lfoAmt), 818, 614, 32, "AMOUNT", txt(t::bipolar), true, "-", "+");
+        addPill(Kind::BoolPill, pid::lfoSync, {662, 686, 88, 24}, "SYNC");
+        addPill(Kind::BoolPill, pid::lfoStereo, {774, 686, 88, 24}, "STEREO");
+        for (int i = 0; i < 4; ++i) addPill(Kind::ChoiceValue, pid::lfoTarget, {478 + 96.0f * static_cast<float>(i), 744, 90, 26}, mmhell::kTargetNames[i], i);
+        // --- DYNAMICS ---
+        addKnob(fixed(pid::duck), 970, 616, 34, "DUCK", txt(t::percent), false, "OFF", "FULL");
+        addKnob(fixed(pid::duckRel), 1140, 616, 34, "RELEASE", txt(t::ms), false, "20", "2K", [this] { return value(pid::duck) < 0.005f; });
+        addKnob(fixed(pid::env), 970, 730, 34, "ENV > SHIFT", txt(t::bipolar), true, "-", "+");
+        addKnob(fixed(pid::width), 1140, 730, 34, "WIDTH", txt(t::width), true, "MONO", "200");
+    }
+
+    void resolve() {
+        for (auto& c : ctls) {
+            c.prm = param(c.pid());
+            c.last = -1.0f;
+        }
+    }
+
+    void loadLogo() {
+        for (int i = 0; i < ArtData::namedResourceListSize; ++i)
+            if (String(ArtData::originalFilenames[i]) == "wordmark.svg") {
+                int size = 0;
+                if (auto* data = ArtData::getNamedResource(ArtData::namedResourceList[i], size)) wordmark = Drawable::createFromImageData(data, static_cast<size_t>(size));
+            }
+    }
+
+    String timeText() const {
+        const auto p = proc.patch();
+        if (p.sync) return mmhell::kNoteNames[jlimit(0, mmhell::kNotes - 1, p.note)];
+        return S(mmhell::text::time(p.time));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    float currentScale() const {
+        const float t = std::sqrt(std::abs(getTransform().getDeterminant()));
+        float disp = 1.0f;
+        if (auto* top = getTopLevelComponent())
+            if (auto* peer = top->getPeer()) disp = static_cast<float>(peer->getPlatformScaleFactor());
+        if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay()) disp = jmax(disp, static_cast<float>(d->scale));
+        return jmax(0.25f, t * disp * forcedScale);
+    }
+    float forcedScale = 1.0f;
+
+    static void sectionTitle(Graphics& g, Rectangle<float> r, const String& s) { say(g, s, r.getX() + 16, r.getY() + 18, 11, 700, col::amberHi, Justification::centredLeft, 0.16f); }
+
+    void renderBackground() {
+        bgScale = currentScale();
+        background = Image(Image::RGB, roundToInt(static_cast<float>(getWidth()) * bgScale), roundToInt(static_cast<float>(getHeight()) * bgScale), false);
+        Graphics g(background);
+        g.addTransform(AffineTransform::scale(bgScale));
+        gS = bgScale;
+        art::draw(g, "panel.jpg", {0, 0, static_cast<float>(getWidth()), static_cast<float>(getHeight())}, gS);
+        if (wordmark != nullptr) {
+            const float h = 14.0f, w = h * 972.0f / 57.0f;
+            Image m(Image::ARGB, roundToInt(w * bgScale), roundToInt(h * bgScale), true);
+            {
+                Graphics mg(m);
+                wordmark->drawWithin(mg, Rectangle<float>(0, 0, w * bgScale, h * bgScale), RectanglePlacement::stretchToFit, 1.0f);
+            }
+            g.setColour(col::silk);
+            g.drawImage(m, Rectangle<float>(66, 23, w, h), RectanglePlacement::stretchToFit, true);
+        }
+        say(g, "MM-HELL", 322, 30, 19, 600, col::silk, Justification::centredLeft, 0.14f);
+        say(g, "FIRMWARE V." + String(MMHELL_VERSION_STR) + " / 2026", 1226, 41, 7.0f, 700, col::faint, Justification::right, 0.18f);
+
+        sectionTitle(g, kDelay, "DELAY");
+        sectionTitle(g, kShifter, "FREQUENCY SHIFTER");
+        sectionTitle(g, kOutput, "OUTPUT");
+        sectionTitle(g, kLoop, "IN THE LOOP");
+        sectionTitle(g, kLfo, "LFO");
+        sectionTitle(g, kDyn, "DYNAMICS");
+        say(g, "RANGE", 592, 300, 8.0f, 700, col::dim, Justification::right, 0.18f);
+        say(g, "SHAPE", 418, 724, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+        say(g, "TARGET", 418, 757, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+
+        // graduations et bouts de course
+        for (auto& c : ctls)
+            if (c.kind == Kind::Knob) {
+                if (c.name == "SHIFT") continue;
+                knobScale(g, c.c.x, c.c.y, c.r, c.centre, c.r >= 38 ? 10 : 8);
+                if (c.lo.isNotEmpty()) {
+                    const float a0 = knobAngle(0), a1 = knobAngle(1), rr = c.r + 15.0f;
+                    say(g, c.lo, c.c.x + rr * std::sin(a0) - 2, c.c.y - rr * std::cos(a0) + 4, 7.0f, 700, col::faint.brighter(0.5f), Justification::right, 0.1f);
+                    say(g, c.hi, c.c.x + rr * std::sin(a1) + 2, c.c.y - rr * std::cos(a1) + 4, 7.0f, 700, col::faint.brighter(0.5f), Justification::centredLeft, 0.1f);
+                }
+            }
+        // l'aide sous l'ecran
+        {
+            float x = 66;
+            auto part = [&](const String& s, Colour c) {
+                say(g, s, x, 270, 8.0f, 700, c, Justification::centredLeft, 0.14f);
+                x += textWidth(s, 8.0f, 700, 0.14f) + 4;
+            };
+            part("DRAG THE MAP UP / DOWN:", col::dim);
+            part("SHIFT", col::silk);
+            part("   DOUBLE-CLICK THE MAP:", col::dim);
+            part("FREEZE", col::silk);
+            part("   DOUBLE-CLICK A KNOB:", col::dim);
+            part("RESET", col::silk);
+            part("   SHIFT + DRAG:", col::dim);
+            part("FINE", col::silk);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    void paint(Graphics& g) override {
+        if (background.isNull() || std::abs(bgScale - currentScale()) > 0.001f) renderBackground();
+        gS = bgScale;
+        const auto clip = g.getClipBounds().toFloat();
+        g.drawImage(background, getLocalBounds().toFloat());
+        if (clip.intersects(kHeaderLive.getUnion(kPreset.expanded(4)))) paintHeader(g);
+        if (clip.intersects(kMap)) paintMap(g);
+        if (clip.intersects(kDelay)) paintDelayExtras(g);
+        if (clip.intersects(kShifter)) paintShifterScale(g);
+        if (clip.intersects(kScope)) paintScope(g);
+        for (int i = 0; i < static_cast<int>(ctls.size()); ++i)
+            if (clip.intersects(ctls[static_cast<size_t>(i)].hit.expanded(16, 28))) paintCtl(g, i);
+    }
+
+    // --- l'en-tete ---
+    int shownMatch = -2, shownLast = -2;
+    void paintHeader(Graphics& g) {
+        const auto pr = kPreset;
+        g.setColour(Colour(0x2affffff));
+        g.drawRoundedRectangle(pr.translated(0, 1).expanded(0.6f), 5, 1);
+        g.setColour(col::screen);
+        g.fillRoundedRectangle(pr, 5);
+        say(g, "<", pr.getX() + 14, pr.getCentreY(), 13, 700, hoverZone == 1 ? col::amberHi : col::dim, Justification::horizontallyCentred);
+        say(g, ">", pr.getRight() - 14, pr.getCentreY(), 13, 700, hoverZone == 2 ? col::amberHi : col::dim, Justification::horizontallyCentred);
+        const auto& bank = mmhell::factory();
+        const int n = static_cast<int>(bank.size());
+        shownMatch = match;
+        shownLast = proc.lastProgram();
+        const bool known = match >= 0 && match < n;
+        const int idx = known ? match : jlimit(0, n - 1, shownLast);
+        const String top = known ? String(match + 1).paddedLeft('0', 2) + " / " + String(n) + "   " + S(bank[static_cast<size_t>(idx)].bank) : "EDITED FROM";
+        say(g, top, pr.getCentreX(), pr.getY() + 10, 7.0f, 700, col::dim, Justification::horizontallyCentred, 0.22f);
+        const String name = S(bank[static_cast<size_t>(idx)].name) + (known ? "" : " *");
+        say(g, name, pr.getCentreX(), pr.getY() + 25, 12.5f, 700, hoverZone == 3 ? col::amberHi : col::amber, Justification::horizontallyCentred, 0.12f);
+        // le tempo de l'hote, la note MIDI recue (RANGE MIDI)
+        const auto tb = kTempo;
+        g.setColour(Colour(0x2affffff));
+        g.drawRoundedRectangle(tb.translated(0, 1).expanded(0.6f), 5, 1);
+        g.setColour(col::screen);
+        g.fillRoundedRectangle(tb, 5);
+        drawnBpm = static_cast<float>(proc.bpm());
+        say(g, String(drawnBpm, 1), tb.getX() + 48, tb.getCentreY(), 11, 700, col::amber, Justification::right, 0.1f);
+        say(g, "BPM", tb.getX() + 53, tb.getCentreY(), 7.5f, 700, col::dim, Justification::centredLeft, 0.2f);
+        drawnNote = proc.noteHz();
+        const String note = drawnNote > 0 ? S(mmhell::text::noteName(drawnNote)) : String("--");
+        say(g, "NOTE", tb.getX() + 98, tb.getCentreY(), 7.5f, 700, col::dim, Justification::centredLeft, 0.2f);
+        say(g, note, tb.getRight() - 12, tb.getCentreY(), 11, 700, drawnNote > 0 ? col::amber : col::faint, Justification::right, 0.1f);
+        const float cpu = proc.meters.cpu.load();
+        say(g, "CPU " + String(cpu * 100.0f, 1) + " %", 1226, 23, 7.5f, 700, col::dim, Justification::right, 0.14f);
+    }
+
+    // --- la SPIRAL MAP ----------------------------------------------------------------------------------
+    struct Dot {
+        int k;
+        double hz, amp;
+        int chain;
+        bool folded;
+    };
+    std::vector<Dot> dots;
+    double hpHz = 0, lpHz = 0, f0 = 440, shownShift = 0, delayS = 0.375, delayR = 0.375;
+    bool spreadOn = false, foldedAny = false;
+    String head, foot;
+
+    // Les repetitions d'un son de reference (la note MIDI, sinon un La 440) : le decalage du moment (LFO et ENV
+    // compris), les deux bandes, ce que les filtres retirent, ce qui se replie sous 0 Hz
+    void computeDots() {
+        const auto p = proc.patch();
+        const double bpm = proc.bpm(), noteHz = proc.noteHz();
+        const auto st = mmhell::settingsOf(p, 1, bpm, noteHz);
+        const float lfo = proc.lfo();
+        const double lv = std::isnan(lfo) ? 0.0 : static_cast<double>(lfo);
+        const double a = st.lfoAmt;
+        double sL = st.shiftHz + (st.lfoTarget == 0 ? 400.0 * a * std::fabs(a) * lv : 0.0) + st.envDepthHz * proc.meters.env.load();
+        shownShift = sL;
+        const double spread = jlimit(0.0, 1.0, p.spread);
+        const double sR = st.shiftHz * (1 - 2 * spread) + (sL - st.shiftHz);
+        const double up = jlimit(0.0, 1.0, p.sideband);
+        const double gUp = std::min(1.0, 2 * up), gDown = std::min(1.0, 2 * (1 - up));
+        const double norm = 1.0 / std::max(1.0, gUp + gDown);
+        const double wUp = gUp * norm, wDown = gDown * norm;
+        hpHz = st.hpHz;
+        lpHz = st.lpHz;
+        if (st.lfoTarget == 2 && a != 0) lpHz = std::min(20000.0, std::max(60.0, (lpHz > 0 ? lpHz : 20000.0) * std::pow(2.0, 3 * a * lv)));
+        f0 = noteHz > 0 ? noteHz : 440.0;
+        const double fr = proc.meters.freeze.load();
+        const double fb = jlimit(0.0, 1.0, p.feedback + (1 - p.feedback) * fr);
+        spreadOn = std::abs(sR - sL) > 0.05;
+        foldedAny = false;
+        dots.clear();
+        const auto filt = [&](double f) {
+            double gn = 1;
+            if (hpHz > 0) {
+                const double x = std::pow(f / hpHz, 2);
+                gn *= x / std::sqrt(1 + x * x);
+            }
+            if (lpHz > 0) {
+                const double x = std::pow(f / lpHz, 2);
+                gn *= 1 / std::sqrt(1 + x * x);
+            }
+            return f > 20000 ? 0.0 : gn;
+        };
+        using Comps = std::map<long, std::pair<double, bool>>;
+        const auto pass = [&](const Comps& in, double sh) {
+            Comps out;
+            const bool down = (sh > 0 && gDown > 0) || (sh < 0 && gUp > 0);
+            for (const auto& [key, ab] : in) {
+                const double f = static_cast<double>(key) / 4.0;
+                double am = ab.first;
+                if (p.antiRefl && down && std::fabs(sh) > 5) {
+                    const double x = std::pow(f / (1.2 * std::fabs(sh)), 2);
+                    const double h = x / std::sqrt(1 + x * x);
+                    am *= h * h;
+                }
+                for (int band = 0; band < 2; ++band) {
+                    const double w = band == 0 ? wUp : wDown;
+                    if (w <= 0) continue;
+                    double nf = band == 0 ? f + sh : f - sh;
+                    bool fold = ab.second;
+                    if (nf < 0) {
+                        nf = -nf;
+                        fold = true;
+                    }
+                    const double na = am * w * filt(nf);
+                    if (na < 0.004) continue;
+                    auto& slot = out[std::lround(nf * 4)];
+                    slot.first = std::sqrt(slot.first * slot.first + na * na);
+                    slot.second = slot.second || fold;
+                }
+            }
+            if (out.size() > 40) {
+                std::vector<std::pair<long, std::pair<double, bool>>> v(out.begin(), out.end());
+                std::nth_element(v.begin(), v.begin() + 40, v.end(), [](const auto& x, const auto& y) { return x.second.first > y.second.first; });
+                v.resize(40);
+                out = Comps(v.begin(), v.end());
+            }
+            return out;
+        };
+        for (int chain = 0; chain < (spreadOn || p.cross ? 2 : 1); ++chain) {
+            Comps comps{{std::lround(f0 * 4), {1.0, false}}};
+            for (int k = 1; k <= K; ++k) {
+                const int ch = p.cross ? (chain + k - 1) % 2 : chain;
+                comps = pass(comps, ch == 0 ? sL : sR);
+                const double lvl = std::pow(fb, k - 1);
+                for (const auto& [key, ab] : comps) {
+                    const double am = ab.first * lvl;
+                    if (am < 0.012) continue;
+                    dots.push_back({k, static_cast<double>(key) / 4.0, std::min(1.0, am), chain, ab.second});
+                    foldedAny = foldedAny || ab.second;
+                }
+                if (fb <= 0) break;
+            }
+        }
+        delayS = mmhell::delaySeconds(p, bpm);
+        delayR = delayS + 0.023 * spread;
+        const String t = p.sync ? String(mmhell::kNoteNames[jlimit(0, mmhell::kNotes - 1, p.note)]) + "  " + String(roundToInt(delayS * 1000)) + " MS" : S(mmhell::text::time(p.time));
+        head = t;
+        const double aa = std::fabs(a);
+        if (aa < 0.005)
+            foot = {};
+        else if (p.lfoTarget == 0)
+            foot = "LFO  +/- " + String(roundToInt(400 * aa * aa)) + " HZ ON THE SHIFT";
+        else if (p.lfoTarget == 1)
+            foot = "LFO  +/- " + String(roundToInt(180 * aa)) + String::fromUTF8("\xC2\xB0") + " ON THE PHASE";
+        else if (p.lfoTarget == 2)
+            foot = "LFO  +/- " + String(3 * aa, 1) + " OCT ON THE LOW-PASS";
+        else
+            foot = "LFO  +/- " + String(roundToInt(25 * aa)) + " % ON THE DELAY";
+    }
+
+    // l'echelle des frequences suit les repetitions (au moins deux octaves) : un petit decalage se voit aussi
+    double zLo = 25, zHi = 18000, zLoT = 25, zHiT = 18000;
+    void zoomTarget() {
+        double lo = f0, hi = f0;
+        for (const auto& d : dots)
+            if (d.amp > 0.03) {
+                lo = std::min(lo, d.hz);
+                hi = std::max(hi, d.hz);
+            }
+        lo = std::max(20.0, lo / 1.4);
+        hi = std::min(20000.0, hi * 1.4);
+        const double minRatio = 4.0;
+        if (hi / lo < minRatio) {
+            const double c = std::sqrt(lo * hi), k = std::sqrt(minRatio);
+            lo = c / k;
+            hi = c * k;
+            if (lo < 20) { hi *= 20 / lo; lo = 20; }
+            if (hi > 20000) { lo *= 20000 / hi; hi = 20000; }
+        }
+        zLoT = lo;
+        zHiT = hi;
+    }
+    void zoomStep(float a) {
+        zLo = std::exp(std::log(zLo) + (std::log(zLoT) - std::log(zLo)) * a);
+        zHi = std::exp(std::log(zHi) + (std::log(zHiT) - std::log(zHi)) * a);
+    }
+    float yOfHz(double f) const {
+        const double fLo = zLo, fHi = zHi;
+        const double t = std::log(std::max(fLo, std::min(fHi, f)) / fLo) / std::log(fHi / fLo);
+        return kPlot.getBottom() - static_cast<float>(t) * kPlot.getHeight();
+    }
+    float xOfK(float k) const { return kPlot.getX() + kPlot.getWidth() * (k + 0.5f) / static_cast<float>(K + 1); }
+
+    // Le temps ecoule depuis le dernier coup de l'entree (s), -1 s'il n'y en a pas eu
+    float playTime() const {
+        const auto& m = proc.meters;
+        if (m.onsetCount.load() <= 0) return -1.0f;
+        const double fs = jmax(1000.0, m.sampleRate.load());
+        return jmax(0.0f, static_cast<float>(static_cast<double>(m.now.load() - m.onsetAt.load()) / fs));
+    }
+
+    void paintMap(Graphics& g) {
+        const auto p = proc.patch();
+        const auto& m = proc.meters;
+        // l'en-tete de l'ecran
+        {
+            float x = kMap.getX() + 116;
+            auto chip = [&](const String& k, const String& v, Colour c) {
+                if (k.isNotEmpty()) {
+                    say(g, k, x, 85, 8.0f, 700, col::faint.brighter(0.4f), Justification::centredLeft, 0.16f);
+                    x += textWidth(k, 8.0f, 700, 0.16f) + 6;
+                }
+                say(g, v, x, 85, 10.0f, 700, c, Justification::centredLeft, 0.1f);
+                x += textWidth(v, 10.0f, 700, 0.1f) + 22;
+            };
+            chip("TIME", head, col::amberHi);
+            chip("SHIFT", S(mmhell::text::hz(shownShift)) + " / REPEAT", col::amberHi);
+            chip("FEEDBACK", String(roundToInt(p.feedback * 100)) + " %", col::silk);
+            chip("RANGE", mmhell::kRangeNames[jlimit(0, 3, p.range)], col::silk);
+            chip("SIDEBAND", S(mmhell::text::sideband(p.sideband)), col::silk);
+            if (p.cross) chip("", "CROSS", col::amber);
+            if (p.drive > 0.005) chip("DRIVE", String(roundToInt(p.drive * 100)) + " %", col::amber);
+        }
+        say(g, "SPIRAL MAP", kMap.getX() + 18, 85, 9.0f, 700, col::dim, Justification::centredLeft, 0.22f);
+        Graphics::ScopedSaveState ss(g);
+        g.reduceClipRegion(kMap.reduced(2).toNearestInt());
+        // les filtres de la boucle : ce qu'ils retirent, assombri
+        if (hpHz > zLo) {
+            const float y = yOfHz(hpHz);
+            g.setColour(Colours::black.withAlpha(0.5f));
+            g.fillRect(kPlot.withTop(y));
+            g.setColour(col::silk.withAlpha(0.25f));
+            g.fillRect(kPlot.getX(), y, kPlot.getWidth(), 1.0f);
+            say(g, "HIGH-PASS", kPlot.getRight() - 4, y + 8, 7.0f, 700, col::dim, Justification::right, 0.16f);
+        }
+        if (lpHz > 0 && lpHz < zHi) {
+            const float y = yOfHz(lpHz);
+            g.setColour(Colours::black.withAlpha(0.5f));
+            g.fillRect(kPlot.withBottom(y));
+            g.setColour(col::silk.withAlpha(0.25f));
+            g.fillRect(kPlot.getX(), y, kPlot.getWidth(), 1.0f);
+            say(g, "LOW-PASS", kPlot.getRight() - 4, y - 7, 7.0f, 700, col::dim, Justification::right, 0.16f);
+        }
+        // la grille : les frequences (1-2-5, plus fin quand l'echelle se resserre), les repetitions
+        {
+            const bool tight = zHi / zLo < 12;
+            const double steps[] = {1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8};
+            float lastY = 1e9f;
+            for (double dec = 10; dec <= 10000; dec *= 10)
+                for (double m : steps) {
+                    const double f = dec * m;
+                    if (f < zLo || f > zHi) continue;
+                    const bool major = m == 1;
+                    const bool mid = m == 2 || m == 5;
+                    if (!tight && !major && !mid) continue;
+                    const float y = yOfHz(f);
+                    g.setColour(Colour(major ? 0x16ffffff : 0x08ffffff));
+                    g.fillRect(kPlot.getX(), y, kPlot.getWidth(), 1.0f);
+                    if (std::abs(lastY - y) >= 11.0f) {
+                        say(g, f >= 1000 ? String(f / 1000, std::fmod(f, 1000) == 0 ? 0 : 1) + "K" : String(roundToInt(f)), kPlot.getX() - 8, y, 7.0f, 700,
+                            major ? col::dim : col::faint.brighter(0.3f), Justification::right, 0.08f);
+                        lastY = y;
+                    }
+                }
+        }
+        const float playT = playTime();
+        const float tEnd = static_cast<float>(delayS) * (static_cast<float>(K) + 0.5f);
+        auto flashAt = [&](double t) { return playT >= static_cast<float>(t) ? jlimit(0.0f, 1.0f, 1.0f - (playT - static_cast<float>(t)) / 0.35f) : 0.0f; };
+        for (int k = 0; k <= K; ++k) {
+            const float x = xOfK(static_cast<float>(k));
+            const float fl = flashAt(delayS * k);
+            g.setColour(col::amber.withAlpha(0.03f + 0.16f * fl));
+            g.fillRect(x - 10, kPlot.getY(), 20.0f, kPlot.getHeight());
+            g.setColour(Colour(0x0cffffff));
+            g.fillRect(x, kPlot.getY(), 1.0f, kPlot.getHeight());
+            say(g, k == 0 ? String("IN") : String(k), x, kPlot.getBottom() + 9, 7.0f, 700, fl > 0.05f ? col::amberHi : col::faint.brighter(0.3f), Justification::horizontallyCentred, 0.1f);
+        }
+        // la tete de lecture : ou en est le dernier coup
+        if (playT >= 0 && playT < tEnd) {
+            const float x = xOfK(playT / static_cast<float>(delayS));
+            g.setColour(col::silk.withAlpha(0.18f));
+            g.fillRect(x, kPlot.getY(), 1.0f, kPlot.getHeight());
+        }
+        // la spirale : la plus forte de chaque tour reliee
+        const Colour cc[2] = {col::amberHi, col::cream};
+        for (int chain = 0; chain < 2; ++chain) {
+            Path line;
+            line.startNewSubPath(xOfK(0), yOfHz(f0));
+            bool any = false;
+            for (int k = 1; k <= K; ++k) {
+                const Dot* best = nullptr;
+                for (const auto& d : dots)
+                    if (d.chain == chain && d.k == k && (!best || d.amp > best->amp)) best = &d;
+                if (!best) break;
+                line.lineTo(xOfK(static_cast<float>(k)) + (chain == 1 ? 4.0f : 0.0f), yOfHz(best->hz));
+                any = true;
+            }
+            if (any) {
+                g.setColour(cc[chain].withAlpha(0.12f));
+                g.strokePath(line, PathStrokeType(5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.setColour(cc[chain].withAlpha(0.5f));
+                g.strokePath(line, PathStrokeType(1.3f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+        }
+        // l'entree
+        {
+            const float x = xOfK(0), y = yOfHz(f0), fl = flashAt(0);
+            g.setColour(col::silk.withAlpha(0.2f + 0.3f * fl));
+            g.fillEllipse(x - 8, y - 8, 16, 16);
+            g.setColour(col::silk);
+            g.fillEllipse(x - 4, y - 4, 8, 8);
+        }
+        // les repetitions
+        for (const auto& d : dots) {
+            const float x = xOfK(static_cast<float>(d.k)) + (d.chain == 1 ? 4.0f : 0.0f), y = yOfHz(d.hz);
+            const float amp = static_cast<float>(d.amp);
+            const float fl = flashAt((d.chain == 1 ? delayR : delayS) * d.k);
+            const float r = 1.8f + 3.8f * std::sqrt(amp);
+            const Colour c = cc[d.chain];
+            g.setColour(c.withAlpha((0.10f + 0.22f * amp) * (1.0f + 2.0f * fl)));
+            g.fillEllipse(x - r * 2.4f, y - r * 2.4f, r * 4.8f, r * 4.8f);
+            if (d.folded) {
+                g.setColour(c.withAlpha(0.35f + 0.65f * amp));
+                g.drawEllipse(x - r, y - r, 2 * r, 2 * r, 1.4f);
+            } else {
+                g.setColour(fl > 0.1f ? Colours::white.withAlpha(0.95f) : c.withAlpha(0.35f + 0.65f * amp));
+                g.fillEllipse(x - r, y - r, 2 * r, 2 * r);
+            }
+        }
+        // le pied : la legende, le LFO, l'etat
+        String legend;
+        if (spreadOn || p.cross) legend << "AMBER L   CREAM R";
+        if (foldedAny) legend << (legend.isEmpty() ? "" : "   ") << "O = FOLDED BELOW 0 HZ";
+        if (proc.noteHz() <= 0) legend << (legend.isEmpty() ? "" : "   ") << "REFERENCE A 440";
+        say(g, legend, kPlot.getX() + 6, kPlot.getY() + 6, 7.0f, 700, col::dim, Justification::centredLeft, 0.14f);
+        say(g, foot, kPlot.getRight() - 6, kPlot.getY() + 6, 7.0f, 700, col::dim, Justification::right, 0.14f);
+        const float frz = m.freeze.load();
+        if (frz > 0.01f) {
+            g.setColour(col::ice.withAlpha(0.08f * frz));
+            g.fillRect(kPlot);
+            say(g, "FREEZE", kPlot.getRight() - 8, kPlot.getY() + 20, 11.0f, 700, col::ice.withAlpha(frz), Justification::right, 0.3f);
+        }
+        if (proc.mix() <= 0.0005f) say(g, "MIX OFF : BYPASS", kPlot.getCentreX(), kPlot.getCentreY(), 12.0f, 700, col::dim, Justification::horizontallyCentred, 0.3f);
+    }
+
+    // --- DELAY : les afficheurs sous TIME et FEEDBACK ---
+    void paintDelayExtras(Graphics& g) {
+        const auto p = proc.patch();
+        auto box = [&](float cx, const String& s, const String& sub) {
+            const Rectangle<float> r(cx - 50, 446, 100, 26);
+            g.setColour(Colour(0x2affffff));
+            g.drawRoundedRectangle(r.translated(0, 1).expanded(0.6f), 4, 1);
+            g.setColour(col::screen);
+            g.fillRoundedRectangle(r, 4);
+            say(g, s, r.getCentreX(), r.getCentreY(), 12.0f, 700, col::amberHi, Justification::horizontallyCentred, 0.1f);
+            if (sub.isNotEmpty()) say(g, sub, r.getCentreX(), r.getBottom() + 12, 8.0f, 700, col::dim, Justification::horizontallyCentred, 0.14f);
+        };
+        box(140, timeText(), p.sync ? String(roundToInt(mmhell::delaySeconds(p, proc.bpm()) * 1000)) + " MS" : String("FREE TIME"));
+        box(300, String(roundToInt(p.feedback * 100)) + " %", p.feedback > 0.9 ? String("NEAR INFINITE") : String("REPEATS"));
+    }
+
+    // --- FREQUENCY SHIFTER : l'echelle du gros knob (selon RANGE) et la valeur en clair ---
+    void paintShifterScale(Graphics& g) {
+        const auto p = proc.patch();
+        const Point<float> c{640, 404};
+        const float r = 56;
+        for (int i = 0; i <= 40; ++i) {
+            const float v = static_cast<float>(i) / 40.0f;
+            const float a = knobAngle(v);
+            const bool major = i % 5 == 0;
+            const float r0 = r + 5.0f, r1 = r + (major ? 12.0f : 8.0f);
+            g.setColour(i == 20 ? col::amberHi : major ? Colour(0xffb9b3a8) : Colour(0xff5d5850));
+            g.drawLine(c.x + r0 * std::sin(a), c.y - r0 * std::cos(a), c.x + r1 * std::sin(a), c.y - r1 * std::cos(a), major ? 1.5f : 1.0f);
+        }
+        for (int i = 0; i <= 8; ++i) {
+            const double v = i / 8.0;
+            const float a = knobAngle(static_cast<float>(v));
+            String s;
+            if (i == 4) s = "0";
+            else if (p.range < 2) s = shortHz(mmarp::Hell::shiftHzFor(v, p.range, 120, 0));
+            else {
+                s = S(mmhell::text::shift(v, p.range)).upToFirstOccurrenceOf(" ", false, false).trimCharactersAtStart("+-");
+                if (p.range == 3) s << "x";
+            }
+            const float rr = r + 24.0f;
+            say(g, s, c.x + rr * std::sin(a), c.y - rr * std::cos(a), 8.0f, 700, i == 4 ? col::amberHi : col::dim, Justification::horizontallyCentred, 0.06f);
+        }
+        say(g, "-", c.x - 26, c.y - r - 30, 12.0f, 700, col::dim, Justification::horizontallyCentred);
+        say(g, "+", c.x + 26, c.y - r - 30, 12.0f, 700, col::dim, Justification::horizontallyCentred);
+        // la valeur
+        const String v = S(mmhell::text::shift(p.shift, p.range));
+        say(g, v, c.x, 490, 15.0f, 700, col::amberHi, Justification::horizontallyCentred, 0.1f);
+        String sub = S(mmhell::text::shiftHzNow(p.shift, p.range, proc.bpm(), proc.noteHz()));
+        if (sub.isEmpty()) sub = p.range == 0 ? "FINE  +/- 3 TO 200 HZ" : "WIDE  +/- 10 HZ TO 5 KHZ";
+        say(g, sub, c.x, 508, 7.5f, 700, col::dim, Justification::horizontallyCentred, 0.16f);
+    }
+
+    // --- l'ecran du LFO : sa sortie qui defile, sa cible ---
+    std::array<float, 216> scopeHist{};
+    int scopePos = 0;
+    void paintScope(Graphics& g) {
+        const auto r = kScope.reduced(8, 10);
+        Graphics::ScopedSaveState ss(g);
+        g.reduceClipRegion(kScope.reduced(2).toNearestInt());
+        g.setColour(Colour(0x10ffffff));
+        g.fillRect(r.getX(), r.getCentreY(), r.getWidth(), 1.0f);
+        const auto p = proc.patch();
+        const bool active = std::abs(p.lfoAmt) > 0.005 && proc.mix() > 0.0005f;
+        // la forme choisie, en filigrane
+        g.setColour(col::amber.withAlpha(0.10f));
+        g.strokePath(shapePath(p.lfoShape, r.reduced(0, 6)), PathStrokeType(1.0f));
+        // la sortie reelle (une valeur par image), la plus recente a droite
+        Path tr;
+        const int n = static_cast<int>(scopeHist.size());
+        for (int i = 0; i < n; ++i) {
+            const float v = scopeHist[static_cast<size_t>((scopePos + i) % n)];
+            const float x = r.getX() + r.getWidth() * static_cast<float>(i) / static_cast<float>(n - 1);
+            const float y = r.getCentreY() - v * (r.getHeight() * 0.5f - 6);
+            if (i == 0) tr.startNewSubPath(x, y); else tr.lineTo(x, y);
+        }
+        g.setColour(col::amber.withAlpha(active ? 0.22f : 0.08f));
+        g.strokePath(tr, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(active ? col::amberHi : col::faint);
+        g.strokePath(tr, PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        const float last = scopeHist[static_cast<size_t>((scopePos + n - 1) % n)];
+        g.setColour(active ? Colours::white : col::faint);
+        g.fillEllipse(r.getRight() - 3, r.getCentreY() - last * (r.getHeight() * 0.5f - 6) - 3, 6, 6);
+        say(g, active ? String(mmhell::kTargetNames[jlimit(0, 3, p.lfoTarget)]) : String("OFF"), kScope.getRight() - 8, kScope.getY() + 10, 7.0f, 700,
+             active ? col::amberHi : col::faint, Justification::right, 0.2f);
+        const String rate = p.lfoSync ? String(mmhell::kLfoNoteNames[jlimit(0, mmhell::kLfoNotes - 1, p.lfoNote)]) : S(mmhell::text::lfoRate(p.lfoRate));
+        say(g, rate, kScope.getX() + 8, kScope.getY() + 10, 7.0f, 700, col::dim, Justification::centredLeft, 0.2f);
+    }
+
+    // --- une commande ---
+    float duckShown = 0, envShown = 0;
+    void paintCtl(Graphics& g, int i) {
+        auto& c = ctls[static_cast<size_t>(i)];
+        auto* p = c.prm;
+        if (p == nullptr) return;
+        const bool hot = i == hover || i == dragging;
+        const float nv = p->getValue();
+        const float v = p->convertFrom0to1(nv);
+        c.last = nv;
+        const bool dimmed = c.dim && c.dim();
+        switch (c.kind) {
+        case Kind::Knob: {
+            knobBig(g, c.c.x, c.c.y, c.r, nv);
+            if (dimmed) {
+                g.setColour(Colour(0xa8121110));
+                g.fillEllipse(c.c.x - c.r * 1.25f, c.c.y - c.r * 1.25f, c.r * 2.5f, c.r * 2.5f);
+            }
+            if (c.name == "DUCK" && duckShown > 0.01f) ring(g, c.c.x, c.c.y, c.r, 0, jlimit(0.0f, 1.0f, duckShown));
+            if (c.name == "ENV > SHIFT" && envShown > 0.01f && std::abs(v) > 0.005f) ring(g, c.c.x, c.c.y, c.r, 0.5f, 0.5f + 0.5f * v * envShown);
+            if (c.name == "SHIFT") {
+                // ce que le LFO et l'enveloppe ajoutent en ce moment, en Hz rapportes a l'echelle (approche)
+                const auto pp = proc.patch();
+                if (pp.range < 2 && std::abs(shownShift - mmhell::shiftHz(pp, proc.bpm(), proc.noteHz())) > 0.5) {
+                    double best = 0.5, bd = 1e9;
+                    for (int k = 0; k <= 200; ++k) {
+                        const double t = k / 200.0, d = std::abs(mmarp::Hell::shiftHzFor(t, pp.range, 120, 0) - shownShift);
+                        if (d < bd) { bd = d; best = t; }
+                    }
+                    ring(g, c.c.x, c.c.y, c.r + 2, nv, static_cast<float>(best));
+                }
+            }
+            if (c.name != "SHIFT") {
+                const float ly = c.c.y + c.r + 18.0f;
+                const String s = hot && c.fmt ? c.fmt(v) : c.name;
+                label(g, s, c.c.x, ly, hot ? col::amberHi : (dimmed ? col::faint : col::silk), c.r >= 38 ? 10.5f : 9.5f);
+            }
+            break;
+        }
+        case Kind::Toggle:
+            toggleSwitch(g, c.hit, v > 0.5f);
+            label(g, c.name, c.c.x, c.hit.getBottom() + 14, hot ? col::amberHi : col::silk, 9.5f);
+            break;
+        case Kind::Key: {
+            // FREEZE : une grosse touche qui s'allume en bleu glace (la boucle se referme)
+            const auto r = c.hit;
+            const bool lit = v > 0.5f;
+            g.setColour(Colour(0x80000000));
+            g.fillRoundedRectangle(r.translated(0, 3), 7);
+            if (lit) {
+                g.setColour(col::ice.withAlpha(0.25f));
+                g.fillRoundedRectangle(r.expanded(6), 11);
+                g.setGradientFill(ColourGradient(Colour(0xffbfe3ff), r.getX(), r.getY(), Colour(0xff3d86c8), r.getX(), r.getBottom(), false));
+            } else
+                g.setGradientFill(ColourGradient(Colour(hot ? 0xff3a3632 : 0xff2e2b28), r.getX(), r.getY(), Colour(0xff151412), r.getX(), r.getBottom(), false));
+            g.fillRoundedRectangle(r, 7);
+            g.setColour(lit ? Colour(0x66ffffff) : Colour(0x22ffffff));
+            g.fillRoundedRectangle(r.getX() + 10, r.getY() + 5, r.getWidth() - 20, 2.5f, 1.2f);
+            g.setColour(lit ? Colour(0x40000000) : Colour(0x18ffffff));
+            g.drawRoundedRectangle(r.reduced(0.5f), 7, 1.0f);
+            say(g, "FREEZE", r.getCentreX(), r.getCentreY() + 2, 11.5f, 700, lit ? Colour(0xff06223a) : col::silk, Justification::horizontallyCentred, 0.14f);
+            label(g, "INFINITE LOOP", r.getCentreX(), r.getBottom() + 16, lit ? col::ice : col::dim, 8.5f);
+            break;
+        }
+        case Kind::BoolPill:
+            pillKey(g, c.hit, c.name, v > 0.5f, 9.5f, hot);
+            break;
+        case Kind::ChoiceValue:
+            lcdPill(g, c.hit, c.name, roundToInt(v) == c.value, c.hit.getHeight() > 24 ? 9.5f : 8.5f, hot);
+            break;
+        case Kind::Shape: {
+            const bool sel = roundToInt(v) == c.value;
+            lcdPill(g, c.hit, {}, sel, 8.0f, hot);
+            g.setColour(sel ? col::amberHi : col::dim);
+            g.strokePath(shapePath(c.value, c.hit.reduced(10, 9)), PathStrokeType(1.5f, PathStrokeType::mitered, PathStrokeType::rounded));
+            if (hot) label(g, c.name, c.c.x, c.hit.getY() - 9, col::amberHi, 7.5f);
+            break;
+        }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Les gestes
+    int hover = -1, dragging = -1, hoverZone = 0;
+    float dragStart = 0, dragStartY = 0;
+    bool dragMap = false;
+
+    int hitTest(Point<float> p) const {
+        for (int i = static_cast<int>(ctls.size()) - 1; i >= 0; --i) {
+            const auto& c = ctls[static_cast<size_t>(i)];
+            if (c.kind == Kind::Knob) {
+                if (p.getDistanceFrom(c.c) <= c.r + 6) return i;
+            } else if (c.hit.expanded(c.kind == Kind::Toggle ? 4.0f : 0.0f).contains(p))
+                return i;
+        }
+        return -1;
+    }
+    void setNorm(const String& id, float nv) {
+        if (auto* p = param(id)) p->setValueNotifyingHost(jlimit(0.0f, 1.0f, nv));
+    }
+    void setReal(const String& id, float v) {
+        if (auto* p = param(id)) p->setValueNotifyingHost(p->convertTo0to1(v));
+    }
+    void begin(const String& id) {
+        if (auto* p = param(id)) p->beginChangeGesture();
+    }
+    void end(const String& id) {
+        if (auto* p = param(id)) p->endChangeGesture();
+    }
+
+    void mouseMove(const MouseEvent& e) override {
+        const auto p = e.position;
+        const int h = hitTest(p);
+        int z = 0;
+        if (kPreset.withWidth(30).contains(p)) z = 1;
+        else if (kPreset.withTrimmedLeft(kPreset.getWidth() - 30).contains(p)) z = 2;
+        else if (kPreset.contains(p)) z = 3;
+        if (h != hover || z != hoverZone) {
+            for (int k : {hover, h})
+                if (k >= 0) repaint(ctls[static_cast<size_t>(k)].hit.expanded(16, 30).toNearestInt());
+            if (z != hoverZone) repaint(kPreset.expanded(4).toNearestInt());
+            hover = h;
+            hoverZone = z;
+        }
+        setMouseCursor(h >= 0 || z > 0 ? MouseCursor::PointingHandCursor : kPlot.contains(p) ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+    }
+    void mouseExit(const MouseEvent&) override {
+        hoverZone = 0;
+        hover = -1;
+        repaint();
+    }
+
+    PopupMenu::Options menuAt(Rectangle<float> r) {
+        return PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(r.toNearestInt())).withStandardItemHeight(22);
+    }
+    void showPresetMenu() {
+        PopupMenu m;
+        m.setLookAndFeel(&look);
+        const auto& bank = mmhell::factory();
+        std::string cur;
+        PopupMenu sub;
+        auto flush = [&] {
+            if (!cur.empty()) m.addSubMenu(String(cur), sub);
+            sub = PopupMenu();
+        };
+        for (int i = 0; i < static_cast<int>(bank.size()); ++i) {
+            const auto& pr = bank[static_cast<size_t>(i)];
+            if (pr.bank != cur) {
+                flush();
+                cur = pr.bank;
+            }
+            sub.addItem(i + 1, String(pr.name), true, i == match);
+        }
+        flush();
+        m.showMenuAsync(menuAt(kPreset), [this](int r) {
+            if (r > 0) {
+                proc.loadPreset(r - 1);
+                repaint();
+            }
+        });
+    }
+    void stepPreset(int d) {
+        const int n = proc.getNumPrograms();
+        const int cur = match >= 0 ? match : proc.lastProgram();
+        proc.loadPreset((cur + d + n) % n);
+        repaint();
+    }
+
+    void mouseDown(const MouseEvent& e) override {
+        const auto p = e.position;
+        if (hoverZone == 1) { stepPreset(-1); return; }
+        if (hoverZone == 2) { stepPreset(1); return; }
+        if (hoverZone == 3) { showPresetMenu(); return; }
+        if (kPlot.contains(p)) {
+            dragMap = true;
+            dragStart = param(pid::shift)->getValue();
+            dragStartY = p.y;
+            begin(pid::shift);
+            return;
+        }
+        const int h = hitTest(p);
+        if (h < 0) return;
+        auto& c = ctls[static_cast<size_t>(h)];
+        const String id = c.pid();
+        auto* prm = c.prm;
+        if (prm == nullptr) return;
+        if (e.mods.isCommandDown() && c.kind == Kind::Knob) {
+            begin(id);
+            prm->setValueNotifyingHost(prm->getDefaultValue());
+            end(id);
+            return;
+        }
+        switch (c.kind) {
+        case Kind::Toggle:
+        case Kind::Key:
+        case Kind::BoolPill:
+            begin(id);
+            prm->setValueNotifyingHost(prm->getValue() > 0.5f ? 0.0f : 1.0f);
+            end(id);
+            break;
+        case Kind::ChoiceValue:
+        case Kind::Shape:
+            begin(id);
+            setReal(id, static_cast<float>(c.value));
+            end(id);
+            break;
+        default:
+            dragging = h;
+            dragStart = prm->getValue();
+            dragStartY = p.y;
+            begin(id);
+            break;
+        }
+    }
+
+    void mouseDrag(const MouseEvent& e) override {
+        const auto p = e.position;
+        const float fine = e.mods.isShiftDown() ? 0.15f : 1.0f;
+        if (dragMap) {
+            setNorm(pid::shift, dragStart + (dragStartY - p.y) / 300.0f * fine);
+            return;
+        }
+        if (dragging < 0) return;
+        auto& c = ctls[static_cast<size_t>(dragging)];
+        setNorm(c.pid(), dragStart + (dragStartY - p.y) / (c.r >= 50 ? 300.0f : 220.0f) * fine);
+    }
+
+    void mouseUp(const MouseEvent&) override {
+        if (dragMap) end(pid::shift);
+        if (dragging >= 0) {
+            end(ctls[static_cast<size_t>(dragging)].pid());
+            repaint(ctls[static_cast<size_t>(dragging)].hit.expanded(16, 30).toNearestInt());
+        }
+        dragMap = false;
+        dragging = -1;
+    }
+
+    void mouseDoubleClick(const MouseEvent& e) override {
+        if (kPlot.contains(e.position)) {
+            begin(pid::freeze);
+            setReal(pid::freeze, on(pid::freeze) ? 0.0f : 1.0f);
+            end(pid::freeze);
+            return;
+        }
+        const int h = hitTest(e.position);
+        if (h < 0) return;
+        auto& c = ctls[static_cast<size_t>(h)];
+        if (c.kind == Kind::Knob)
+            if (auto* prm = c.prm) {
+                begin(c.pid());
+                prm->setValueNotifyingHost(prm->getDefaultValue());
+                end(c.pid());
+            }
+    }
+
+    void mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) override {
+        const int h = hitTest(e.position);
+        if (h < 0) return;
+        auto& c = ctls[static_cast<size_t>(h)];
+        if (c.kind != Kind::Knob || c.prm == nullptr) return;
+        const float d = (w.deltaY != 0 ? w.deltaY : w.deltaX) * (w.isReversed ? -1.0f : 1.0f);
+        setNorm(c.pid(), c.prm->getValue() + d * (e.mods.isShiftDown() ? 0.02f : 0.08f));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Le tic de la face (60 Hz). Seul ce qui bouge est redessine.
+    int tickCount = 0, match = -1, lastOnset = -1;
+    String lastCpuText;
+    bool lastSync = true, lastLfoSync = false, flashing = false;
+    float drawnBpm = -1;
+    double drawnNote = -1;
+    float mapSig = -1;
+
+    void tick() {
+        auto& m = proc.meters;
+        ++tickCount;
+        // SYNC change ce que pilotent TIME et RATE
+        if (on(pid::sync) != lastSync || on(pid::lfoSync) != lastLfoSync) {
+            lastSync = on(pid::sync);
+            lastLfoSync = on(pid::lfoSync);
+            resolve();
+            repaint(kDelay.toNearestInt());
+            repaint(kLfo.toNearestInt());
+        }
+        if (tickCount % 6 == 1) {
+            const int mm = mmhell::match(proc.patch());
+            if (mm != shownMatch || proc.lastProgram() != shownLast) repaint(kPreset.expanded(4).toNearestInt());
+            match = mm;
+        }
+        // la SPIRAL MAP : refaite si les reglages, le LFO ou l'enveloppe bougent, ou tant que des colonnes s'allument
+        computeDots();
+        zoomTarget();
+        zoomStep(tickCount <= 1 ? 1.0f : 0.12f);
+        float sig = static_cast<float>(shownShift) * 0.37f + static_cast<float>(f0) * 0.01f + static_cast<float>(hpHz) * 0.003f + static_cast<float>(lpHz) * 0.0007f +
+                    static_cast<float>(delayS) * 50.0f + m.freeze.load() * 5.0f + proc.mix() * 3.0f + static_cast<float>(std::log(zLo) * 7 + std::log(zHi) * 3);
+        for (const char* k : {pid::feedback, pid::sideband, pid::range, pid::cross, pid::spread, pid::antiRefl, pid::lfoAmt, pid::lfoTarget, pid::drive})
+            sig += value(k) * static_cast<float>(k[0] + 3 * k[1]);
+        const int onsets = m.onsetCount.load();
+        const float playT = playTime();
+        const bool lit = playT >= 0 && playT < static_cast<float>(delayS) * (static_cast<float>(K) + 1.0f) + 0.4f;
+        if (std::abs(sig - mapSig) > 1.0e-4f || onsets != lastOnset || lit || flashing) {
+            mapSig = sig;
+            lastOnset = onsets;
+            repaint(kMap.toNearestInt());
+        }
+        flashing = lit;
+        // l'ecran du LFO
+        {
+            const float l = proc.lfo();
+            scopeHist[static_cast<size_t>(scopePos)] = std::isnan(l) ? 0.0f : l;
+            scopePos = (scopePos + 1) % static_cast<int>(scopeHist.size());
+            repaint(kScope.toNearestInt());
+        }
+        // DUCK, ENV : ce qu'ils font en ce moment ; SHIFT : ce que le LFO et l'enveloppe ajoutent
+        {
+            const float before = duckShown, beforeE = envShown;
+            const float gr = m.duck.load(), ev = m.env.load();
+            duckShown = gr > duckShown ? gr : duckShown + (gr - duckShown) * 0.15f;
+            envShown = ev > envShown ? ev : envShown + (ev - envShown) * 0.15f;
+            if (duckShown < 0.002f) duckShown = 0;
+            if (envShown < 0.002f) envShown = 0;
+            for (auto& c : ctls) {
+                if ((c.name == "DUCK" && std::abs(duckShown - before) > 0.002f) || (c.name == "ENV > SHIFT" && std::abs(envShown - beforeE) > 0.002f))
+                    repaint(c.hit.expanded(10).toNearestInt());
+                if (c.name == "SHIFT" && (std::abs(value(pid::lfoAmt)) > 0.005f || std::abs(value(pid::env)) > 0.005f)) repaint(c.hit.expanded(10).toNearestInt());
+            }
+        }
+        // l'en-tete : CPU, tempo, note
+        if (tickCount % 15 == 0) {
+            const String c = String(m.cpu.load() * 100.0f, 1);
+            if (c != lastCpuText || std::abs(drawnBpm - static_cast<float>(proc.bpm())) > 0.01f || std::abs(drawnNote - proc.noteHz()) > 0.01) {
+                lastCpuText = c;
+                repaint(kHeaderLive.toNearestInt());
+                repaint(kDelay.toNearestInt());
+                repaint(kShifter.toNearestInt());
+            }
+        }
+        // une commande qui change : sa section (les afficheurs y sont)
+        for (auto& c : ctls)
+            if (c.prm != nullptr && std::abs(c.prm->getValue() - c.last) > 1.0e-5f) repaint((c.area.isEmpty() ? c.hit.expanded(16, 30) : c.area).toNearestInt());
+    }
+
+    Image background;
+    float bgScale = 0;
+    std::unique_ptr<Drawable> wordmark;
+    MMHellProcessor& proc;
+};
+
+void faceTick(MMHellEditor& e, int n) {
+    for (int i = 0; i < n; ++i) e.getFace().tick();
+}
+void faceSetCaptureScale(MMHellEditor& e, float s) { e.getFace().forcedScale = s; }
+void faceHover(MMHellEditor& e, float x, float y) { e.getFace().hover = e.getFace().hitTest({x, y}); }
+} // namespace mmhell
+
+// =================================================================================================================
+using namespace juce;
+
+MMHellEditor::MMHellEditor(MMHellProcessor& p) : AudioProcessorEditor(p), proc(p) {
+    // La taille gardee, lue AVANT setResizeLimits : JUCE y ramene la fenetre (encore 0 x 0) a la taille minimale et
+    // resized() l'aurait ecrite comme taille choisie (le plugin s'ouvrait tout petit ; bogue vu sur MM-DELAY et MM-DISTO)
+    const int saved = proc.editorWidth();
+    face = std::make_unique<mmhell::Face>(p);
+    addAndMakeVisible(*face);
+    ++liveEditors;
+    setResizable(true, true);
+    setResizeLimits(MMHellProcessor::kEditorMinW, MMHellProcessor::kEditorMinW * kH / kW, MMHellProcessor::kEditorMaxW, MMHellProcessor::kEditorMaxW * kH / kW);
+    getConstrainer()->setFixedAspectRatio(static_cast<double>(kW) / kH);
+    // une instance neuve s'ouvre a la taille de MM-DISTO (kOpenW) ; une instance redimensionnee garde sa taille
+    int w = saved > 0 ? saved : kOpenW;
+    if (auto* dsp = Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+        const auto area = dsp->userArea;
+        w = jmin(w, static_cast<int>(area.getWidth() * 0.97), static_cast<int>((area.getHeight() - 40) * kW / kH));
+    }
+    w = jlimit(MMHellProcessor::kEditorMinW, MMHellProcessor::kEditorMaxW, w);
+    setSize(w, w * kH / kW);
+    sizeReady = true;
+    hideCorner();
+    startTimerHz(60);
 }
 
-/* ------------------------------------------------------------------ la fenetre ------------------------------------------------------------------ */
-
-MMHellEditor::MMHellEditor(MMHellProcessor& p) : AudioProcessorEditor(&p), proc_(p) {
-    setLookAndFeel(&look_);
-    setOpaque(true);
-    panel_.setOpaque(true);
-    addAndMakeVisible(panel_);
-    const auto add = [this](juce::Component& c) { panel_.addAndMakeVisible(c); };
-
-    // ---- DELAY ----
-    delayTime_ = std::make_unique<Knob>(P(p, pid::time), 60.f, "DELAY", "5 MS", "2 S");
-    delayTime_->help = "The time between repeats: 5 ms to 2 s. Raise SYNC to set it in notes, locked to the tempo of the host.";
-    delayNote_ = std::make_unique<Knob>(P(p, pid::note), 60.f, "DELAY", "1/32", "1 BAR");
-    delayNote_->help = "The time between repeats, in notes locked to the tempo of the host (1/32 to 1 bar). Lower SYNC for milliseconds.";
-    feedback_ = std::make_unique<Knob>(P(p, pid::feedback), 60.f, "FEEDBACK", "0", "FULL");
-    feedback_->help = "How much of each repeat goes back into the loop. A soft limiter holds it, even at FULL.";
-    sync_ = std::make_unique<Lever>(P(p, pid::sync), "SYNC", "FREE", "SYNC");
-    sync_->help = "FREE: the delay in milliseconds. SYNC: in notes, locked to the tempo of the host.";
-    cross_ = std::make_unique<Lever>(P(p, pid::cross), "CROSS");
-    cross_->help = "Crossed feedback: each channel goes back into the other one (with SPREAD, the echo bounces and bends).";
-    hp_ = std::make_unique<Knob>(P(p, pid::hp), 44.f, "HIGH-PASS", "OFF", "4K");
-    hp_->help = "In the loop: each repeat loses more lows. 20 Hz to 4 kHz, 12 dB/oct. Fully left: off.";
-    lp_ = std::make_unique<Knob>(P(p, pid::lp), 44.f, "LOW-PASS", "300", "OFF");
-    lp_->help = "In the loop: each repeat gets darker. 300 Hz to 20 kHz, 12 dB/oct. Fully right: off.";
-    smear_ = std::make_unique<Knob>(P(p, pid::smear), 44.f, "SMEAR", "0", "FULL");
-    smear_->help = "Diffusion inside the loop (four allpass filters, 3 to 11 ms): the repeats blur and soften.";
-    const float dcx = (kDelayX0 + kDelayX1) / 2;
-    delayTime_->placeAt(dcx - 60, 154);
-    delayNote_->placeAt(dcx - 60, 154);
-    feedback_->placeAt(dcx + 60, 154);
-    sync_->placeAt(dcx - 60, 244);
-    cross_->placeAt(dcx + 60, 244);
-    hp_->placeAt(dcx - 76, 362);
-    lp_->placeAt(dcx, 362);
-    smear_->placeAt(dcx + 76, 362);
-
-    // ---- FREQUENCY SHIFTER ----
-    shift_ = std::make_unique<Knob>(P(p, pid::shift), 120.f, "SHIFT", juce::String(), juce::String(), true);
-    shift_->help = "The Bode frequency shifter, inside the loop: each repeat is shifted once more. Right: up, left: down, centre: none. Spirals and endless stairs.";
-    shift_->under = [this](juce::Graphics& g, juce::Point<float> c) { hl::paintShiftScale(g, c, range_ ? range_->index() : 0); };
-    range_ = std::make_unique<KeyRow>(P(p, pid::range), "", juce::StringArray{"FINE", "WIDE", "SYNC", "MIDI"});
-    range_->help = "The range of the shifter.";
-    range_->optionHelp = {"+/- 3 to 200 Hz: slow spirals, chorus, dub drift.", "+/- 10 Hz to 5 kHz: metal, bells, broken radio.",
-                          "Multiples of the tempo, 1/16 to 16 cycles per beat: a rhythmic barber pole.",
-                          "A part of the last MIDI note received (1/16 to 2 x): route a MIDI track to MM-HELL."};
-    sideband_ = std::make_unique<Knob>(P(p, pid::sideband), 44.f, "SIDEBAND", "DOWN", "UP");
-    sideband_->help = "DOWN: only the band shifted down. UP: only the band shifted up. Centre (R.M.): both, a ring modulator.";
-    phase_ = std::make_unique<Knob>(P(p, pid::phase), 44.f, "PHASE", juce::String::fromUTF8("0\xC2\xB0"), juce::String::fromUTF8("360\xC2\xB0"));
-    phase_->help = "A fixed phase offset of the shifter's oscillator, 0 to 360 degrees. With no shift: a pure phase rotation.";
-    antiRefl_ = std::make_unique<Lever>(P(p, pid::antiRefl), "ANTI REFL");
-    antiRefl_->help = "ON: nothing folds back below 0 Hz when a band goes down (a high-pass just above the shift, before the shifter).";
-    spread_ = std::make_unique<Knob>(P(p, pid::spread), 44.f, "SPREAD", "0", "FULL");
-    spread_->help = "The right channel: its shift turns the other way (fully right: opposite), its line up to 23 ms longer, its LFO in quadrature.";
-    const float scx = (kShiftX0 + kShiftX1) / 2;
-    range_->placeAt(scx, kTop + 18);
-    shift_->placeAt(scx, 270);
-    sideband_->placeAt(kShiftX0 + 62, 204);
-    phase_->placeAt(kShiftX0 + 62, 344);
-    antiRefl_->placeAt(kShiftX1 - 62, 196);
-    spread_->placeAt(kShiftX1 - 62, 344);
-    shiftValue_.setBounds(juce::roundToInt(scx - 110), 360, 220, 34);
-    shiftValue_.setInterceptsMouseClicks(false, false);
-
-    // ---- HELL ----
-    mix_ = std::make_unique<Knob>(P(p, pid::mix), 80.f, "MIX", "OFF", "FULL");
-    mix_->help = "The dose of HELL. 0: bypassed, bit for bit. Half way: dry and wet both full. Presets never touch it.";
-    const float hcx = (kHellX0 + kHellX1) / 2;
-    mix_->placeAt(hcx, 152);
-    hellLed_.setBounds(juce::roundToInt(hcx + 18), juce::roundToInt(kTop + 5), 12, 12);
-    hellLed_.setInterceptsMouseClicks(false, false);
-    map_.setBounds(juce::roundToInt(kHellX0 + 8), 232, juce::roundToInt(kHellX1 - kHellX0 - 8), 196);
-    map_.getProperties().set("title", "ECHO MAP");
-    map_.getProperties().set("help", "Where the repeats go, one after the other: their pitch (Hz, log scale) and level, for a 440 Hz tone (or the last MIDI note). "
-                                     "Darkened: what the loop filters remove. Rings: folded below 0 Hz.");
-
-    // ---- LFO ----
-    shape_ = std::make_unique<KeyRow>(P(p, pid::lfoShape), "SHAPE", juce::StringArray{"SINE", "SAW", "SQUARE", "RANDOM"});
-    shape_->icon = shapeIcon;
-    shape_->help = "The shape of the LFO.";
-    shape_->optionHelp = {"A smooth swing.", "A rising saw, then a jump.", "Flips between two values: trills and jumps.", "A new random value each cycle (sample and hold)."};
-    lfoRate_ = std::make_unique<Knob>(P(p, pid::lfoRate), 54.f, "RATE", ".02", "10 HZ");
-    lfoRate_->help = "The speed of the LFO: 0.02 to 10 Hz. Raise SYNC to set it in notes.";
-    lfoNote_ = std::make_unique<Knob>(P(p, pid::lfoNote), 54.f, "RATE", "8 BAR", "1/32");
-    lfoNote_->help = "The speed of the LFO in notes, locked to the tempo of the host: one cycle every 8 bars to every 1/32.";
-    lfoSync_ = std::make_unique<Lever>(P(p, pid::lfoSync), "SYNC", "FREE", "SYNC");
-    lfoSync_->help = "FREE: the rate in Hz. SYNC: in notes, locked to the tempo of the host.";
-    lfoAmt_ = std::make_unique<Knob>(P(p, pid::lfoAmt), 54.f, "AMOUNT", "-", "+");
-    lfoAmt_->bipolar = true;
-    lfoAmt_->help = "How far the LFO moves its target, both ways. Centre: no LFO.";
-    lfoStereo_ = std::make_unique<Lever>(P(p, pid::lfoStereo), "STEREO");
-    lfoStereo_->help = "The LFO of the right channel a quarter cycle later: the movement spreads across the stereo field.";
-    target_ = std::make_unique<KeyRow>(P(p, pid::lfoTarget), "TARGET", juce::StringArray{"FREQ", "PHASE", "LOW-PASS", "DELAY"}, 40.f, 10.f);
-    target_->help = "What the LFO moves.";
-    target_->optionHelp = {"The shift, up to +/- 400 Hz: sirens and trills.", "The phase of the shifter, up to +/- 180 degrees: hollow sweeps.",
-                           "The loop low-pass, up to +/- 3 octaves: embers that flicker.", "The delay time, up to +/- 25 %: a melting tape."};
-    shape_->placeAt(150, kLfoY0 + 22);
-    lfoRate_->placeAt(302, 505);
-    lfoNote_->placeAt(302, 505);
-    lfoSync_->placeAt(388, 498);
-    lfoAmt_->placeAt(472, 505);
-    lfoStereo_->placeAt(556, 498);
-    target_->placeAt(700, kLfoY0 + 22);
-    vu_.setBounds(812, juce::roundToInt(kLfoY0 + 10), 144, 100);
-    vu_.setInterceptsMouseClicks(false, false);
-    vu_.getProperties().set("title", "LFO");
-    vu_.getProperties().set("help", "The LFO, live (it rests at 0 while HELL is off).");
-
-    // ---- la banque ----
-    presets_.onLoad = [this](int i) { proc_.loadPreset(i); };
-    presets_.getProperties().set("title", "PRESETS");
-    presets_.getProperties().set("help", "The MM-HELL bank: 72 presets in 8 families. Click to open the list. A preset sets everything except MIX.");
-    presets_.setBounds(576, 8, 284, 58);
-    prev_ = std::make_unique<KeyButton>("PREV", [this] { step(-1); });
-    prev_->help = "The previous preset.";
-    next_ = std::make_unique<KeyButton>("NEXT", [this] { step(1); });
-    next_->help = "The next preset.";
-    init_ = std::make_unique<KeyButton>("INIT", [this] { proc_.loadPreset(mmhell::initIndex()); });
-    init_->help = "INIT: a plain delay, no shift (MIX kept).";
-    prev_->placeAt(546, 20);
-    next_->placeAt(890, 20);
-    init_->placeAt(938, 20);
-
-    info_.setBounds(juce::roundToInt(kDelayX0), juce::roundToInt(kInfoY), juce::roundToInt(kHellX1 - kDelayX0), 30);
-    info_.setInterceptsMouseClicks(false, false);
-
-    // ---- le menu, en haut a gauche ----
-    burger_.setBounds(46, 22, 30, 26);
-    burger_.onClick = [this] { openMenu(); };
-    burger_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    burger_.getProperties().set("title", "MENU");
-    burger_.getProperties().set("help", "SETTINGS (leather, panel light, accent colour) and WINDOW SIZE.");
-    scrim_.setBounds(0, 0, static_cast<int>(W), static_cast<int>(H));
-    scrim_.onClick = [this] { showSettings(false); };
-    settings_.setTopLeftPosition(40, 54);
-    settings_.getProperties().set("title", "SETTINGS");
-    settings_.getProperties().set("help", "The look of every MM-HELL: drag a rail, double-click for its starting value. RESET: all back.");
-
-    for (juce::Component* c : std::initializer_list<juce::Component*>{
-             delayTime_.get(), delayNote_.get(), feedback_.get(), sync_.get(), cross_.get(), hp_.get(), lp_.get(), smear_.get(), range_.get(), shift_.get(),
-             sideband_.get(), phase_.get(), antiRefl_.get(), spread_.get(), mix_.get(), shape_.get(), lfoRate_.get(), lfoNote_.get(), lfoSync_.get(),
-             lfoAmt_.get(), lfoStereo_.get(), target_.get(), prev_.get(), next_.get(), init_.get(), &presets_, &map_, &vu_, &shiftValue_, &hellLed_, &info_,
-             &burger_})
-        add(*c);
-    // par-dessus tout : le voile puis le panneau, caches au depart
-    panel_.addChildComponent(scrim_);
-    panel_.addChildComponent(settings_);
-    panel_.addMouseListener(this, true);
-    lookState_->addChangeListener(this);
-
-    // La taille : celle du projet, jamais plus grande que l'ecran ; proportions fixes
-    setResizable(true, true);
-    getConstrainer()->setFixedAspectRatio(static_cast<double>(W) / H);
-    int maxW = MMHellProcessor::kEditorMaxW;
-    if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        maxW = juce::jmax(MMHellProcessor::kEditorMinW, juce::jmin(maxW, d->userArea.getWidth() - 40, juce::roundToInt((d->userArea.getHeight() - 90) * W / H)));
-    const int wanted = juce::jlimit(MMHellProcessor::kEditorMinW, maxW, proc_.editorWidth());
-    setResizeLimits(MMHellProcessor::kEditorMinW, juce::roundToInt(MMHellProcessor::kEditorMinW * H / W), MMHellProcessor::kEditorMaxW,
-                    juce::roundToInt(MMHellProcessor::kEditorMaxW * H / W));
-    setSize(wanted, juce::roundToInt(wanted * H / W));
-    refresh(0.f);
-    lastTick_ = juce::Time::getMillisecondCounterHiRes();
-    startTimerHz(30);
+// Le coin de redimensionnement de JUCE dessine des traits sur le bois : on le garde (il sert) mais invisible
+void MMHellEditor::hideCorner() {
+    if (resizableCorner != nullptr) resizableCorner->setAlpha(0.0f);
 }
 
 MMHellEditor::~MMHellEditor() {
     stopTimer();
-    lookState_->removeChangeListener(this);
-    panel_.removeMouseListener(this);
-    setLookAndFeel(nullptr);
+    face.reset();
+    if (--liveEditors == 0) {
+        for (auto& tf : mmhell::typefaceSlots()) tf = nullptr;
+        mmhell::art::release();
+    }
 }
 
-void MMHellEditor::paint(juce::Graphics& g) { g.fillAll(hl::kInk); }
+void MMHellEditor::paint(Graphics& g) { g.fillAll(Colour(0xff070707)); }
 
 void MMHellEditor::resized() {
-    const float s = getWidth() / W;
-    panel_.setBounds(0, 0, static_cast<int>(W), static_cast<int>(H));
-    panel_.setTransform(juce::AffineTransform::scale(s));
-    if (getWidth() >= MMHellProcessor::kEditorMinW) proc_.setEditorWidth(getWidth());
+    const float s = static_cast<float>(getWidth()) / static_cast<float>(kW);
+    face->setTransform(AffineTransform::scale(s));
+    face->setBounds(0, 0, kW, kH);
+    if (sizeReady) proc.setEditorWidth(getWidth()); // pas pendant la construction (voir le constructeur)
+    hideCorner();
 }
 
-void MMHellEditor::changeListenerCallback(juce::ChangeBroadcaster*) {
-    // LEATHER TEXTURE, PANEL LIGHT : le fond est refait ; ACCENT COLOR : tout se redessine
-    panel_.bg.clear();
-    panel_.repaint();
-}
-
-void MMHellEditor::showSettings(bool on) {
-    scrim_.setVisible(on);
-    settings_.setVisible(on);
-    if (on) {
-        scrim_.toFront(false);
-        settings_.toFront(false);
-    }
-    burger_.open = on;
-    burger_.repaint();
-}
-
-void MMHellEditor::setScalePercent(int pct) {
-    int w = juce::roundToInt(W * pct / 100.f);
-    if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        w = juce::jmin(w, d->userArea.getWidth() - 40, juce::roundToInt((d->userArea.getHeight() - 90) * W / H));
-    w = juce::jlimit(MMHellProcessor::kEditorMinW, MMHellProcessor::kEditorMaxW, w);
-    setSize(w, juce::roundToInt(w * H / W));
-}
-
-void MMHellEditor::openMenu() {
-    if (settings_.isVisible()) {
-        showSettings(false);
-        return;
-    }
-    juce::PopupMenu sizes;
-    const int now = juce::roundToInt(getWidth() * 100.f / W);
-    for (int pct : {80, 100, 120, 150, 200}) sizes.addItem(100 + pct, juce::String(pct) + " %", true, std::abs(now - pct) <= 2);
-    juce::PopupMenu m;
-    m.addSectionHeader("MM-HELL");
-    m.addItem(1, "SETTINGS");
-    m.addSubMenu("WINDOW SIZE", sizes);
-    m.addSeparator();
-    m.addItem(2, "FIRMWARE V." MMHELL_VERSION " / 2026", false, false);
-    burger_.open = true;
-    burger_.repaint();
-    juce::Component::SafePointer<MMHellEditor> safe(this);
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&burger_).withMinimumWidth(170), [safe](int r) {
-        if (!safe) return;
-        safe->burger_.open = false;
-        safe->burger_.repaint();
-        if (r == 1) safe->showSettings(true);
-        else if (r > 100) safe->setScalePercent(r - 100);
-    });
-}
-
-void MMHellEditor::step(int d) {
-    const int n = static_cast<int>(mmhell::factory().size());
-    const int m = mmhell::match(proc_.patch());
-    const int from = m >= 0 ? m : proc_.getCurrentProgram();
-    proc_.loadPreset(((from + d) % n + n) % n);
-}
-
-void MMHellEditor::timerCallback() {
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    const float dt = static_cast<float>((now - lastTick_) / 1000.0);
-    lastTick_ = now;
-    refresh(dt);
-}
-
-void MMHellEditor::refresh(float dt) {
-    const auto p = proc_.patch();
-    const double bpm = proc_.bpm(), note = proc_.noteHz();
-    const float mix = proc_.mix();
-    // les pieces doublees : la note ou le temps libre
-    delayNote_->setVisible(p.sync);
-    delayTime_->setVisible(!p.sync);
-    lfoNote_->setVisible(p.lfoSync);
-    lfoRate_->setVisible(!p.lfoSync);
-    vu_.tick(proc_.lfo(), dt);
-    map_.update(p, mix, bpm, note);
-    presets_.set(mmhell::match(p), proc_.getCurrentProgram());
-    if (hellLed_.on != (mix > 0)) {
-        hellLed_.on = mix > 0;
-        hellLed_.repaint();
-    }
-    // la valeur sous le gros potard, et l'echelle quand RANGE change
-    {
-        static const char* const desc[4] = {"FINE  -  +/- 3 TO 200 HZ", "WIDE  -  +/- 10 HZ TO 5 KHZ", "SYNC  -  CYCLES PER BEAT", "MIDI  -  PART OF THE PLAYED NOTE"};
-        const int r = juce::jlimit(0, 3, p.range);
-        juce::String v = mmhell::text::shift(p.shift, r), line = desc[r];
-        const auto now = mmhell::text::shiftHzNow(p.shift, r, bpm, note);
-        if (!now.empty()) line = juce::String(desc[r]).upToFirstOccurrenceOf("  -", false, false) + "  =  " + juce::String(now) +
-                                 (r == 2 ? " AT " + juce::String(juce::roundToInt(bpm)) + " BPM" : note > 0 ? " ON " + juce::String(mmhell::text::noteName(note)) : juce::String());
-        if (v != shiftValue_.value || line != shiftValue_.line) {
-            const bool rangeChanged = shift_->getProperties()["range"] != juce::var(r);
-            shiftValue_.value = v;
-            shiftValue_.line = line;
-            shiftValue_.repaint();
-            if (rangeChanged) {
-                shift_->getProperties().set("range", r);
-                shift_->repaint();
-            }
-        }
-    }
-    // la bande d'info
-    {
-        juce::String t, v, h;
-        if (auto* c = dynamic_cast<hl::Control*>(hovered_)) {
-            t = c->title();
-            v = c->valueText();
-            h = c->help;
-            if (auto* kr = dynamic_cast<KeyRow*>(c)) {
-                const int k = kr->getProperties().getWithDefault("hoverKey", -1);
-                if (k >= 0) h = kr->helpFor(k);
-            }
-        } else if (hovered_ != nullptr) {
-            t = hovered_->getProperties()["title"].toString();
-            h = hovered_->getProperties()["help"].toString();
-        } else {
-            t = "MM-HELL";
-            h = "Hover a control to read what it does. Drag up or down (Shift: finer), double-click: default value.";
-        }
-        juce::String s = juce::String(juce::roundToInt(bpm)) + " BPM";
-        if (note > 0) s << "   MIDI " << mmhell::text::noteName(note);
-        if (t != info_.title || v != info_.value || h != info_.help || s != info_.status) {
-            info_.title = t;
-            info_.value = v;
-            info_.help = h;
-            info_.status = s;
-            info_.repaint();
-        }
-    }
-}
-
-/* ------------------------------------------------------------------ la piece survolee ------------------------------------------------------------------ */
-
-namespace {
-juce::Component* describable(juce::Component* c, juce::Component* stop) {
-    for (; c != nullptr && c != stop; c = c->getParentComponent())
-        if (dynamic_cast<hl::Control*>(c) != nullptr || c->getProperties().contains("help")) return c;
-    return nullptr;
-}
-} // namespace
-
-void MMHellEditor::mouseEnter(const juce::MouseEvent& e) { hovered_ = describable(e.eventComponent, &panel_); }
-void MMHellEditor::mouseMove(const juce::MouseEvent& e) { hovered_ = describable(e.eventComponent, &panel_); }
-void MMHellEditor::mouseExit(const juce::MouseEvent& e) {
-    if (describable(e.eventComponent, &panel_) == hovered_) hovered_ = nullptr;
-}
+void MMHellEditor::timerCallback() { face->tick(); }

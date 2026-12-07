@@ -8,6 +8,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <cstdint>
 #include <limits>
 
 namespace pid {
@@ -33,16 +34,36 @@ inline constexpr const char* lfoNote = "lfoNote";
 inline constexpr const char* lfoAmt = "lfoAmt";
 inline constexpr const char* lfoStereo = "lfoStereo";
 inline constexpr const char* lfoTarget = "lfoTarget";
+// v2.0 (2026-12-07)
+inline constexpr const char* in = "in";
+inline constexpr const char* out = "out";
+inline constexpr const char* drive = "drive";
+inline constexpr const char* freeze = "freeze";
+inline constexpr const char* duck = "duck";
+inline constexpr const char* duckRel = "duckRel";
+inline constexpr const char* width = "width";
+inline constexpr const char* env = "env";
 } // namespace pid
+
+// Ce que la face lit (ecrit par le fil audio)
+struct HellMeters {
+    std::atomic<float> cpu{0}, inPeak{0}, outPeak{0}, duck{0}, env{0}, freeze{0};
+    // le dernier coup de l'entree : son numero, le compteur d'echantillons ou il est arrive (l'ECHO MAP s'allume)
+    std::atomic<int> onsetCount{0};
+    std::atomic<int64_t> onsetAt{0};
+    std::atomic<int64_t> now{0};
+    std::atomic<double> sampleRate{48000};
+};
 
 class MMHellProcessor final : public juce::AudioProcessor {
 public:
-    // La fenetre : un plan de 1000 x 620 mis a l'echelle (80 % a 200 %), 120 % a l'ouverture ; la taille est gardee
-    static constexpr int kCanvasW = 1000;
-    static constexpr int kCanvasH = 620;
-    static constexpr int kEditorDefaultW = 1200;
-    static constexpr int kEditorMinW = 800;
-    static constexpr int kEditorMaxW = 2000;
+    // La fenetre (v2.0) : un plan de 1280 x 820 mis a l'echelle, 1320 points de large a l'ouverture (la taille de
+    // MM-DISTO), 50 % a 160 % ; la taille est gardee avec le projet (faceW ; l'editorW de la v1 est ignore)
+    static constexpr int kCanvasW = 1280;
+    static constexpr int kCanvasH = 820;
+    static constexpr int kEditorDefaultW = 1320;
+    static constexpr int kEditorMinW = 640;
+    static constexpr int kEditorMaxW = 2048;
     static constexpr float kDefaultMix = 0.35f;
 
     MMHellProcessor();
@@ -86,6 +107,10 @@ public:
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
     double noteHz() const { return noteHz_.load(std::memory_order_relaxed); }
     int editorWidth() const { return editorW_.load(); }
+    float value(const char* id) const { return apvts.getRawParameterValue(id)->load(); }
+    HellMeters meters;
+    /** L'index du dernier preset charge (la face). */
+    int lastProgram() const { return program_.load(); }
     void setEditorWidth(int w) { editorW_.store(juce::jlimit(kEditorMinW, kEditorMaxW, w)); }
 
 private:
@@ -94,7 +119,8 @@ private:
     struct Raw {
         std::atomic<float>*mix = nullptr, *sync = nullptr, *note = nullptr, *time = nullptr, *feedback = nullptr, *cross = nullptr, *range = nullptr,
         *shift = nullptr, *sideband = nullptr, *spread = nullptr, *phase = nullptr, *antiRefl = nullptr, *smear = nullptr, *hp = nullptr, *lp = nullptr,
-        *lfoShape = nullptr, *lfoSync = nullptr, *lfoRate = nullptr, *lfoNote = nullptr, *lfoAmt = nullptr, *lfoStereo = nullptr, *lfoTarget = nullptr;
+        *lfoShape = nullptr, *lfoSync = nullptr, *lfoRate = nullptr, *lfoNote = nullptr, *lfoAmt = nullptr, *lfoStereo = nullptr, *lfoTarget = nullptr,
+        *in = nullptr, *out = nullptr, *drive = nullptr, *freeze = nullptr, *duck = nullptr, *duckRel = nullptr, *width = nullptr, *env = nullptr;
     } raw_;
 
     mmarp::Hell hell_;
@@ -103,6 +129,9 @@ private:
     std::atomic<double> noteHz_{0.0};
     std::atomic<int> editorW_{kEditorDefaultW};
     std::atomic<int> program_{0};
+    int64_t counter_ = 0;
+    float inEnvFast_ = 0, inEnvSlow_ = 0, outGain_ = 1;
+    int sinceOnset_ = 1 << 30;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MMHellProcessor)
 };
