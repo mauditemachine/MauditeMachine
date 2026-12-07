@@ -717,8 +717,10 @@ public:
                     g.fillPath (lf);
                     g.setColour (Colours::white.withAlpha (0.7f * fade));
                     g.strokePath (live, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
-                    text (g, "YOUR SIGNAL", live.getCurrentPosition().x + 6, live.getCurrentPosition().y, 7.5f, 700, Colours::white.withAlpha (0.6f * fade),
-                          Justification::centredLeft, 0.18f);
+                    const auto end = live.getCurrentPosition();
+                    const bool before = end.x > kTail.getRight() - 80;
+                    text (g, "YOUR SIGNAL", before ? end.x - 6 : end.x + 6, before ? jmin (end.y, yOfDb (-54)) - 10 : end.y, 7.5f, 700,
+                          Colours::white.withAlpha (0.6f * fade), before ? Justification::right : Justification::centredLeft, 0.18f);
                 }
             }
             // les poignees : PRE-DELAY (en haut), DECAY (sur la ligne de -60 dB)
