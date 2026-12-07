@@ -215,7 +215,9 @@ void MMHellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     hell_.set(settings, bpm);
     hell_.process(buffer.getWritePointer(0), buffer.getWritePointer(1), n);
     // OUTPUT : glisse (pas de clic), 0 dB = rien ne change au bit pres
-    const float og = juce::Decibels::decibelsToGain(raw_.out->load());
+    const float odb = raw_.out->load();
+    // a 0 dB (a l'arrondi du parametre pres : la grille de 0.01 dB ne retombe pas toujours pile sur 0), rien ne change
+    const float og = std::fabs(odb) < 0.005f ? 1.f : juce::Decibels::decibelsToGain(odb);
     if (og != 1.f || outGain_ != 1.f) {
         buffer.applyGainRamp(0, n, outGain_, og);
         outGain_ = og;

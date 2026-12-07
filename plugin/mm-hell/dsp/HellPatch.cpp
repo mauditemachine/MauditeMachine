@@ -517,7 +517,7 @@ mmarp::HellSettings settingsOf(const HellPatch& p, double mix, double bpm, doubl
     s.lfoStereo = p.lfoStereo;
     s.lfoTarget = std::clamp(p.lfoTarget, 0, 3);
     s.tone = 0.5;
-    s.inGain = std::pow(10.0, std::max(-24.0, std::min(12.0, p.inDb)) / 20.0);
+    s.inGain = std::fabs(p.inDb) < 0.005 ? 1.0 : std::pow(10.0, std::max(-24.0, std::min(12.0, p.inDb)) / 20.0); // 0 dB pile (grille du parametre)
     s.drive = clamp01(p.drive);
     s.duck = clamp01(p.duck);
     s.duckRelMs = std::max(20.0, std::min(2000.0, p.duckRel));
