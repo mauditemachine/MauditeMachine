@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'plugin/**'
+      # MM-VERB a son propre workflow (plugin-verb.yml) : ses essais ne reconstruisent pas le MM-RYTM
+      - '!plugin/mm-verb/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'

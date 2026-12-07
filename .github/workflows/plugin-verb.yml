@@ -1,0 +1,146 @@
+name: Plugin MM-VERB
+# 2026-12-07 (Mika : "un plugin Reverb super design realiste en s'inspirant de ARP et disto, vraiment optimise, inspire
+# des meilleures reverbs du marche") : plugin/mm-verb, face JUCE native (pas de WebView, rien a construire avec npm).
+# 1) le banc sur Linux (pre-delay a l'echantillon, RT60 mesure, FREEZE, GATE, presets, charge, taille de la fenetre,
+# captures de la face) ; 2) le VST3 macOS universel signe ad hoc ; 3) le VST3 Windows x64. Release fixe mm-verb-latest
+# (les essais de Mika) : ni le site ni /download/.
+on:
+  push:
+    paths:
+      - 'plugin/mm-verb/**'
+      - '.github/workflows/plugin-verb.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugin-verb-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Banc (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependances de JUCE (Linux)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxcomposite-dev libasound2-dev libfreetype-dev libfontconfig1-dev xvfb
+      - name: Construire le banc
+        run: |
+          cmake -S plugin/mm-verb -B build-test -DMM_FACE_TEST=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-test -j 4 --target mmverb_face_test
+      - name: Pre-delay, RT60, FREEZE, GATE, presets, charge, fenetre, face
+        run: xvfb-run -a ./build-test/mmverb_face_test_artefacts/Release/mmverb_face_test out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-VERB-face
+          path: out/*.png
+          retention-days: 14
+
+  mac:
+    name: Plugin macOS (VST3)
+    runs-on: macos-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - uses: actions/checkout@v4
+      - name: ccache
+        run: brew install ccache
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-verb-mac-${{ github.sha }}
+          restore-keys: ccache-verb-mac-
+      - name: Configurer (universel arm64 + x86_64)
+        run: cmake -S plugin/mm-verb -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Construire
+        run: cmake --build build --config Release -j 4 --target MM_VERB_VST3
+      - name: Signer ad hoc et empaqueter
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-VERB
+          B=build/MM_VERB_artefacts/Release/VST3/MM-VERB.vst3
+          codesign --force --deep --sign - "$B"
+          codesign --verify --deep --strict "$B"
+          ditto "$B" pkg/MM-VERB/MM-VERB.vst3
+          cp plugin/mm-verb/INSTALL.md plugin/mm-verb/update.sh pkg/MM-VERB/
+          printf 'commit %s, branche %s, %s\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-VERB/BUILD.txt
+          ditto -c -k --keepParent pkg/MM-VERB MM-VERB-macOS.zip
+          unzip -l MM-VERB-macOS.zip | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-VERB-macOS
+          path: MM-VERB-macOS.zip
+          retention-days: 30
+
+  windows:
+    name: Plugin Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer (x64)
+        shell: bash
+        run: cmake -S plugin/mm-verb -B build -A x64
+      - name: Construire
+        shell: bash
+        run: cmake --build build --config Release -j 4 --target MM_VERB_VST3
+      - name: Dependances de la DLL (aucun runtime MSVC)
+        shell: pwsh
+        run: |
+          $dll = 'build/MM_VERB_artefacts/Release/VST3/MM-VERB.vst3/Contents/x86_64-win/MM-VERB.vst3'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $deps = & $dumpbin.FullName /DEPENDENTS $dll
+          $deps
+          if ($deps -match 'MSVCP|VCRUNTIME') { throw 'Le plugin depend encore du runtime MSVC' }
+      - name: Empaqueter
+        shell: bash
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-VERB
+          cp -R build/MM_VERB_artefacts/Release/VST3/MM-VERB.vst3 pkg/MM-VERB/MM-VERB.vst3
+          printf 'commit %s, branche %s, %s, Windows x64\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-VERB/BUILD.txt
+          (cd pkg && 7z a -tzip ../MM-VERB-Windows.zip MM-VERB > /dev/null)
+          7z l MM-VERB-Windows.zip | tail -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-VERB-Windows
+          path: MM-VERB-Windows.zip
+          retention-days: 30
+
+  publish:
+    name: Publier (release mm-verb-latest)
+    needs: [test, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-VERB-macOS
+      - name: Publier le dernier build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view mm-verb-latest >/dev/null 2>&1; then
+            gh release create mm-verb-latest --prerelease --target "$GITHUB_SHA" --title "MM-VERB (dernier build)" --notes "Le VST3 du dernier build."
+          fi
+          gh release upload mm-verb-latest MM-VERB-macOS.zip plugin/mm-verb/update.sh --clobber
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mm-verb-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit mm-verb-latest --notes "MM-VERB, le VST3 macOS (universel, signe ad hoc) et Windows x64 du commit ${GITHUB_SHA::7}, branche ${GITHUB_REF_NAME}. Pour l'installer sur Mac, dans le Terminal : curl -fsSL https://github.com/${GH_REPO}/releases/download/mm-verb-latest/update.sh | bash"
+
+  publish-windows:
+    name: Publier Windows (release mm-verb-latest)
+    needs: [publish, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-VERB-Windows
+      - name: Le zip Windows dans mm-verb-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload mm-verb-latest MM-VERB-Windows.zip --clobber
