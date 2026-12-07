@@ -21,7 +21,7 @@ const Rectangle<float> kDeck { 60, 304, 1160, 500 };
 const Rectangle<float> kHist { 362, 104, 366, 168 };
 const Rectangle<float> kCurve { 752, 96, 166, 176 };
 // les onglets des pages
-Rectangle<float> tabRect (int i) { return { 800.0f + 78.0f * (float) i, 19, 74, 20 }; }
+Rectangle<float> tabRect (int i) { return { 784.0f + 90.0f * (float) i, 19, 86, 20 }; }
 // la page SIDECHAIN : l'ecran du filtre du detecteur
 const Rectangle<float> kScEq { 84, 344, 532, 214 };
 // la page MIDI : la liste des reglages
@@ -57,8 +57,12 @@ Typeface::Ptr typeface (int weight)
     }
     return tf[i];
 }
+// Mika (2026-12-07, sur MM-HELL / VERB / FILTER) : "ecriture un peu trop petite ! augmente de 1px voire 2" : tous les
+// petits textes de la face prennent 1,5 a 2 unites de plus
+inline float bump (float size) { return size < 9.0f ? size + 2.0f : size < 12.0f ? size + 1.5f : size + 1.0f; }
 Font font (float size, int weight = 700, float tracking = 0.0f)
 {
+    size = bump (size);
     return Font (FontOptions (typeface (weight)).withHeight (size)).withExtraKerningFactor (tracking);
 }
 float textWidth (const String& s, float size, int weight, float tracking = 0.0f)
