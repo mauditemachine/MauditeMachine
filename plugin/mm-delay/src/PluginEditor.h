@@ -29,6 +29,7 @@ public:
 private:
     void timerCallback() override;
     void hideCorner();
+    bool sizeReady = false; // la taille de la fenetre n'est gardee qu'une fois la fenetre construite
     static inline int liveEditors = 0;
     std::unique_ptr<Face> face;
     MMDelayProcessor& proc;

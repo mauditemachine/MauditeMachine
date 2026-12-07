@@ -1356,6 +1356,10 @@ public:
 // =================================================================================================================
 MMDelayEditor::MMDelayEditor (MMDelayProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
+    // La taille gardee, lue AVANT setResizeLimits : JUCE y ramene la fenetre (encore 0 x 0) a la taille minimale et
+    // resized() l'aurait ecrite comme taille choisie (le plugin s'ouvrait toujours a 50 %, Mika le 7 dec : "Delay doit
+    // s'ouvrir correctement et pas tout petit et ca doit demeurer a la meme taille")
+    const int saved = proc.editorWidth.load();
     face = std::make_unique<Face> (p);
     addAndMakeVisible (*face);
     ++liveEditors;
@@ -1363,7 +1367,7 @@ MMDelayEditor::MMDelayEditor (MMDelayProcessor& p) : AudioProcessorEditor (p), p
     setResizeLimits (kW * 50 / 100, kH * 50 / 100, kW * 160 / 100, kH * 160 / 100);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
     // une instance neuve s'ouvre a la taille de MM-DISTO (kOpenW) ; une instance redimensionnee garde sa taille
-    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kOpenW;
+    int w = saved > 0 ? saved : kOpenW;
     if (auto* dsp = Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = dsp->userArea;
@@ -1371,6 +1375,7 @@ MMDelayEditor::MMDelayEditor (MMDelayProcessor& p) : AudioProcessorEditor (p), p
     }
     w = jlimit (kW * 50 / 100, kW * 160 / 100, w);
     setSize (w, w * kH / kW);
+    sizeReady = true;
     hideCorner();
     startTimerHz (60);
 }
@@ -1402,7 +1407,8 @@ void MMDelayEditor::resized()
     const float s = (float) getWidth() / (float) kW;
     face->setTransform (AffineTransform::scale (s));
     face->setBounds (0, 0, kW, kH);
-    proc.editorWidth = getWidth();
+    if (sizeReady) // pas pendant la construction (voir plus haut)
+        proc.editorWidth = getWidth();
     hideCorner();
 }
 

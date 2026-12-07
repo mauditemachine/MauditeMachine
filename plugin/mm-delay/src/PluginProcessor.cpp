@@ -135,7 +135,7 @@ void MMDelayProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     std::unique_ptr<XmlElement> xml (state.createXml());
-    xml->setAttribute ("faceW", editorWidth.load()); // la v1 ecrivait editorW : ignore, la face v2 s'ouvre plus grand
+    xml->setAttribute ("winW", editorWidth.load()); // editorW (v1) et faceW (v2) gardaient toujours 640 (le minimum, bogue de l'ouverture) : ignores
     xml->setAttribute ("preset", presetName);
     xml->setAttribute ("program", program);
     copyXmlToBinary (*xml, dest);
@@ -146,7 +146,7 @@ void MMDelayProcessor::setStateInformation (const void* data, int size)
     std::unique_ptr<XmlElement> xml (getXmlFromBinary (data, size));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
-    editorWidth = xml->getIntAttribute ("faceW", 0);
+    editorWidth = xml->getIntAttribute ("winW", 0);
     presetName = xml->getStringAttribute ("preset", "INIT");
     program = xml->getIntAttribute ("program", 0);
     apvts.replaceState (ValueTree::fromXml (*xml));

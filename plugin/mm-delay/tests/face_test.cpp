@@ -398,7 +398,44 @@ int main (int argc, char** argv)
             }
     }
 
-    // --- 8) la face ---
+    // --- 8) la taille de la fenetre (Mika, 7 dec : "Delay doit s'ouvrir correctement et pas tout petit et ca doit
+    // demeurer a la meme taille") : une instance neuve s'ouvre a kOpenW (ou ce que l'ecran permet), une fenetre
+    // rouverte garde la taille choisie, et le projet la garde aussi ---
+    {
+        auto fit = [] (int want) {
+            int w = want;
+            if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                w = jmin (w, (int) (d->userArea.getWidth() * 0.97), (int) ((d->userArea.getHeight() - 40) * MMDelayEditor::kW / MMDelayEditor::kH));
+            return jlimit (MMDelayEditor::kW * 50 / 100, MMDelayEditor::kW * 160 / 100, w);
+        };
+        MMDelayProcessor p;
+        p.prepareToPlay (fs, 256);
+        const int open = fit (MMDelayEditor::kOpenW), mine = fit (MMDelayEditor::kOpenW - 120);
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+            CHECK (ed->getWidth() == open, "instance neuve : %d de large, attendu %d", ed->getWidth(), open);
+            CHECK (std::abs (ed->getHeight() - open * MMDelayEditor::kH / MMDelayEditor::kW) <= 1, "instance neuve : hauteur %d", ed->getHeight());
+            ed->setSize (mine, mine * MMDelayEditor::kH / MMDelayEditor::kW); // Mika la redimensionne
+        }
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+            CHECK (ed->getWidth() == mine, "fenetre rouverte : %d de large, attendu %d", ed->getWidth(), mine);
+        }
+        MemoryBlock st;
+        p.getStateInformation (st);
+        MMDelayProcessor q;
+        q.setStateInformation (st.getData(), (int) st.getSize());
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            CHECK (ed->getWidth() == mine, "projet rouvert : %d de large, attendu %d", ed->getWidth(), mine);
+        }
+        std::printf ("taille de la fenetre : neuve %d, rouverte %d (ecran : %s) : %s\n", open, mine,
+                     Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                         ? Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea.toString().toRawUTF8() : "?",
+                     failures == 0 ? "ok" : "ECHEC");
+    }
+
+    // --- 9) la face ---
     {
         auto shoot = [&] (const String& name, std::function<void (MMDelayProcessor&)> setup, float hx = -1, float hy = -1, int frames = 150) {
             MMDelayProcessor p;
