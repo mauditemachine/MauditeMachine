@@ -60,8 +60,12 @@ Typeface::Ptr typeface (int weight)
     }
     return tf[i];
 }
+// Mika (7 dec, capture dans Ableton) : "les ecritures un peu trop petites, augmente de 1px voire 2" : tous les petits
+// textes de la face gagnent 1,5 unite (les grands titres ne bougent pas)
+constexpr float kTextBoost = 1.5f;
 Font font (float size, int weight = 700, float tracking = 0.0f)
 {
+    if (size < 13.0f) size += kTextBoost;
     return Font (FontOptions (typeface (weight)).withHeight (size)).withExtraKerningFactor (tracking);
 }
 float textWidth (const String& s, float size, int weight, float tracking = 0.0f)
@@ -406,7 +410,7 @@ public:
             ctls.push_back (c);
         }
 
-        addKnob (fixed ("blackhole"), 932, 750, 22, "BLACK HOLE", offPct);
+        addKnob (fixed ("blackhole"), 932, 746, 22, "BLACK HOLE", offPct);
 
         // --- la dynamique ---
         addPill (Kind::BoolPill, "duckext", { 1118, 555, 92, 22 }, "SIDECHAIN", 0, [this] { return value ("duck") < 0.5f; });
@@ -858,7 +862,7 @@ public:
         eqTop = s.decay * 5.0f;
         eqBot = s.decay / 8.0f;
         const float lo = Engine::decayAt (s, 60), mi = Engine::decayAt (s, 1000), hi = Engine::decayAt (s, 8000);
-        chipRow (g, kEq.getX() + 76, 86, { { "LOW", fmtSeconds (lo).toUpperCase() }, { "MID", fmtSeconds (mi).toUpperCase() }, { "HIGH", fmtSeconds (hi).toUpperCase() } }, col::silk);
+        chipRow (g, kEq.getX() + 92, 86, { { "LOW", fmtSeconds (lo).toUpperCase() }, { "MID", fmtSeconds (mi).toUpperCase() }, { "HIGH", fmtSeconds (hi).toUpperCase() } }, col::silk);
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (kEq.expanded (4, 0).toNearestInt());
         for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
