@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - 'plugin/**'
+      - '!plugin/mm-filter/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'
