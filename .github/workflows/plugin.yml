@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'plugin/**'
+      # MM-HELL a son propre workflow (plugin-hell.yml) : ses essais ne relancent pas le MM-RYTM
+      - '!plugin/mm-hell/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'
