@@ -55,9 +55,12 @@ Typeface::Ptr typeface (int weight)
     }
     return tf[i];
 }
+// Les textes de la face un peu plus gros (Mika, 7 dec : "ecriture un peu trop petite ! augmente de 1px voire 2 par
+// endroits") : +2 pour les petits textes, +1 au-dessus de 10 ; le titre MM-FILTER ne bouge pas
+inline float bump (float size) { return size >= 16.0f ? size : size < 10.0f ? size + 2.0f : size + 1.0f; }
 Font font (float size, int weight = 700, float tracking = 0.0f)
 {
-    return Font (FontOptions (typeface (weight)).withHeight (size)).withExtraKerningFactor (tracking);
+    return Font (FontOptions (typeface (weight)).withHeight (bump (size))).withExtraKerningFactor (tracking);
 }
 float textWidth (const String& s, float size, int weight, float tracking = 0.0f)
 {
@@ -426,7 +429,7 @@ public:
         sectionTitle (g, kSc, "SIDECHAIN");
         sectionTitle (g, kOut, "OUTPUT");
         caption (g, "CIRCUIT", 200, 465);
-        caption (g, "SLOPE DB", 200, 522);
+        caption (g, "SLOPE", 200, 522);
         caption (g, "QUANTIZE", 248, 580);
         caption (g, "ENV", 928, 512);
 
@@ -582,7 +585,7 @@ public:
             const float y = yOfDb ((float) d);
             g.setColour (Colour (d == 0 ? 0x1cffffff : 0x0bffffff));
             g.fillRect (kGraph.getX() + 28, y, kGraph.getWidth() - 36, 1.0f);
-            text (g, d == 0 ? String ("0 DB") : (d > 0 ? "+" : "") + String (d), kGraph.getX() + 4, y, 7.0f, 700, col::faint.brighter (0.3f));
+            text (g, d == 0 ? String ("0") : (d > 0 ? "+" : "") + String (d), kGraph.getX() + 4, y, 7.0f, 700, col::faint.brighter (0.3f));
         }
         for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
         {
