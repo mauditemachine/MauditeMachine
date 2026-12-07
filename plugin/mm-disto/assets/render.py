@@ -3,8 +3,8 @@
 retro fluide et lampes ... quelque chose de beau design pro").
 
 Rendu hors ligne (numpy + PIL) a 2x les cotes de la face (1280 x 820 unites) : le panneau (cuir de MM-ARP, joues de bois,
-creux, cadres des VU en bakelite, vitrine des lampes), les cadrans des deux VU, le verre, la lampe (verre, plaques,
-mica, getter) et son reflet. Les knobs Moog sont les PNG de MM-ARP (jamais redessines), repris tels quels.
+creux, cadres des VU en bakelite, vitrine des lampes), les cadrans des deux VU et leur verre. Les knobs Moog sont les PNG
+de MM-ARP (jamais redessines), repris tels quels. Les lampes de la vitrine sont un vrai rendu 3D : assets/tubes.py.
 
     python3 plugin/mm-disto/assets/render.py
 
@@ -352,82 +352,6 @@ def vu_glass():
 
 
 # ------------------------------------------------------------------------------------------------------------------
-def tube():
-    """La lampe (verre, plaques, mica, getter), vue de face. Le plugin dessine la lueur derriere (halo) et dans la
-    fente de la plaque (filament), puis le reflet (tube-hl.png) par-dessus."""
-    w, h = TUBE_W * S, TUBE_H * S
-    y, x = np.mgrid[0:h, 0:w] + 0.5
-    cx = w / 2
-    # silhouette : cylindre a sommet arrondi, base en bakelite
-    gw = w * 0.42  # demi-largeur du verre
-    top = 10 * S + gw * 0.55
-    body = (np.abs(x - cx) <= gw) & (y >= top) & (y <= h - 30 * S)
-    dome = ((x - cx) / gw) ** 2 + ((y - top) / (gw * 0.75)) ** 2 <= 1
-    tipr = ((x - cx) / (5 * S)) ** 2 + ((y - 7 * S) / (6 * S)) ** 2 <= 1  # le teton de scellement
-    glass = body | (dome & (y < top)) | tipr
-    base = (np.abs(x - cx) <= gw * 1.02) & (y > h - 32 * S) & (y <= h - 8 * S)
-    # verre : teinte fumee, plus opaque sur les bords (epaisseur vue en biais)
-    u = np.clip(np.abs(x - cx) / gw, 0, 1)
-    edge = u ** 6
-    rgb = np.zeros((h, w, 3))
-    alpha = np.zeros((h, w))
-    galpha = 0.10 + 0.55 * edge
-    rgb[glass] = np.array([0.55, 0.58, 0.6])
-    alpha[glass] = galpha[glass]
-    # getter (miroir argente en haut de l'ampoule)
-    get = glass & (y < top + 18 * S) & (y > 9 * S)
-    gsh = 0.35 + 0.65 * np.exp(-(((x - cx + gw * 0.25) / (gw * 0.45)) ** 2)) * np.clip(1 - (y - 9 * S) / (30 * S), 0, 1)
-    rgb[get] = (np.array([0.75, 0.74, 0.72])[None, :] * gsh[get][:, None]) * 0.9
-    alpha[get] = np.clip(0.55 + 0.4 * (1 - (y[get] - 9 * S) / (20 * S)), 0, 0.95)
-    # mica : deux plaquettes horizontales
-    for my in (top + 22 * S, h - 50 * S):
-        m = glass & (np.abs(y - my) < 1.6 * S) & (np.abs(x - cx) < gw * 0.92)
-        rgb[m] = np.array([0.72, 0.68, 0.6])
-        alpha[m] = 0.75
-    # la plaque : boite grise mate, nervures, fente au milieu (la lueur passe par la)
-    p0, p1 = top + 26 * S, h - 56 * S
-    pw = gw * 0.62
-    plate = (np.abs(x - cx) < pw) & (y > p0) & (y < p1)
-    slit = (np.abs(x - cx) < 3.2 * S) & (y > p0 + 8 * S) & (y < p1 - 8 * S)
-    rib = (np.abs(np.abs(x - cx) - pw * 0.55) < 1.0 * S)
-    pt = 0.22 + 0.10 * np.cos((x - cx) / pw * 1.4) + 0.06 * rib - 0.05 * ((y - p0) / (p1 - p0))
-    metal = np.dstack([pt * 0.95, pt * 0.92, pt * 0.88])
-    m = plate & ~slit
-    rgb[m] = metal[m]
-    alpha[m] = 0.97
-    # fils de support
-    for sx in (-pw - 2.5 * S, pw + 2.5 * S):
-        wire = glass & (np.abs(x - (cx + sx)) < 0.7 * S) & (y > top + 18 * S) & (y < h - 32 * S)
-        rgb[wire] = np.array([0.5, 0.48, 0.45])
-        alpha[wire] = 0.9
-    # base en bakelite
-    bt = 0.05 + 0.08 * np.cos((x - cx) / gw * 1.5) ** 2
-    rgb[base] = np.dstack([bt, bt * 0.95, bt * 0.9])[base]
-    alpha[base] = 1.0
-    ring = base & (y < h - 28 * S)
-    rgb[ring] = np.array([0.25, 0.24, 0.22])
-    a = np.dstack([np.clip(rgb, 0, 1), np.clip(alpha, 0, 1)])
-    save(Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGBA"), "tube.png")
-
-    # la lueur dans l'ampoule (masque gris, teinte ambre par le plugin) : forte autour de la plaque, douce partout
-    pcy = (p0 + p1) / 2
-    core = np.exp(-(((x - cx) / (gw * 0.55)) ** 2 + ((y - pcy) / ((p1 - p0) * 0.62)) ** 2))
-    inner = np.clip(0.22 + 0.9 * core, 0, 1) * (glass | dome) * (1 - 0.6 * edge)
-    inner = np.where(plate & ~slit, inner * 0.18, inner)
-    a = np.dstack([np.ones((h, w, 3)), np.clip(inner, 0, 1)])
-    save(Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGBA"), "tube-glow.png")
-
-    # le reflet du verre (par-dessus la lueur)
-    hl = np.zeros((h, w))
-    xl = cx - gw * 0.55
-    hl += np.exp(-((x - xl) / (3.2 * S)) ** 2) * 0.55 * (glass | dome)
-    hl += np.exp(-((x - (cx + gw * 0.72)) / (2 * S)) ** 2) * 0.22 * glass
-    hl += (dome & (y < top)) * np.exp(-(((x - cx + gw * 0.3) / (gw * 0.3)) ** 2 + ((y - top + gw * 0.35) / (gw * 0.2)) ** 2)) * 0.5
-    hl *= glass
-    a = np.dstack([np.ones((h, w, 3)), np.clip(hl, 0, 1)])
-    save(Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGBA"), "tube-hl.png")
-
-
 def copy_knobs():
     src = os.path.join(REPO, "plugin/mm-decks/assets/out")
     for n in ("k1.png", "k3.png", "k3-cap.png", "sel.png", "sel-cap.png", "screw.png"):
@@ -447,4 +371,3 @@ if __name__ == "__main__":
     vu_face("vu-drive.png", "DRIVE")
     vu_face("vu-out.png", "OUTPUT")
     vu_glass()
-    tube()

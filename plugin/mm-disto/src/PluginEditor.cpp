@@ -18,7 +18,7 @@ const Rectangle<float> kVuWin { 16, 16, 238, 144 };
 const Point<float> kVuPivot { 135, 196 };
 const Rectangle<float> kTubes { 346, 74, 588, 214 };
 constexpr float kTubeX[3] = { 480, 640, 800 };
-constexpr float kTubeTop = 88, kTubeW = 92, kTubeH = 176;
+constexpr float kTubeTop = 88;   // le haut des lampes (zone de clic)
 const Rectangle<float> kScreen { 60, 304, 580, 220 };
 const Rectangle<float> kBand { 656, 304, 564, 244 };
 const Rectangle<float> kMaster { 60, 562, 744, 242 };
@@ -425,6 +425,12 @@ public:
         g.addTransform (AffineTransform::scale (bgScale));
         gS = bgScale;
         art::draw (g, "panel.jpg", { 0, 0, (float) getWidth(), (float) getHeight() }, gS);
+        // la vitrine des lampes : le rendu 3D a froid (assets/tubes.py, Blender / Cycles), dans le creux de la face
+        {
+            Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (tubesClip());
+            art::draw (g, "tubes-cold.jpg", kTubes, gS);
+        }
 
         // l'en-tete : le wordmark (la meme serigraphie que MM-ARP), MM-DISTO
         if (wordmark != nullptr)
@@ -630,68 +636,34 @@ public:
         const float idle = b >= 0 && value (id::band (b, "on")) > 0.5f ? 0.2f : 0.0f;
         return jlimit (0.0f, 1.0f, idle + jlimit (0.0f, 1.2f, heat[t]) * 0.85f) * (1.0f + 0.05f * flick[t]);
     }
-    // Une image teintee : son canal alpha rempli de la couleur
-    void tinted (Graphics& g, const String& name, Rectangle<float> box, Colour c)
+    // Les lampes sont un vrai rendu 3D (assets/tubes.py) : le fond porte la vitrine a froid ; chaque lampe chauffe en
+    // fondant sa colonne vers la meme vue allumee (filament, cathodes, lueur sur les micas, le verre et le chassis).
+    // La lueur d'une lampe s'eteint aux bords de sa colonne dans le rendu : les colonnes se raccordent sans couture.
+    static constexpr float kTubeCol[4] = { 0, 214, 374, 588 };
+    static Path tubesClip()
     {
-        const auto img = art::sized (name, roundToInt (box.getWidth() * gS), roundToInt (box.getHeight() * gS));
-        if (img.isNull()) return;
-        g.setColour (c);
-        g.drawImage (img, box, RectanglePlacement::stretchToFit, true);
+        Path p;
+        p.addRoundedRectangle (kTubes.reduced (2), 12);
+        return p;
     }
     void paintTubes (Graphics& g)
     {
-        Graphics::ScopedSaveState ss (g);
-        Path clipP;
-        clipP.addRoundedRectangle (kTubes.reduced (2), 12);
-        g.reduceClipRegion (clipP);
+        {
+            Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (tubesClip());
+            for (int t = 0; t < 3; ++t)
+            {
+                const float glow = tubeGlow (t);
+                tubeDrawn[t] = glow;
+                if (glow < 0.004f) continue;
+                const Rectangle<float> colR (kTubes.getX() + kTubeCol[t], kTubes.getY(), kTubeCol[t + 1] - kTubeCol[t], kTubes.getHeight());
+                art::draw (g, "tubes-hot-" + String (t + 1) + ".jpg", colR, gS, jmin (1.0f, glow));
+            }
+        }
         for (int t = 0; t < 3; ++t)
         {
             const float cx = kTubeX[t];
             const int b = bandForTube (t);
-            const float h = jlimit (0.0f, 1.2f, heat[t]);
-            const float glow = tubeGlow (t);
-            tubeDrawn[t] = glow;
-            const float py = kTubeTop + 88; // le milieu de la plaque
-            const Rectangle<float> tb (cx - kTubeW / 2, kTubeTop, kTubeW, kTubeH);
-            if (glow > 0.01f)
-            {
-                // le halo derriere la lampe, sa lumiere sur le fond de la vitrine et sur le support
-                const float rad = 80.0f + 90.0f * glow;
-                ColourGradient halo (Colour (0xffff7a1a).withAlpha (0.5f * glow), cx, py, Colour (0x00ff5a00), cx, py + rad, true);
-                halo.addColour (0.4, Colour (0xffff5a10).withAlpha (0.18f * glow));
-                g.setGradientFill (halo);
-                g.fillEllipse (cx - rad, py - rad, 2 * rad, 2 * rad);
-                g.setGradientFill (ColourGradient (Colour (0xffff8a30).withAlpha (0.45f * glow), cx, kTubeTop + kTubeH - 6, Colour (0x00ff6000), cx + 46, kTubeTop + kTubeH - 6, true));
-                g.fillEllipse (cx - 46, kTubeTop + kTubeH - 16, 92, 20);
-            }
-            art::draw (g, "tube.png", tb, gS);
-            if (glow > 0.01f)
-            {
-                // toute l'ampoule s'eclaire de l'interieur
-                tinted (g, "tube-glow.png", tb, Colour (0xffff6a14).withAlpha (jmin (1.0f, 0.95f * glow)));
-                // le filament dans la fente de la plaque
-                const float s0 = kTubeTop + 66, s1 = kTubeTop + 112;
-                g.setGradientFill (ColourGradient (Colour (0xffff6a10).withAlpha (0.6f * glow), cx, (s0 + s1) / 2, Colour (0x00ff4000), cx + 16, (s0 + s1) / 2, true));
-                g.fillRect (cx - 16, s0 - 4, 32.0f, s1 - s0 + 8);
-                g.setGradientFill (ColourGradient (Colour (0xffffe6b0).withAlpha (jmin (1.0f, glow * 1.25f)), cx, s0, Colour (0xffff7a1a).withAlpha (glow), cx, s1, false));
-                g.fillRoundedRectangle (cx - 1.7f, s0, 3.4f, s1 - s0, 1.5f);
-                // la lueur du chauffage au-dessus et au-dessous de la plaque
-                for (float yy : { kTubeTop + 58.0f, kTubeTop + 120.0f })
-                {
-                    g.setGradientFill (ColourGradient (Colour (0xffffa040).withAlpha (0.8f * glow), cx, yy, Colour (0x00ff6000), cx + 18, yy, true));
-                    g.fillEllipse (cx - 18, yy - 5.5f, 36, 11);
-                }
-                // au-dela du rouge : la lueur bleue de l'ionisation
-                const float ion = jlimit (0.0f, 1.0f, (h - 0.8f) * 2.5f) * (0.75f + 0.25f * flick[t]);
-                if (ion > 0.01f)
-                {
-                    g.setGradientFill (ColourGradient (Colour (0xff6a5cff).withAlpha (0.5f * ion), cx, py, Colour (0x006a5cff), cx + 34, py, true));
-                    g.fillEllipse (cx - 34, py - 52, 68, 104);
-                }
-            }
-            art::draw (g, "tube-hl.png", tb, gS);
-            if (glow > 0.05f)
-                tinted (g, "tube-hl.png", tb, Colour (0xffffa050).withAlpha (0.45f * glow));
             // le nom sous la lampe
             const bool selBand = b >= 0 && b == proc.uiBand.load();
             String nm = b < 0 ? String ("---") : String (b + 1) + "  " + styleNames()[(int) value (id::band (b, "style"))];
