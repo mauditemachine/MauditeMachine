@@ -429,7 +429,7 @@ int main (int argc, char** argv)
             std::printf ("capture %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
         };
         shoot ("face-init.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (0); set (p, "mix", 50); });
-        shoot ("face-dark-disco.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (3); set (p, "mix", 50); }, 912, 434);
+        shoot ("face-dark-disco.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (3); set (p, "mix", 50); }, 560, 396);
         shoot ("face-heads.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (5); set (p, "mix", 50); }, -1, -1, 260);
         shoot ("face-pingpong.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (2); set (p, "mix", 50); set (p, "duck", 60); });
         shoot ("face-reverse-shimmer.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (13); set (p, "reverse", 1); set (p, "mix", 50); }, -1, -1, 220);

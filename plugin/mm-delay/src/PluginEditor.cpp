@@ -11,23 +11,25 @@ using namespace juce;
 namespace
 {
 // ---------------------------------------------------------------------------------------------------------------
-// Les cotes (les memes que assets/render.py et assets/deck.py)
-constexpr float kWood = 36;
-const Rectangle<float> kMap { 60, 74, 790, 226 };
-const Rectangle<float> kPlot { 78, 104, 754, 172 };   // le trace dans l'ecran des echos
-const Rectangle<float> kDeck { 866, 74, 354, 226 };
-const Rectangle<float> kTime { 60, 314, 560, 246 };
-const Rectangle<float> kChar { 636, 314, 584, 246 };
-const Rectangle<float> kLoop { 60, 574, 560, 232 };
-const Rectangle<float> kMaster { 636, 574, 584, 232 };
-// les bobines (deck.py : KREEL, unites de la fenetre de la platine), leurs moyeux (KHUB) et les tetes (KHEAD)
-const Rectangle<float> kReel[2] = { { 4, 24, 160, 147 }, { 190, 24, 160, 147 } };
-constexpr int kReelFrames = 48;
-const Point<float> kHead[4] = { { 111.26f, 186.04f }, { 151.55f, 186.04f }, { 189.72f, 186.04f }, { 227.90f, 186.04f } };
-// les petits ecrans de la boucle
-const Rectangle<float> kFiltScr { 80, 724, 186, 58 };
-const Rectangle<float> kDuckScr { 274, 724, 132, 58 };
-const Rectangle<float> kModScr { 414, 724, 186, 58 };
+// Les cotes (les memes que assets/render.py). Face v2 (Mika, 7 dec : "boutons tres petits", la platine "ne sert a
+// rien", l'ecran du haut "pas complete") : l'ecran des echos sur toute la largeur, deux rangees de sections, tous les
+// knobs en grand (k1).
+const Rectangle<float> kMap { 60, 68, 1160, 190 };
+const Rectangle<float> kPlot { 84, 100, 1112, 146 }; // le trace dans l'ecran des echos
+constexpr float kT0 = 20.0f;                         // la place du coup (DRY) au debut du trace
+const Rectangle<float> kTime { 60, 282, 400, 240 };
+const Rectangle<float> kFeed { 472, 282, 296, 240 };
+const Rectangle<float> kEngine { 780, 282, 220, 240 };
+const Rectangle<float> kOut { 1012, 282, 208, 240 };
+const Rectangle<float> kRoute { 60, 536, 260, 270 };
+const Rectangle<float> kMove { 332, 536, 290, 270 };
+const Rectangle<float> kColor { 634, 536, 290, 270 };
+const Rectangle<float> kTone { 936, 536, 284, 270 };
+const Rectangle<float> kSections[] = { kTime, kFeed, kEngine, kOut, kRoute, kMove, kColor, kTone };
+const Point<float> kSel { 890, 398 };                // le selecteur de moteur
+constexpr float kSelR = 40.0f;
+const Rectangle<float> kPreset { 476, 17, 300, 24 };
+const Rectangle<float> kHeaderLive { 796, 12, 440, 34 };
 
 namespace col
 {
@@ -104,13 +106,6 @@ void knobBig (Graphics& g, float cx, float cy, float r, float v)
 {
     knobShadow (g, cx, cy, r);
     art::drawRotated (g, "k1.png", cx, cy, 288.0f * r / 120.0f, 142.1f, 143.5f, knobAngle (v) - degreesToRadians (30.3f), gS);
-}
-void knobSmall (Graphics& g, float cx, float cy, float r, float v)
-{
-    knobShadow (g, cx, cy, r);
-    const float w = 256.0f * r / 110.0f;
-    art::drawRotated (g, "k3.png", cx, cy, w, 129.83f, 128.52f, knobAngle (v), gS);
-    art::drawRotated (g, "k3-cap.png", cx, cy, w, 129.83f, 128.52f, 0.0f, gS);
 }
 void selectorKnob (Graphics& g, float cx, float cy, float r, float angle)
 {
@@ -227,9 +222,37 @@ struct MenuLook : public LookAndFeel_V4
 String fmtFreq (float f) { return f >= 1000.0f ? String (f / 1000.0f, f >= 10000.0f ? 1 : 2) + " kHz" : String (roundToInt (f)) + " Hz"; }
 String fmtDb (float d) { return (d > 0.05f ? "+" : "") + String (d, 1) + " dB"; }
 String fmtSigned (float v) { return (v > 0.005f ? "+" : "") + String (roundToInt (v * 100.0f)); }
+
+// Un texte coupe en lignes (au mot) pour tenir dans maxW, centre sur cx, la premiere ligne sur y
+void wrapped (Graphics& g, const String& s, float cx, float y, float size, Colour c, float maxW, float lineH)
+{
+    StringArray words;
+    words.addTokens (s, " ", "");
+    String line;
+    for (int i = 0; i < words.size(); ++i)
+    {
+        const String next = line.isEmpty() ? words[i] : line + " " + words[i];
+        if (line.isNotEmpty() && textWidth (next, size, 700, 0.12f) > maxW)
+        {
+            text (g, line, cx, y, size, 700, c, Justification::horizontallyCentred, 0.12f);
+            y += lineH;
+            line = words[i];
+        }
+        else
+            line = next;
+    }
+    if (line.isNotEmpty())
+        text (g, line, cx, y, size, 700, c, Justification::horizontallyCentred, 0.12f);
+}
+
+// Ce que fait chaque routage, en une phrase (sous les touches)
+const char* modeHint (int m)
+{
+    static const char* h[] = { "LEFT AND RIGHT REPEAT ON THEIR OWN TIME", "THE INPUT BOUNCES LEFT, RIGHT, LEFT, RIGHT",
+                               "EACH SIDE FEEDS THE OTHER, THE STEREO STAYS WIDE", "THREE PLAYBACK HEADS AT 1/3, 2/3 AND 1 OF TIME L" };
+    return h[jlimit (0, 3, m)];
+}
 } // namespace
-
-
 
 
 // =================================================================================================================
@@ -248,7 +271,7 @@ public:
 
     // ---------------------------------------------------------------------------------------------------------
     // Les commandes
-    enum class Kind { Big, Small, Selector, Toggle, Key, ChoiceValue, BoolPill };
+    enum class Kind { Knob, Selector, Toggle, Key, ChoiceValue, BoolPill };
     struct Ctl
     {
         Kind kind;
@@ -263,6 +286,7 @@ public:
         RangedAudioParameter* prm = nullptr;
         float last = -1.0f;
         std::function<bool()> dim; // grisee quand elle ne sert pas
+        Rectangle<float> area;     // ce qui est redessine quand elle change (sa section)
     };
     std::vector<Ctl> ctls;
     MenuLook look;
@@ -270,17 +294,31 @@ public:
     bool synced() const { return value ("sync") > 0.5f; }
     bool linked() const { return value ("link") > 0.5f || (int) value ("mode") == 3; }
 
-    void addKnob (Kind k, std::function<String()> pid, float cx, float cy, float r, const String& name, std::function<String (float)> fmt,
+    static Rectangle<float> sectionOf (Point<float> p)
+    {
+        for (auto& s : kSections)
+            if (s.contains (p)) return s;
+        return {};
+    }
+    void addKnob (std::function<String()> pid, float cx, float cy, float r, const String& name, std::function<String (float)> fmt,
                   bool centre = false, std::function<bool()> dim = {})
     {
-        Ctl c { k, std::move (pid), { cx, cy }, r, Rectangle<float> (cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12), name, 0, std::move (fmt), centre };
+        Ctl c { Kind::Knob, std::move (pid), { cx, cy }, r, Rectangle<float> (cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12), name, 0, std::move (fmt), centre };
         c.dim = std::move (dim);
+        c.area = sectionOf (c.c);
         ctls.push_back (std::move (c));
     }
     void addPill (Kind k, const String& pid, Rectangle<float> r, const String& name, int v = 0, std::function<bool()> dim = {})
     {
         Ctl c { k, [p = pid] { return p; }, r.getCentre(), 0, r, name, v };
         c.dim = std::move (dim);
+        c.area = sectionOf (c.c);
+        ctls.push_back (std::move (c));
+    }
+    void addToggle (const String& pid, Point<float> centre, const String& name)
+    {
+        Ctl c { Kind::Toggle, [p = pid] { return p; }, centre, 0, Rectangle<float> (66, 30).withCentre (centre), name };
+        c.area = sectionOf (c.c);
         ctls.push_back (std::move (c));
     }
 
@@ -298,57 +336,62 @@ public:
         auto fPct = [] (float v) { return String (roundToInt (v)) + " %"; };
 
         // --- le temps ---
-        addKnob (Kind::Big, [this] { return synced() ? String ("divl") : String ("timel"); }, 150, 420, 46, "TIME L", [this] (float) { return timeText (0); });
-        addKnob (Kind::Big, [this] { return synced() ? String ("divr") : String ("timer"); }, 300, 420, 46, "TIME R", [this] (float) { return timeText (1); }, false,
+        addKnob ([this] { return synced() ? String ("divl") : String ("timel"); }, 140, 386, 46, "TIME L", [this] (float) { return timeText (0); });
+        addKnob ([this] { return synced() ? String ("divr") : String ("timer"); }, 276, 386, 46, "TIME R", [this] (float) { return timeText (1); }, false,
                  [this] { return linked(); });
-        addKnob (Kind::Small, fixed ("offset"), 392, 404, 17, "R OFFSET", [] (float v) { return (v > 0.05f ? "+" : "") + String (v, 1) + " ms"; }, true);
-        addPill (Kind::BoolPill, "sync", { 444, 323, 76, 18 }, "SYNC");
-        addPill (Kind::BoolPill, "link", { 526, 323, 76, 18 }, "LINK L-R", 0, [this] { return (int) value ("mode") == 3; });
-        for (int i = 0; i < 4; ++i)
-            addPill (Kind::ChoiceValue, "mode", { 444, 358 + 25.0f * (float) i, 158, 20 }, modeNames()[i], i);
-        for (int i = 0; i < 3; ++i)
-            addPill (Kind::BoolPill, "head" + String (i + 1), { 444 + 54.0f * (float) i, 490, 50, 18 }, String (i + 1), 0, [this] { return (int) value ("mode") != 3; });
+        addKnob (fixed ("offset"), 404, 384, 30, "R OFFSET", [] (float v) { return (v > 0.05f ? "+" : "") + String (v, 1) + " ms"; }, true);
+        addPill (Kind::BoolPill, "sync", { 262, 289, 90, 24 }, "SYNC");
+        addPill (Kind::BoolPill, "link", { 358, 289, 90, 24 }, "LINK L-R", 0, [this] { return (int) value ("mode") == 3; });
 
-        // --- le caractere ---
+        // --- les repetitions : le retour, le melange, FREEZE ---
+        addKnob (fixed ("fb"), 560, 396, 50, "FEEDBACK", fPct);
+        addKnob (fixed ("mix"), 702, 362, 38, "MIX", fPct, false, [this] { return value ("wetonly") > 0.5f; });
         {
-            Ctl sel { Kind::Selector, fixed ("engine"), { 744, 444 }, 34, Rectangle<float> (702, 402, 84, 84), "ENGINE" };
+            Ctl c { Kind::Key, fixed ("freeze"), { 702, 457 }, 0, Rectangle<float> (652, 436, 100, 42), "FREEZE" };
+            c.area = kFeed;
+            ctls.push_back (c);
+        }
+
+        // --- le moteur ---
+        {
+            Ctl sel { Kind::Selector, fixed ("engine"), kSel, kSelR, Rectangle<float> (kSelR * 2 + 16, kSelR * 2 + 16).withCentre (kSel), "ENGINE" };
+            sel.area = kEngine;
             ctls.push_back (sel);
         }
-        addKnob (Kind::Big, fixed ("fb"), 912, 434, 50, "FEEDBACK", fPct);
-        addKnob (Kind::Small, fixed ("drive"), 1058, 402, 19, "DRIVE", [] (float v) { return String (v, 1); });
-        addKnob (Kind::Small, fixed ("wow"), 1123, 402, 19, "WOW", fPct);
-        addKnob (Kind::Small, fixed ("flutter"), 1188, 402, 19, "FLUTTER", fPct);
-        addKnob (Kind::Small, fixed ("diffuse"), 1058, 486, 19, "DIFFUSE", fPct);
-        addKnob (Kind::Small, fixed ("pitch"), 1123, 486, 19, "PITCH",
+
+        // --- la sortie ---
+        addKnob (fixed ("in"), 1066, 358, 30, "INPUT", fmtDb, true);
+        addKnob (fixed ("out"), 1166, 358, 30, "OUTPUT", fmtDb, true);
+        addKnob (fixed ("width"), 1066, 458, 30, "WIDTH", fPct);
+        addToggle ("wetonly", { 1166, 458 }, "WET ONLY");
+
+        // --- le routage ---
+        for (int i = 0; i < 4; ++i)
+            addPill (Kind::ChoiceValue, "mode", { 76 + 120.0f * (float) (i % 2), 574 + 42.0f * (float) (i / 2), 112, 34 }, modeNames()[i], i);
+        for (int i = 0; i < 3; ++i)
+            addPill (Kind::BoolPill, "head" + String (i + 1), { 76 + 80.0f * (float) i, 736, 72, 30 }, "HEAD " + String (i + 1), 0,
+                     [this] { return (int) value ("mode") != 3; });
+
+        // --- le mouvement ---
+        addKnob (fixed ("wow"), 404, 614, 34, "WOW", fPct);
+        addKnob (fixed ("flutter"), 550, 614, 34, "FLUTTER", fPct);
+        addKnob (fixed ("moddepth"), 404, 728, 34, "CHORUS", fPct);
+        addKnob (fixed ("modrate"), 550, 728, 34, "RATE", [] (float v) { return String (v, v < 1 ? 2 : 1) + " Hz"; }, false,
+                 [this] { return value ("moddepth") < 0.5f; });
+
+        // --- la couleur ---
+        addKnob (fixed ("drive"), 706, 614, 34, "DRIVE", [] (float v) { return String (v, 1); });
+        addKnob (fixed ("diffuse"), 852, 614, 34, "DIFFUSE", fPct);
+        addKnob (fixed ("pitch"), 706, 728, 34, "PITCH",
                  [] (float v) { return std::abs (v) < 0.05f ? String ("OFF") : (v > 0 ? "+" : "") + String (v, std::abs (v - std::round (v)) < 0.05f ? 0 : 1) + " ST"; }, true);
-        {
-            Ctl c { Kind::Toggle, fixed ("reverse"), { 1188, 486 }, 0, Rectangle<float> (1166, 476, 44, 20).expanded (4), "REVERSE" };
-            ctls.push_back (c);
-        }
+        addToggle ("reverse", { 852, 728 }, "REVERSE");
 
-        // --- la boucle ---
-        const float ly = 654;
-        addKnob (Kind::Big, fixed ("lowcut"), 120, ly, 28, "LOW CUT", fmtFreq);
-        addKnob (Kind::Big, fixed ("highcut"), 210, ly, 28, "HIGH CUT", [] (float v) { return v >= 19900 ? String ("OFF") : fmtFreq (v); });
-        addKnob (Kind::Big, fixed ("duck"), 296, ly, 28, "DUCK", [] (float v) { return v < 0.5f ? String ("OFF") : String (roundToInt (v)) + " %"; });
-        addKnob (Kind::Big, fixed ("duckrel"), 384, ly, 28, "RELEASE", [] (float v) { return String (roundToInt (v)) + " ms"; });
-        addKnob (Kind::Big, fixed ("modrate"), 470, ly, 28, "RATE", [] (float v) { return String (v, v < 1 ? 2 : 1) + " Hz"; });
-        addKnob (Kind::Big, fixed ("moddepth"), 558, ly, 28, "DEPTH", fPct);
-
-        // --- le master ---
-        const float my = 652;
-        addKnob (Kind::Big, fixed ("in"), 704, my, 30, "INPUT", fmtDb, true);
-        addKnob (Kind::Big, fixed ("mix"), 806, my, 30, "MIX", fPct, false, [this] { return value ("wetonly") > 0.5f; });
-        {
-            Ctl c { Kind::Key, fixed ("freeze"), { 928, my }, 0, Rectangle<float> (886, my - 32, 84, 64), "FREEZE" };
-            ctls.push_back (c);
-        }
-        addKnob (Kind::Big, fixed ("width"), 1048, my, 30, "WIDTH", fPct);
-        addKnob (Kind::Big, fixed ("out"), 1150, my, 30, "OUTPUT", fmtDb, true);
-        {
-            Ctl c { Kind::Toggle, fixed ("wetonly"), { 806, 748 }, 0, Rectangle<float> (784, 738, 44, 20).expanded (4), "WET ONLY" };
-            ctls.push_back (c);
-        }
+        // --- filtres et ducking ---
+        addKnob (fixed ("lowcut"), 1006, 614, 34, "LOW CUT", [] (float v) { return v <= 20.5f ? String ("OFF") : fmtFreq (v); });
+        addKnob (fixed ("highcut"), 1150, 614, 34, "HIGH CUT", [] (float v) { return v >= 19900 ? String ("OFF") : fmtFreq (v); });
+        addKnob (fixed ("duck"), 1006, 728, 34, "DUCK", [] (float v) { return v < 0.5f ? String ("OFF") : String (roundToInt (v)) + " %"; });
+        addKnob (fixed ("duckrel"), 1150, 728, 34, "RELEASE", [] (float v) { return String (roundToInt (v)) + " ms"; }, false,
+                 [this] { return value ("duck") < 0.5f; });
     }
 
     void resolve()
@@ -388,11 +431,9 @@ public:
     }
     float forcedScale = 1.0f;
 
-    static Path roundedClip (Rectangle<float> r, float rad)
+    static void sectionTitle (Graphics& g, Rectangle<float> r, const String& s)
     {
-        Path p;
-        p.addRoundedRectangle (r.reduced (2), rad);
-        return p;
+        text (g, s, r.getX() + 16, r.getY() + 18, 11, 700, col::amberHi, Justification::centredLeft, 0.16f);
     }
 
     void renderBackground()
@@ -403,24 +444,6 @@ public:
         g.addTransform (AffineTransform::scale (bgScale));
         gS = bgScale;
         art::draw (g, "panel.jpg", { 0, 0, (float) getWidth(), (float) getHeight() }, gS);
-        {
-            Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (roundedClip (kDeck, 12));
-            art::draw (g, "deck-bg.jpg", kDeck, gS);
-            // l'ombre interieure de la fenetre (le cuir fait un rebord)
-            ColourGradient top (Colour (0x90000000), 0, kDeck.getY(), Colour (0x00000000), 0, kDeck.getY() + 26, false);
-            g.setGradientFill (top);
-            g.fillRect (kDeck.withHeight (26));
-            ColourGradient bot (Colour (0x00000000), 0, kDeck.getBottom() - 18, Colour (0x70000000), 0, kDeck.getBottom(), false);
-            g.setGradientFill (bot);
-            g.fillRect (kDeck.withTrimmedTop (kDeck.getHeight() - 18));
-            ColourGradient lft (Colour (0x70000000), kDeck.getX(), 0, Colour (0x00000000), kDeck.getX() + 16, 0, false);
-            g.setGradientFill (lft);
-            g.fillRect (kDeck.withWidth (16));
-            ColourGradient rgt (Colour (0x00000000), kDeck.getRight() - 16, 0, Colour (0x70000000), kDeck.getRight(), 0, false);
-            g.setGradientFill (rgt);
-            g.fillRect (kDeck.withTrimmedLeft (kDeck.getWidth() - 16));
-        }
 
         if (wordmark != nullptr)
         {
@@ -434,71 +457,60 @@ public:
             g.drawImage (m, Rectangle<float> (66, 23, w, h), RectanglePlacement::stretchToFit, true);
         }
         text (g, "MM-DELAY", 322, 30, 19, 600, col::silk, Justification::centredLeft, 0.14f);
-        text (g, "FIRMWARE V.1.0 / 2026", 1226, 36, 7.0f, 700, col::faint, Justification::right, 0.18f);
+        text (g, "FIRMWARE V.1.1 / 2026", 1226, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
 
-        // titres de sections
-        text (g, "TIME", kTime.getX() + 16, 332, 11, 700, col::amberHi, Justification::centredLeft, 0.16f);
-        text (g, "ROUTING", 444, 349, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
-        text (g, "PLAYBACK HEADS", 444, 480, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
-        text (g, "CHARACTER", kChar.getX() + 18, 332, 11, 700, col::amberHi, Justification::centredLeft, 0.16f);
-        label (g, "LOOP", kLoop.getCentreX(), 590, col::silk, 9.5f);
-        label (g, "MASTER", kMaster.getCentreX(), 590, col::silk, 9.5f);
-        label (g, "FILTER", 165, 607, col::dim, 7.5f);
-        label (g, "DUCKING", 340, 607, col::dim, 7.5f);
-        label (g, "MODULATION", 514, 607, col::dim, 7.5f);
-        g.setColour (Colour (0x30000000));
-        for (float x : { 252.0f, 428.0f })
-            g.fillRect (x, 604.0f, 1.0f, 188.0f);
-        g.setColour (Colour (0x14ffffff));
-        for (float x : { 253.0f, 429.0f })
-            g.fillRect (x, 604.0f, 1.0f, 188.0f);
-        // les petits ecrans de la boucle
-        for (auto r : { kFiltScr, kDuckScr, kModScr })
-        {
-            g.setColour (Colour (0x2affffff));
-            g.drawRoundedRectangle (r.translated (0, 1).expanded (0.6f), 5, 1.0f);
-            g.setColour (col::screen);
-            g.fillRoundedRectangle (r, 5);
-        }
+        // titres des sections
+        sectionTitle (g, kTime, "TIME");
+        sectionTitle (g, kFeed, "REPEATS");
+        sectionTitle (g, kEngine, "ENGINE");
+        sectionTitle (g, kOut, "OUTPUT");
+        sectionTitle (g, kRoute, "ROUTING");
+        sectionTitle (g, kMove, "MOVEMENT");
+        sectionTitle (g, kColor, "COLOR");
+        sectionTitle (g, kTone, "FILTER & DUCK");
+        text (g, "PLAYBACK HEADS", kRoute.getX() + 16, 722, 8.0f, 700, col::dim, Justification::centredLeft, 0.18f);
+
         // graduations autour des knobs
         for (auto& c : ctls)
-            if (c.kind == Kind::Big || c.kind == Kind::Small)
-                knobScale (g, c.c.x, c.c.y, c.r, c.centre, c.kind == Kind::Big ? 10 : 8);
+            if (c.kind == Kind::Knob)
+                knobScale (g, c.c.x, c.c.y, c.r, c.centre, c.r >= 38 ? 10 : 8);
         // les chiffres du FEEDBACK (0 a 110 %) et la zone d'auto-oscillation au-dela de 100
-        for (int i = 0; i <= 100; i += 20)
+        for (auto& fb : ctls)
         {
-            const float a = knobAngle ((float) i / 110.0f);
-            text (g, String (i), 912 + 70 * std::sin (a), 434 - 70 * std::cos (a), 8.0f, 700, col::dim, Justification::horizontallyCentred);
-        }
-        {
+            if (fb.name != "FEEDBACK") continue;
+            for (int i = 0; i <= 100; i += 20)
+            {
+                const float a = knobAngle ((float) i / 110.0f);
+                text (g, String (i), fb.c.x + 70 * std::sin (a), fb.c.y - 70 * std::cos (a), 8.5f, 700, col::dim, Justification::horizontallyCentred);
+            }
             Path p;
-            p.addCentredArc (912, 434, 62, 62, 0, knobAngle (100.0f / 110.0f), knobAngle (1.0f), true);
+            p.addCentredArc (fb.c.x, fb.c.y, 61, 61, 0, knobAngle (100.0f / 110.0f), knobAngle (1.0f), true);
             g.setColour (col::red.withAlpha (0.85f));
             g.strokePath (p, PathStrokeType (2.6f));
         }
         // les traits du selecteur de moteur
         for (int i = 0; i < engineNames().size(); ++i)
         {
-            const auto tk0 = enginePos (i, 40.0f), tk1 = enginePos (i, 45.0f);
+            const auto tk0 = enginePos (i, kSelR + 5), tk1 = enginePos (i, kSelR + 11);
             g.setColour (Colour (0xff8e887e));
-            g.drawLine (tk0.x, tk0.y, tk1.x, tk1.y, 1.3f);
+            g.drawLine (tk0.x, tk0.y, tk1.x, tk1.y, 1.4f);
         }
-        // l'ecran des echos : la grille fixe (cadre)
-        text (g, "ECHO MAP", kMap.getX() + 18, 89, 8.5f, 700, col::dim, Justification::centredLeft, 0.22f);
-        text (g, "TAPE TRANSPORT", kDeck.getCentreX(), 66, 7.5f, 700, col::faint, Justification::horizontallyCentred, 0.3f);
-        // l'aide sous l'ecran
+        // l'ecran des echos : le titre ; l'aide sous l'ecran
+        text (g, "ECHO MAP", kMap.getX() + 18, 85, 9.0f, 700, col::dim, Justification::centredLeft, 0.22f);
         {
-            float x = 64;
+            float x = 66;
             auto part = [&] (const String& s, Colour c) {
-                text (g, s, x, 307, 7.0f, 700, c, Justification::centredLeft, 0.14f);
-                x += textWidth (s, 7.0f, 700, 0.14f) + 3;
+                text (g, s, x, 270, 8.0f, 700, c, Justification::centredLeft, 0.14f);
+                x += textWidth (s, 8.0f, 700, 0.14f) + 4;
             };
-            part ("DRAG AN ECHO SIDEWAYS :", col::faint);
-            part ("TIME", col::dim);
-            part ("  UP / DOWN :", col::faint);
-            part ("FEEDBACK", col::dim);
-            part ("  DOUBLE-CLICK :", col::faint);
-            part ("FREEZE", col::dim);
+            part ("DRAG AN ECHO SIDEWAYS:", col::dim);
+            part ("TIME", col::silk);
+            part ("   UP / DOWN:", col::dim);
+            part ("FEEDBACK", col::silk);
+            part ("   DOUBLE-CLICK:", col::dim);
+            part ("FREEZE", col::silk);
+            part ("   DOUBLE-CLICK A KNOB:", col::dim);
+            part ("RESET", col::silk);
         }
     }
 
@@ -506,7 +518,7 @@ public:
     {
         const int n = engineNames().size();
         const float a = degreesToRadians (-120.0f + 240.0f * (float) i / (float) (n - 1));
-        return { 744 + rad * std::sin (a), 444 - rad * std::cos (a) };
+        return { kSel.x + rad * std::sin (a), kSel.y - rad * std::cos (a) };
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -518,23 +530,19 @@ public:
         const auto clip = g.getClipBounds().toFloat();
         g.drawImage (background, getLocalBounds().toFloat());
 
-        if (clip.intersects (Rectangle<float> (470, 10, 770, 40))) paintHeader (g);
+        if (clip.intersects (kHeaderLive.getUnion (kPreset.expanded (4)))) paintHeader (g);
         if (clip.intersects (kMap)) paintMap (g);
-        if (clip.intersects (kDeck)) paintDeck (g);
         if (clip.intersects (kTime)) paintTimeExtras (g);
-        if (clip.intersects (kChar.withHeight (40))) paintCharTitle (g);
-        if (clip.intersects (Rectangle<float> (680, 360, 140, 170))) paintEngineLabels (g);
-        if (clip.intersects (kFiltScr)) paintFilter (g);
-        if (clip.intersects (kDuckScr)) paintDuck (g);
-        if (clip.intersects (kModScr)) paintMod (g);
+        if (clip.intersects (kEngine)) paintEngine (g);
+        if (clip.intersects (kRoute)) paintRouteHint (g);
         for (int i = 0; i < (int) ctls.size(); ++i)
-            if (clip.intersects (ctls[(size_t) i].hit.expanded (14, 24))) paintCtl (g, i);
+            if (clip.intersects (ctls[(size_t) i].hit.expanded (14, 26))) paintCtl (g, i);
     }
 
     String drawnPreset;
     void paintHeader (Graphics& g)
     {
-        const Rectangle<float> pr (476, 17, 300, 24);
+        const auto pr = kPreset;
         g.setColour (Colour (0x2affffff));
         g.drawRoundedRectangle (pr.translated (0, 1).expanded (0.6f), 5, 1);
         g.setColour (col::screen);
@@ -571,8 +579,19 @@ public:
     std::vector<Tap> taps;
     float span = 2.0f, spanTarget = 2.0f;
 
-    // Les repetitions d'un coup unique, d'apres les reglages (le routage, les tetes, le retour, le temps reel)
+    // Les repetitions d'un coup unique ; l'ecran va jusqu'a la derniere qui s'entend encore (-48 dB), sans vide a droite
     void computeTaps()
+    {
+        computeTapsRaw();
+        float lastT = 0;
+        for (const auto& tp : taps)
+            if (tp.amp > 0.0045f) lastT = jmax (lastT, tp.t);
+        if (lastT > 0)
+            spanTarget = jmin (spanTarget, jlimit (0.12f, 16.0f, lastT * 1.05f + 0.02f));
+    }
+
+    // Les repetitions d'un coup unique, d'apres les reglages (le routage, les tetes, le retour, le temps reel)
+    void computeTapsRaw()
     {
         taps.clear();
         const auto& m = proc.engine.meters;
@@ -635,13 +654,23 @@ public:
         }
     }
 
-    float xOfT (float t) const { return kPlot.getX() + kPlot.getWidth() * t / span; }
-    float tOfX (float x) const { return (x - kPlot.getX()) / kPlot.getWidth() * span; }
+    float xOfT (float t) const { return kPlot.getX() + kT0 + (kPlot.getWidth() - kT0 - 6) * t / span; }
+    float tOfX (float x) const { return (x - kPlot.getX() - kT0) / (kPlot.getWidth() - kT0 - 6) * span; }
     float ampH (float a) const
     {
         if (a <= 1.0e-5f) return 0;
         const float db = 20.0f * std::log10 (a);
-        return jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f) * (kPlot.getHeight() * 0.5f - 6.0f);
+        return jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f) * (kPlot.getHeight() * 0.5f - 8.0f);
+    }
+
+    // Le temps ecoule depuis le dernier coup de l'entree (en secondes), -1 s'il n'y en a pas eu
+    float playTime() const
+    {
+        const auto& m = proc.engine.meters;
+        if (m.onsetCount.load() <= 0) return -1.0f;
+        const double fs = jmax (1000.0, m.sampleRate.load());
+        const int64_t now = m.envWritten.load (std::memory_order_acquire) * Meters::kEnvStep;
+        return jmax (0.0f, (float) ((double) (now - m.onsetAt.load()) / fs));
     }
 
     // la couleur d'une repetition : la boucle assombrit (HIGH CUT) et amincit (LOW CUT) un peu plus a chaque passage
@@ -664,23 +693,27 @@ public:
         const float cy = kPlot.getCentreY();
         // l'en-tete de l'ecran : les temps, le routage, le moteur
         {
-            float x = kMap.getX() + 100;
+            float x = kMap.getX() + 116;
             auto chip = [&] (const String& k, const String& v, Colour c) {
-                text (g, k, x, 89, 7.5f, 700, col::faint, Justification::centredLeft, 0.16f);
-                x += textWidth (k, 7.5f, 700, 0.16f) + 5;
-                text (g, v, x, 89, 9.0f, 700, c, Justification::centredLeft, 0.1f);
-                x += textWidth (v, 9.0f, 700, 0.1f) + 18;
+                if (k.isNotEmpty())
+                {
+                    text (g, k, x, 85, 8.0f, 700, col::faint.brighter (0.4f), Justification::centredLeft, 0.16f);
+                    x += textWidth (k, 8.0f, 700, 0.16f) + 6;
+                }
+                text (g, v, x, 85, 10.0f, 700, c, Justification::centredLeft, 0.1f);
+                x += textWidth (v, 10.0f, 700, 0.1f) + 22;
             };
             const float msL = m.delayMs[0].load(), msR = m.delayMs[1].load();
             chip ("L", timeText (0) + (sync ? "  " + String (roundToInt (msL)) + " MS" : ""), col::amberHi);
             if (mode != 3) chip ("R", timeText (1) + (sync ? "  " + String (roundToInt (msR)) + " MS" : ""), col::amberHi);
+            chip ("FEEDBACK", String (roundToInt (value ("fb"))) + " %", col::silk);
             chip ("MODE", modeNames()[mode], col::silk);
             chip ("ENGINE", engineNames()[(int) value ("engine")], col::silk);
             if (rev) chip ("", "REVERSE", col::amber);
-            if (std::abs (value ("pitch")) > 0.05f) chip ("PITCH", String (value ("pitch"), 1), col::amber);
+            if (std::abs (value ("pitch")) > 0.05f) chip ("PITCH", (value ("pitch") > 0 ? "+" : "") + String (value ("pitch"), 1), col::amber);
         }
-        text (g, "L", kPlot.getX() - 8, kPlot.getY() + 10, 7.5f, 700, col::faint, Justification::horizontallyCentred);
-        text (g, "R", kPlot.getX() - 8, kPlot.getBottom() - 10, 7.5f, 700, col::faint, Justification::horizontallyCentred);
+        text (g, "L", kPlot.getX() - 10, kPlot.getY() + 12, 8.0f, 700, col::dim, Justification::horizontallyCentred);
+        text (g, "R", kPlot.getX() - 10, kPlot.getBottom() - 12, 8.0f, 700, col::dim, Justification::horizontallyCentred);
 
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (kPlot.expanded (2, 0).toNearestInt());
@@ -699,7 +732,8 @@ public:
                     g.setColour (Colour (bar ? 0x24ffffff : isBeat ? 0x12ffffff : 0x08ffffff));
                     g.fillRect (x, kPlot.getY(), 1.0f, kPlot.getHeight());
                     if (bar || (isBeat && beat * kPlot.getWidth() / span > 34.0f))
-                        text (g, bar ? String ((int) (b / 4.0f) + 1) : String ((int) b % 4 + 1), x + 3, kPlot.getY() + 7, 7.0f, 700, bar ? col::dim : col::faint);
+                        text (g, bar ? "BAR " + String ((int) (b / 4.0f) + 1) : String ((int) b % 4 + 1), x + 3, kPlot.getY() + 7, 7.5f, 700,
+                              bar ? col::dim : col::faint.brighter (0.3f));
                 }
             }
             else
@@ -707,14 +741,15 @@ public:
                 const float steps[] = { 0.01f, 0.025f, 0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f };
                 float st = 2.0f;
                 for (float s : steps)
-                    if (s * kPlot.getWidth() / span >= 40.0f) { st = s; break; }
+                    if (s * kPlot.getWidth() / span >= 48.0f) { st = s; break; }
                 for (int i = 1; i * st <= span; ++i)
                 {
                     const float x = xOfT ((float) i * st);
                     g.setColour (Colour (0x12ffffff));
                     g.fillRect (x, kPlot.getY(), 1.0f, kPlot.getHeight());
                     const float t = (float) i * st;
-                    text (g, t < 1.0f ? String (roundToInt (t * 1000)) + " MS" : String (t, t < 10 ? 1 : 0) + " S", x + 3, kPlot.getY() + 7, 7.0f, 700, col::faint);
+                    text (g, t < 1.0f ? String (roundToInt (t * 1000)) + " MS" : String (t, t < 10 ? 1 : 0) + " S", x + 3, kPlot.getY() + 7, 7.5f, 700,
+                          col::faint.brighter (0.3f));
                 }
             }
             g.setColour (Colour (0x1cffffff));
@@ -728,48 +763,17 @@ public:
             }
         }
 
-        // le vrai signal : l'enveloppe du wet depuis le dernier coup (L en haut, R en bas), cale sur la meme echelle
-        const double fs = m.sampleRate.load();
-        const int64_t written = m.envWritten.load (std::memory_order_acquire);
-        const int64_t onset = m.onsetAt.load();
-        const int64_t k0 = onset / Meters::kEnvStep;
-        const float stepT = (float) (Meters::kEnvStep / fs);
-        float playT = -1;
-        if (proc.engine.meters.onsetCount.load() > 0 && written > k0 && written - k0 < Meters::kEnvSize - 8)
+        // le coup (DRY) au debut, puis les repetitions : chacune s'allume quand le vrai signal arrive a ce moment
+        const float playT = playTime();
+        auto flashAt = [&] (float t) { return playT >= t ? jlimit (0.0f, 1.0f, 1.0f - (playT - t) / 0.4f) : 0.0f; };
         {
-            const int64_t kEnd = jmin (written, k0 + (int64_t) (span / stepT) + 2);
-            playT = (float) (written - k0) * stepT;
-            Path up, dn, inP;
-            up.startNewSubPath (kPlot.getX(), cy);
-            dn.startNewSubPath (kPlot.getX(), cy);
-            inP.startNewSubPath (kPlot.getX(), cy);
-            float lastX = kPlot.getX();
-            for (int64_t k = k0; k < kEnd; ++k)
-            {
-                const auto idx = (size_t) (k & (Meters::kEnvSize - 1));
-                const float x = xOfT ((float) (k - k0) * stepT);
-                up.lineTo (x, cy - ampH (m.envL[idx].load (std::memory_order_relaxed)));
-                dn.lineTo (x, cy + ampH (m.envR[idx].load (std::memory_order_relaxed)));
-                inP.lineTo (x, cy - ampH (m.envIn[idx].load (std::memory_order_relaxed)));
-                lastX = x;
-            }
-            up.lineTo (lastX, cy);
-            dn.lineTo (lastX, cy);
-            inP.lineTo (lastX, cy);
-            up.closeSubPath();
-            dn.closeSubPath();
-            g.setGradientFill (ColourGradient (col::amber.withAlpha (0.38f), 0, kPlot.getY(), col::amber.withAlpha (0.06f), 0, cy, false));
-            g.fillPath (up);
-            g.setGradientFill (ColourGradient (col::amber.withAlpha (0.06f), 0, cy, col::amber.withAlpha (0.38f), 0, kPlot.getBottom(), false));
-            g.fillPath (dn);
-            g.setColour (col::amber.withAlpha (0.55f));
-            g.strokePath (up, PathStrokeType (1.0f));
-            g.strokePath (dn, PathStrokeType (1.0f));
-            g.setColour (Colour (0x30d9d3c7));
-            g.strokePath (inP, PathStrokeType (1.0f));
+            const float x = xOfT (0), h = ampH (1.0f);
+            const float fl = flashAt (0);
+            g.setColour (col::silk.withAlpha (0.10f + 0.25f * fl));
+            g.fillRoundedRectangle (x - 6, cy - h - 2, 12, 2 * h + 4, 5);
+            g.setColour (col::silk.withAlpha (0.55f + 0.45f * fl));
+            g.fillRoundedRectangle (x - 1.5f, cy - h, 3, 2 * h, 1.5f);
         }
-
-        // les repetitions calculees : des impulsions qui s'assombrissent a chaque passage dans la boucle
         const float diff = value ("diffuse") * 0.01f;
         for (size_t i = 0; i < taps.size(); ++i)
         {
@@ -780,17 +784,15 @@ public:
             if (h < 1.0f) continue;
             const float dir = tp.side == 0 ? -1.0f : 1.0f;
             Colour c = tapColour (tp.gen);
-            // allume au passage du curseur (le vrai signal arrive a ce moment)
-            float flash = 0;
-            if (playT >= 0 && playT >= tp.t) flash = jlimit (0.0f, 1.0f, 1.0f - (playT - tp.t) / 0.35f);
-            const float wdt = 2.2f + diff * 9.0f;
+            const float flash = flashAt (tp.t);
+            const float wdt = 3.0f + diff * 9.0f;
             // la queue : une decroissance (ou une montee si REVERSE), plus longue avec DIFFUSE
             {
                 Path p;
                 const float tailW = jmin (xOfT (tp.t + jmin (tp.t, 0.25f) * (0.25f + diff)) - x, 60.0f);
                 if (rev)
                 {
-                    const float x0 = jmax (kPlot.getX(), x - jmin (xOfT (jmin (tp.t, m.delayMs[tp.side].load() * 0.001f)) - kPlot.getX(), 120.0f));
+                    const float x0 = jmax (xOfT (0) + 4, x - jmin (xOfT (jmin (tp.t, m.delayMs[tp.side].load() * 0.001f)) - xOfT (0), 120.0f));
                     p.startNewSubPath (x0, cy);
                     p.quadraticTo (x - (x - x0) * 0.25f, cy, x, cy + dir * h);
                     p.lineTo (x, cy);
@@ -802,214 +804,91 @@ public:
                     p.quadraticTo (x + tailW * 0.25f, cy + dir * h * 0.15f, x + tailW, cy);
                 }
                 p.closeSubPath();
-                g.setColour (c.withAlpha (0.16f + 0.2f * flash));
+                g.setColour (c.withAlpha (0.16f + 0.24f * flash));
                 g.fillPath (p);
             }
             // le halo
-            g.setColour (c.withAlpha (0.10f + 0.25f * flash));
+            g.setColour (c.withAlpha (0.10f + 0.3f * flash));
             g.fillRoundedRectangle (x - wdt * 1.8f, jmin (cy, cy + dir * h) - 2, wdt * 3.6f, h + 4, wdt);
             // l'impulsion
-            g.setColour (c.withAlpha (jlimit (0.0f, 1.0f, 0.75f + 0.25f * flash)));
+            g.setColour (c.withAlpha (jlimit (0.0f, 1.0f, 0.78f + 0.22f * flash)));
             g.fillRoundedRectangle (x - wdt * 0.5f, jmin (cy, cy + dir * h), wdt, h, wdt * 0.5f);
             // le chapeau
-            g.setColour (flash > 0.05f ? Colours::white.withAlpha (0.9f) : c.brighter (0.3f));
-            g.fillEllipse (x - 2.2f, cy + dir * h - 2.2f, 4.4f, 4.4f);
+            g.setColour (flash > 0.05f ? Colours::white.withAlpha (0.95f) : c.brighter (0.3f));
+            g.fillEllipse (x - 2.6f, cy + dir * h - 2.6f, 5.2f, 5.2f);
         }
         // la poignee du premier echo (glisser = le temps)
         for (int sd = 0; sd < 2; ++sd)
         {
             if (sd == 1 && linked()) continue;
-            const float t = m.delayMs[sd].load() * 0.001f * (mode == 3 ? (value ("head1") > 0.5f ? 1.0f / 3.0f : value ("head2") > 0.5f ? 2.0f / 3.0f : 1.0f) : 1.0f);
-            const float x = xOfT (mode == 1 && sd == 1 ? m.delayMs[0].load() * 0.001f + m.delayMs[1].load() * 0.001f : t);
+            const float x = tapHandleX (sd);
             const bool hot = dragTap == sd || hoverTap == sd;
-            const float y = sd == 0 ? kPlot.getY() + 2 : kPlot.getBottom() - 16;
-            g.setColour (hot ? col::amberHi : col::amber.withAlpha (0.8f));
-            g.fillRoundedRectangle (x - 5, y, 10, 14, 3);
+            const float y = sd == 0 ? kPlot.getY() + 2 : kPlot.getBottom() - 18;
+            g.setColour (hot ? col::amberHi : col::amber.withAlpha (0.85f));
+            g.fillRoundedRectangle (x - 6, y, 12, 16, 3);
             g.setColour (col::screen);
             for (int j = 0; j < 3; ++j)
-                g.fillRect (x - 2.5f, y + 4.0f + 3.0f * (float) j, 5.0f, 1.0f);
+                g.fillRect (x - 3.0f, y + 4.5f + 3.0f * (float) j, 6.0f, 1.0f);
             if (hot)
-                text (g, timeText (sd), x + 9, y + 7, 8.5f, 700, col::amberHi, Justification::centredLeft, 0.08f);
-        }
-        // le curseur du temps reel (le coup avance)
-        if (playT >= 0 && playT <= span)
-        {
-            const float x = xOfT (playT);
-            g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.0f), x - 26, 0, Colours::white.withAlpha (0.10f), x, 0, false));
-            g.fillRect (Rectangle<float> (x - 26, kPlot.getY(), 26, kPlot.getHeight()));
-            g.setColour (Colours::white.withAlpha (0.55f));
-            g.fillRect (x - 0.5f, kPlot.getY(), 1.0f, kPlot.getHeight());
+                text (g, timeText (sd), x + 11, y + 8, 10.0f, 700, col::amberHi, Justification::centredLeft, 0.08f);
         }
         // FREEZE : la boucle tourne
         if (frz > 0.01f)
         {
             g.setColour (Colour (0xff5fb4ff).withAlpha (0.08f * frz));
             g.fillRect (kPlot);
-            text (g, "FREEZE", kPlot.getRight() - 8, kPlot.getY() + 10, 9.0f, 700, Colour (0xff8cc8ff).withAlpha (frz), Justification::right, 0.3f);
+            text (g, "FREEZE", kPlot.getRight() - 8, kPlot.getY() + 12, 10.0f, 700, Colour (0xff8cc8ff).withAlpha (frz), Justification::right, 0.3f);
         }
         // le retour au-dela de 100 %
         if (value ("fb") > 100.0f && frz < 0.5f)
-            text (g, "SELF-OSCILLATION", kPlot.getRight() - 8, kPlot.getBottom() - 9, 7.5f, 700, col::red, Justification::right, 0.2f);
-    }
-
-    // --- la platine ---------------------------------------------------------------------------------------
-    double reelAng[2] { 0, 0 };
-    float reelSpeed = 0;     // tours par seconde de la bobine de gauche (lisse : le moteur demarre et ralentit)
-    void paintDeck (Graphics& g)
-    {
-        Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (roundedClip (kDeck, 12));
-        for (int k = 0; k < 2; ++k)
-        {
-            double a = std::fmod (reelAng[k], 120.0);
-            if (a < 0) a += 120.0;
-            const int f = (int) std::round (a / 120.0 * kReelFrames) % kReelFrames;
-            const String name = String ("reel-") + (k == 0 ? "a" : "b") + "-" + String (f).paddedLeft ('0', 2) + ".png";
-            art::draw (g, name, kReel[k] + kDeck.getPosition(), gS);
-        }
-        // les voyants des tetes : REC (rouge, l'entree), puis les tetes de lecture qui servent
-        const auto& m = proc.engine.meters;
-        const int mode = (int) value ("mode");
-        for (int h = 0; h < 4; ++h)
-        {
-            bool on;
-            Colour c = col::amber;
-            float lvl = 1.0f;
-            if (h == 0)
-            {
-                c = col::red;
-                lvl = jlimit (0.0f, 1.0f, std::sqrt (m.inPeak.load()) * 1.6f) * (1.0f - m.freeze.load());
-                on = lvl > 0.05f;
-            }
-            else if (mode == 3)
-                on = value ("head" + String (h)) > 0.5f;
-            else
-                on = h == 3;
-            const auto p = kHead[h] + kDeck.getPosition() + Point<float> (0, 15);
-            g.setColour (Colour (0xff100e0c));
-            g.fillEllipse (p.x - 3.2f, p.y - 3.2f, 6.4f, 6.4f);
-            if (on)
-            {
-                g.setColour (c.withAlpha (0.28f * lvl));
-                g.fillEllipse (p.x - 7, p.y - 7, 14, 14);
-                g.setColour (c.withAlpha (0.4f + 0.6f * lvl));
-                g.fillEllipse (p.x - 2.4f, p.y - 2.4f, 4.8f, 4.8f);
-            }
-        }
-        // les noms des tetes (serigraphie sur le socle)
-        static const char* hn[] = { "REC", "1", "2", "3" };
-        for (int h = 0; h < 4; ++h)
-        {
-            const auto p = kHead[h] + kDeck.getPosition() + Point<float> (0, 25);
-            text (g, hn[h], p.x, p.y, 6.5f, 700, Colour (0xff77726a), Justification::horizontallyCentred, 0.2f);
-        }
-        // la vitesse de la bande
-        const float ips = 15.0f * jlimit (0.05f, 4.0f, 0.375f / jmax (0.01f, m.delayMs[0].load() * 0.001f));
-        text (g, String (ips, ips < 10 ? 1 : 0) + " IPS", kDeck.getRight() - 14, kDeck.getY() + 14, 7.0f, 700, Colour (0xff8e887e), Justification::right, 0.2f);
+            text (g, "SELF-OSCILLATION", kPlot.getRight() - 8, kPlot.getBottom() - 11, 8.5f, 700, col::red, Justification::right, 0.2f);
     }
 
     // --- le temps : les afficheurs sous les knobs ---------------------------------------------------------
+    float drawnMs[2] { -1, -1 };
     void paintTimeExtras (Graphics& g)
     {
         for (int sd = 0; sd < 2; ++sd)
         {
-            const float cx = sd == 0 ? 150.0f : 300.0f;
-            const Rectangle<float> r (cx - 46, 500, 92, 22);
+            const float cx = ctls[(size_t) sd].c.x;
+            const Rectangle<float> r (cx - 50, 466, 100, 26);
             const bool dimR = sd == 1 && linked();
             g.setColour (Colour (0x2affffff));
             g.drawRoundedRectangle (r.translated (0, 1).expanded (0.6f), 4, 1);
             g.setColour (col::screen);
             g.fillRoundedRectangle (r, 4);
-            text (g, dimR ? "= L" : timeText (sd), r.getCentreX(), r.getCentreY(), 10.5f, 700, dimR ? col::faint : col::amberHi, Justification::horizontallyCentred, 0.1f);
+            text (g, dimR ? "= L" : timeText (sd), r.getCentreX(), r.getCentreY(), 12.0f, 700, dimR ? col::faint : col::amberHi, Justification::horizontallyCentred, 0.1f);
             const float ms = proc.engine.meters.delayMs[sd].load();
-            text (g, synced() && ! dimR ? String (roundToInt (ms)) + " MS" : String(), r.getCentreX(), r.getBottom() + 10, 7.0f, 700, col::faint, Justification::horizontallyCentred, 0.14f);
+            drawnMs[sd] = ms;
+            if (synced() && ! dimR)
+                text (g, String (roundToInt (ms)) + " MS", r.getCentreX(), r.getBottom() + 11, 8.0f, 700, col::dim, Justification::horizontallyCentred, 0.14f);
         }
-        text (g, synced() ? "NOTE VALUES" : "FREE (MS)", 76, 548, 7.0f, 700, col::faint, Justification::centredLeft, 0.16f);
+        text (g, synced() ? "NOTE VALUES" : "FREE TIME", 404, 480, 8.0f, 700, col::dim, Justification::horizontallyCentred, 0.16f);
+        text (g, synced() ? "ON THE HOST TEMPO" : "IN MILLISECONDS", 404, 494, 7.5f, 700, col::faint.brighter (0.3f), Justification::horizontallyCentred, 0.14f);
     }
 
-    void paintCharTitle (Graphics& g)
-    {
-        const int e = (int) value ("engine");
-        text (g, engineHints()[e], kChar.getX() + 118, 332.5f, 8.0f, 700, col::dim, Justification::centredLeft, 0.12f);
-    }
-    void paintEngineLabels (Graphics& g)
+    // --- le moteur : les noms autour du selecteur et ce qu'il fait -----------------------------------------
+    void paintEngine (Graphics& g)
     {
         const int e = (int) value ("engine");
         for (int i = 0; i < engineNames().size(); ++i)
         {
-            const auto p = enginePos (i, 60.0f);
+            const auto p = enginePos (i, kSelR + 24);
             const float a = degreesToRadians (-120.0f + 240.0f * (float) i / (float) (engineNames().size() - 1));
             Justification j = std::sin (a) > 0.3f ? Justification::centredLeft : std::sin (a) < -0.3f ? Justification::right : Justification::horizontallyCentred;
             const float px = p.x + (j == Justification::centredLeft ? -6.0f : j == Justification::right ? 6.0f : 0.0f);
-            text (g, engineNames()[i], px, p.y, 7.8f, 700, i == e ? col::amberHi : (hoverEngine == i ? col::silk : col::dim), j, 0.1f);
+            text (g, engineNames()[i], px, p.y, 9.0f, 700, i == e ? col::amberHi : (hoverEngine == i ? col::silk : col::dim), j, 0.1f);
         }
+        wrapped (g, engineHints()[e], kEngine.getCentreX(), 474, 8.0f, col::dim, kEngine.getWidth() - 28, 13);
     }
 
-    // --- les petits ecrans de la boucle -------------------------------------------------------------------
-    void paintFilter (Graphics& g)
+    void paintRouteHint (Graphics& g)
     {
-        const auto r = kFiltScr.reduced (8, 8);
-        const float lc = value ("lowcut"), hc = value ("highcut");
-        auto xf = [&] (float f) { return r.getX() + r.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
-        g.setColour (Colour (0x10ffffff));
-        for (float f : { 100.0f, 1000.0f, 10000.0f })
-            g.fillRect (xf (f), r.getY(), 1.0f, r.getHeight());
-        Path p, fill;
-        for (int i = 0; i <= 80; ++i)
-        {
-            const float f = 20.0f * std::pow (1000.0f, (float) i / 80.0f);
-            const float hp = std::pow (f / lc, 2.0f), lp = std::pow (hc / f, 2.0f);
-            const float mag = std::sqrt (hp / (1 + hp)) * std::sqrt (lp / (1 + lp));
-            const float db = 20.0f * std::log10 (jmax (1.0e-4f, mag));
-            const float y = r.getY() + 4 + (r.getHeight() - 4) * jlimit (0.0f, 1.0f, -db / 30.0f);
-            const float x = xf (f);
-            if (i == 0) { p.startNewSubPath (x, y); fill.startNewSubPath (x, r.getBottom()); }
-            else p.lineTo (x, y);
-            fill.lineTo (x, y);
-        }
-        fill.lineTo (r.getRight(), r.getBottom());
-        fill.closeSubPath();
-        g.setGradientFill (ColourGradient (col::amber.withAlpha (0.35f), 0, r.getY(), col::amber.withAlpha (0.02f), 0, r.getBottom(), false));
-        g.fillPath (fill);
-        g.setColour (col::amberHi);
-        g.strokePath (p, PathStrokeType (1.3f));
-        text (g, "IN THE LOOP", kFiltScr.getX() + 6, kFiltScr.getY() + 8, 6.5f, 700, col::faint, Justification::centredLeft, 0.16f);
+        wrapped (g, modeHint ((int) value ("mode")), kRoute.getCentreX(), 674, 8.0f, col::dim, kRoute.getWidth() - 36, 13);
     }
-    float duckShown = 0;
-    void paintDuck (Graphics& g)
-    {
-        const auto r = kDuckScr.reduced (10, 10);
-        text (g, "WET GAIN", kDuckScr.getX() + 6, kDuckScr.getY() + 8, 6.5f, 700, col::faint, Justification::centredLeft, 0.16f);
-        const Rectangle<float> bar (r.getX(), r.getCentreY() + 2, r.getWidth(), 8);
-        g.setColour (Colour (0x16ffffff));
-        g.fillRoundedRectangle (bar, 2);
-        const float active = value ("duck") > 0.5f ? 1.0f : 0.0f;
-        const float w = bar.getWidth() * (1.0f - duckShown);
-        g.setColour (active > 0 ? col::amber : col::faint);
-        g.fillRoundedRectangle (bar.withWidth (w), 2);
-        text (g, active > 0 ? "-" + String (roundToInt (duckShown * 100)) + " %" : "OFF", r.getRight(), kDuckScr.getY() + 8, 7.5f, 700, active > 0 ? col::amberHi : col::faint,
-              Justification::right, 0.1f);
-    }
-    void paintMod (Graphics& g)
-    {
-        const auto r = kModScr.reduced (8, 8).withTrimmedTop (6);
-        text (g, "REPEATS CHORUS", kModScr.getX() + 6, kModScr.getY() + 8, 6.5f, 700, col::faint, Justification::centredLeft, 0.16f);
-        const float depth = value ("moddepth") * 0.01f, rate = value ("modrate");
-        Path p;
-        for (int i = 0; i <= 64; ++i)
-        {
-            const float t = (float) i / 64.0f;
-            const float v = std::sin (MathConstants<float>::twoPi * (t * jlimit (0.5f, 6.0f, rate * 1.5f) + modPhase));
-            const float x = r.getX() + r.getWidth() * t, y = r.getCentreY() - v * r.getHeight() * 0.45f * jmax (0.04f, depth);
-            if (i == 0) p.startNewSubPath (x, y);
-            else p.lineTo (x, y);
-        }
-        g.setColour (depth > 0.001f ? col::amber.withAlpha (0.85f) : col::faint);
-        g.strokePath (p, PathStrokeType (1.2f));
-    }
-    float modPhase = 0;
 
     // --- une commande ---
+    float duckShown = 0;
     void paintCtl (Graphics& g, int i)
     {
         auto& c = ctls[(size_t) i];
@@ -1023,19 +902,28 @@ public:
         const bool dimmed = c.dim && c.dim();
         switch (c.kind)
         {
-            case Kind::Big:
-            case Kind::Small:
+            case Kind::Knob:
             {
-                if (c.kind == Kind::Big) knobBig (g, c.c.x, c.c.y, c.r, nv);
-                else knobSmall (g, c.c.x, c.c.y, c.r, nv);
+                knobBig (g, c.c.x, c.c.y, c.r, nv);
                 if (dimmed)
                 {
                     g.setColour (Colour (0xa8121110));
                     g.fillEllipse (c.c.x - c.r * 1.25f, c.c.y - c.r * 1.25f, c.r * 2.5f, c.r * 2.5f);
                 }
-                const float ly = c.c.y + c.r + (c.kind == Kind::Big ? 18.0f : 15.0f);
+                // DUCK : l'anneau montre ce que le ducking retire du wet en ce moment
+                if (c.name == "DUCK" && duckShown > 0.01f && ! dimmed)
+                {
+                    const float rr = c.r + 6.0f;
+                    Path arc;
+                    arc.addCentredArc (c.c.x, c.c.y, rr, rr, 0, knobAngle (0), knobAngle (jlimit (0.0f, 1.0f, duckShown)), true);
+                    g.setColour (col::amber.withAlpha (0.25f));
+                    g.strokePath (arc, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.setColour (col::amber);
+                    g.strokePath (arc, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                }
+                const float ly = c.c.y + c.r + 18.0f;
                 const String s = hot && c.fmt ? c.fmt (v) : c.name;
-                label (g, s, c.c.x, ly, hot ? col::amberHi : (dimmed ? col::faint : col::silk), c.kind == Kind::Big ? 9.5f : 8.0f);
+                label (g, s, c.c.x, ly, hot ? col::amberHi : (dimmed ? col::faint : col::silk), c.r >= 38 ? 10.5f : 9.5f);
                 break;
             }
             case Kind::Selector:
@@ -1044,14 +932,13 @@ public:
                 const float idx = (float) roundToInt (v);
                 const float a = degreesToRadians (-120.0f + 240.0f * idx / (float) (n - 1));
                 selectorKnob (g, c.c.x, c.c.y, c.r, a);
-                label (g, "ENGINE", c.c.x, c.c.y + 74, hot ? col::amberHi : col::silk, 9.5f);
                 break;
             }
             case Kind::Toggle:
             {
-                const auto r = c.hit.reduced (4);
+                const auto r = c.hit;
                 toggleSwitch (g, r, v > 0.5f);
-                label (g, c.name, c.c.x, r.getBottom() + 12, hot ? col::amberHi : col::silk, 8.0f);
+                label (g, c.name, c.c.x, r.getBottom() + 16, hot ? col::amberHi : col::silk, 9.5f);
                 break;
             }
             case Kind::Key:
@@ -1072,16 +959,16 @@ public:
                     g.setGradientFill (ColourGradient (Colour (hot ? 0xff3a3632 : 0xff2e2b28), r.getX(), r.getY(), Colour (0xff151412), r.getX(), r.getBottom(), false));
                 g.fillRoundedRectangle (r, 7);
                 g.setColour (on ? Colour (0x66ffffff) : Colour (0x22ffffff));
-                g.fillRoundedRectangle (r.getX() + 10, r.getY() + 6, r.getWidth() - 20, 2.5f, 1.2f);
+                g.fillRoundedRectangle (r.getX() + 10, r.getY() + 5, r.getWidth() - 20, 2.5f, 1.2f);
                 g.setColour (on ? Colour (0x40000000) : Colour (0x18ffffff));
                 g.drawRoundedRectangle (r.reduced (0.5f), 7, 1.0f);
-                text (g, "FREEZE", r.getCentreX(), r.getCentreY() + 2, 10.5f, 700, on ? Colour (0xff06223a) : col::silk, Justification::horizontallyCentred, 0.14f);
-                label (g, "INFINITE LOOP", r.getCentreX(), r.getBottom() + 18, on ? ice : col::dim, 8.0f);
+                text (g, "FREEZE", r.getCentreX(), r.getCentreY() + 2, 11.5f, 700, on ? Colour (0xff06223a) : col::silk, Justification::horizontallyCentred, 0.14f);
+                label (g, "INFINITE LOOP", r.getCentreX(), r.getBottom() + 16, on ? ice : col::dim, 8.5f);
                 break;
             }
             case Kind::BoolPill:
             {
-                pillKey (g, c.hit, c.name, v > 0.5f, col::amber, 8.0f, hot);
+                pillKey (g, c.hit, c.name, v > 0.5f, col::amber, 9.5f, hot);
                 if (dimmed)
                 {
                     g.setColour (Colour (0x90141312));
@@ -1092,7 +979,7 @@ public:
             case Kind::ChoiceValue:
             {
                 const bool on = roundToInt (v) == c.value;
-                lcdPill (g, c.hit, c.name, on, 8.5f, hot);
+                lcdPill (g, c.hit, c.name, on, 10.5f, hot);
                 break;
             }
         }
@@ -1109,7 +996,7 @@ public:
         for (int i = (int) ctls.size() - 1; i >= 0; --i)
         {
             const auto& c = ctls[(size_t) i];
-            if (c.kind == Kind::Big || c.kind == Kind::Small)
+            if (c.kind == Kind::Knob)
             {
                 if (p.getDistanceFrom (c.c) <= c.r + 6) return i;
             }
@@ -1117,7 +1004,7 @@ public:
             {
                 if (p.getDistanceFrom (c.c) <= c.r + 8) return i;
             }
-            else if (c.hit.contains (p))
+            else if (c.hit.expanded (c.kind == Kind::Toggle ? 4.0f : 0.0f).contains (p))
                 return i;
         }
         return -1;
@@ -1126,23 +1013,25 @@ public:
     {
         for (int i = 0; i < engineNames().size(); ++i)
         {
-            const auto q = enginePos (i, 60.0f);
+            const auto q = enginePos (i, kSelR + 24);
             const float a = degreesToRadians (-120.0f + 240.0f * (float) i / (float) (engineNames().size() - 1));
-            const float w = textWidth (engineNames()[i], 7.8f, 700, 0.1f);
+            const float w = textWidth (engineNames()[i], 9.0f, 700, 0.1f);
             float x0 = q.x - w / 2;
             if (std::sin (a) > 0.3f) x0 = q.x - 6;
             else if (std::sin (a) < -0.3f) x0 = q.x + 6 - w;
-            if (Rectangle<float> (x0 - 3, q.y - 7, w + 6, 14).contains (p)) return i;
+            if (Rectangle<float> (x0 - 4, q.y - 8, w + 8, 16).contains (p)) return i;
         }
         return -1;
+    }
+    float headFactor() const
+    {
+        return (int) value ("mode") == 3 ? (value ("head1") > 0.5f ? 1.0f / 3.0f : value ("head2") > 0.5f ? 2.0f / 3.0f : 1.0f) : 1.0f;
     }
     float tapHandleX (int sd) const
     {
         const auto& m = proc.engine.meters;
-        const int mode = (int) value ("mode");
-        if (mode == 1 && sd == 1) return xOfT ((m.delayMs[0].load() + m.delayMs[1].load()) * 0.001f);
-        const float f = mode == 3 ? (value ("head1") > 0.5f ? 1.0f / 3.0f : value ("head2") > 0.5f ? 2.0f / 3.0f : 1.0f) : 1.0f;
-        return xOfT (m.delayMs[sd].load() * 0.001f * f);
+        if ((int) value ("mode") == 1 && sd == 1) return xOfT ((m.delayMs[0].load() + m.delayMs[1].load()) * 0.001f);
+        return xOfT (m.delayMs[sd].load() * 0.001f * headFactor());
     }
     int tapAt (Point<float> p) const
     {
@@ -1150,7 +1039,7 @@ public:
         for (int sd = 0; sd < 2; ++sd)
         {
             if (sd == 1 && linked()) continue;
-            if (std::abs (p.x - tapHandleX (sd)) < 8 && (sd == 0 ? p.y < kPlot.getCentreY() : p.y > kPlot.getCentreY())) return sd;
+            if (std::abs (p.x - tapHandleX (sd)) < 9 && (sd == 0 ? p.y < kPlot.getCentreY() : p.y > kPlot.getCentreY())) return sd;
         }
         return -1;
     }
@@ -1173,17 +1062,17 @@ public:
         const auto p = e.position;
         const int h = hitTest (p);
         int z = 0;
-        if (Rectangle<float> (476, 17, 30, 24).contains (p)) z = 1;
-        else if (Rectangle<float> (746, 17, 30, 24).contains (p)) z = 2;
-        else if (Rectangle<float> (506, 17, 240, 24).contains (p)) z = 3;
-        const int he = kChar.contains (p) ? engineLabelAt (p) : -1;
+        if (kPreset.withWidth (30).contains (p)) z = 1;
+        else if (kPreset.withTrimmedLeft (kPreset.getWidth() - 30).contains (p)) z = 2;
+        else if (kPreset.contains (p)) z = 3;
+        const int he = kEngine.contains (p) ? engineLabelAt (p) : -1;
         const int ht = tapAt (p);
         if (h != hover || z != hoverZone || he != hoverEngine || ht != hoverTap)
         {
             for (int k : { hover, h })
-                if (k >= 0) repaint (ctls[(size_t) k].hit.expanded (14, 24).toNearestInt());
-            if (z != hoverZone) repaint (476, 14, 302, 30);
-            if (he != hoverEngine) repaint (680, 360, 140, 170);
+                if (k >= 0) repaint (ctls[(size_t) k].hit.expanded (14, 26).toNearestInt());
+            if (z != hoverZone) repaint (kPreset.expanded (4).toNearestInt());
+            if (he != hoverEngine) repaint (kEngine.toNearestInt());
             if (ht != hoverTap) repaint (kMap.toNearestInt());
             hover = h;
             hoverZone = z;
@@ -1211,7 +1100,7 @@ public:
         const auto& bank = factoryPresets();
         for (int i = 0; i < (int) bank.size(); ++i)
             m.addItem (i + 1, bank[(size_t) i].name, true, proc.presetName == bank[(size_t) i].name);
-        m.showMenuAsync (menuAt ({ 506, 17, 240, 24 }), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); repaint(); } });
+        m.showMenuAsync (menuAt (kPreset), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); repaint(); } });
     }
     void stepPreset (int d)
     {
@@ -1223,10 +1112,8 @@ public:
     // le temps a la place x de l'ecran (glisser un echo) : en SYNC, la division la plus proche
     void setTimeFromX (int sd, float x)
     {
-        const int mode = (int) value ("mode");
-        const float f = mode == 3 ? (value ("head1") > 0.5f ? 1.0f / 3.0f : value ("head2") > 0.5f ? 2.0f / 3.0f : 1.0f) : 1.0f;
-        float t = jmax (0.001f, tOfX (x)) / f;
-        if (mode == 1 && sd == 1) t = jmax (0.001f, tOfX (x) - proc.engine.meters.delayMs[0].load() * 0.001f);
+        float t = jmax (0.001f, tOfX (x)) / headFactor();
+        if ((int) value ("mode") == 1 && sd == 1) t = jmax (0.001f, tOfX (x) - proc.engine.meters.delayMs[0].load() * 0.001f);
         if (synced())
         {
             const double beat = 60.0 / jlimit (20.0, 400.0, proc.hostBpm.load());
@@ -1260,7 +1147,7 @@ public:
             begin ("fb");
             return;
         }
-        if (kChar.contains (p))
+        if (kEngine.contains (p))
             if (const int s = engineLabelAt (p); s >= 0) { begin ("engine"); setParam ("engine", (float) s); end ("engine"); return; }
         const int h = hitTest (p);
         if (h < 0)
@@ -1270,7 +1157,7 @@ public:
         auto* prm = c.prm;
         if (prm == nullptr)
             return;
-        if (e.mods.isCommandDown() && (c.kind == Kind::Big || c.kind == Kind::Small))
+        if (e.mods.isCommandDown() && c.kind == Kind::Knob)
         {
             begin (pid);
             prm->setValueNotifyingHost (prm->getDefaultValue());
@@ -1306,7 +1193,7 @@ public:
         const float fine = e.mods.isShiftDown() ? 0.15f : 1.0f;
         if (dragTap >= 0)
         {
-            setTimeFromX (dragTap, jlimit (kPlot.getX() + 1, kPlot.getRight(), p.x));
+            setTimeFromX (dragTap, jlimit (xOfT (0) + 1, kPlot.getRight(), p.x));
             return;
         }
         if (dragFb)
@@ -1325,8 +1212,7 @@ public:
             setParam (pid, (float) jlimit (0, n - 1, roundToInt (dragStart * (float) (n - 1) + d)));
             return;
         }
-        const float range = c.kind == Kind::Big ? 220.0f : 180.0f;
-        setNorm (pid, dragStart + (dragStartY - p.y) / range * fine);
+        setNorm (pid, dragStart + (dragStartY - p.y) / 220.0f * fine);
     }
 
     void mouseUp (const MouseEvent&) override
@@ -1336,7 +1222,7 @@ public:
         if (dragging >= 0)
         {
             end (ctls[(size_t) dragging].pid());
-            repaint (ctls[(size_t) dragging].hit.expanded (14, 24).toNearestInt());
+            repaint (ctls[(size_t) dragging].hit.expanded (14, 26).toNearestInt());
         }
         dragTap = -1;
         dragFb = false;
@@ -1355,7 +1241,7 @@ public:
         const int h = hitTest (e.position);
         if (h < 0) return;
         auto& c = ctls[(size_t) h];
-        if (c.kind == Kind::Big || c.kind == Kind::Small)
+        if (c.kind == Kind::Knob)
             if (auto* prm = c.prm)
             {
                 begin (c.pid());
@@ -1377,7 +1263,7 @@ public:
             setParam (c.pid(), jlimit (0.0f, (float) (engineNames().size() - 1), prm->convertFrom0to1 (prm->getValue()) + (d > 0 ? 1.0f : -1.0f)));
             return;
         }
-        if (c.kind == Kind::Big || c.kind == Kind::Small)
+        if (c.kind == Kind::Knob)
             setNorm (c.pid(), prm->getValue() + d * (e.mods.isShiftDown() ? 0.02f : 0.08f));
     }
 
@@ -1387,11 +1273,10 @@ public:
     String lastCpuText;
     bool lastSync = true;
     int lastOnset = -1;
-    int64_t lastWritten = 0;
     float drawnBpm = -1;
     bool drawnPlaying = false;
     float mapSig = -1;
-    double lastTickMs = 0;
+    bool flashing = false;
 
     void tick (float dt = 1.0f / 60.0f)
     {
@@ -1405,7 +1290,7 @@ public:
             resolve();
             repaint (kTime.toNearestInt());
         }
-        // l'ecran des echos : refait si les reglages ou le temps reel bougent, ou tant que le vrai signal avance
+        // l'ecran des echos : refait si les reglages ou le temps reel bougent, ou tant que des echos s'allument
         computeTaps();
         span += (spanTarget - span) * jmin (1.0f, dt * 6.0f);
         if (std::abs (spanTarget - span) < 0.001f) span = spanTarget;
@@ -1413,45 +1298,27 @@ public:
         for (const char* k : { "fb", "mode", "engine", "highcut", "lowcut", "diffuse", "pitch", "reverse", "head1", "head2", "head3", "sync", "link" })
             sig += value (k) * (float) (k[0] + 3 * k[1]);
         const int on = m.onsetCount.load();
-        const int64_t wr = m.envWritten.load();
-        const float playT = (float) ((wr - m.onsetAt.load() / Meters::kEnvStep) * Meters::kEnvStep / m.sampleRate.load());
-        const bool live = on > 0 && wr != lastWritten && playT < span * 1.05f + 0.3f;
-        if (std::abs (sig - mapSig) > 1.0e-4f || on != lastOnset || live)
+        const float playT = playTime();
+        const bool lit = playT >= 0 && playT < span + 0.5f;
+        if (std::abs (sig - mapSig) > 1.0e-4f || on != lastOnset || lit || flashing)
         {
             mapSig = sig;
             lastOnset = on;
             repaint (kMap.toNearestInt());
         }
-        lastWritten = wr;
-        // la platine : le moteur suit le jeu de l'hote ou le signal ; vitesse = 1 / temps (la bande ralentit avec un
-        // temps long), un rien de pleurage ; REVERSE tourne a l'envers
+        flashing = lit;
+        // les temps reels (ils glissent) sous les knobs de temps
+        if (std::abs (m.delayMs[0].load() - drawnMs[0]) > 0.5f || std::abs (m.delayMs[1].load() - drawnMs[1]) > 0.5f)
+            repaint (Rectangle<int> (60, 456, 300, 56));
+        // DUCK : ce que le ducking retire en ce moment
         {
-            const bool run = proc.hostPlaying.load() || m.wetPeak.load() > 0.0008f || m.inPeak.load() > 0.0008f || m.freeze.load() > 0.5f;
-            const float tL = jmax (0.02f, m.delayMs[0].load() * 0.001f);
-            const float target = run ? jlimit (0.06f, 1.6f, 0.55f * std::sqrt (0.375f / tL)) * (value ("reverse") > 0.5f ? -1.0f : 1.0f) : 0.0f;
-            reelSpeed += (target - reelSpeed) * jmin (1.0f, dt * 2.2f);
-            if (std::abs (reelSpeed) < 0.002f && target == 0.0f) reelSpeed = 0;
-            if (reelSpeed != 0.0f)
-            {
-                const float wobble = 1.0f + 0.04f * m.wowNow.load() * value ("wow") * 0.01f;
-                const double degL = (double) reelSpeed * 360.0 * dt * wobble;
-                reelAng[0] += degL;
-                reelAng[1] += degL * 60.0 / 44.0; // la galette mince tourne plus vite
-                repaint (kDeck.toNearestInt());
-            }
-            else if ((tickCount % 6) == 0)
-                repaint (kDeck.toNearestInt()); // les voyants
-        }
-        // les petits ecrans
-        {
-            const float gr = m.duckGr.load();
+            const float gr = value ("duck") > 0.5f ? m.duckGr.load() : 0.0f;
+            const float before = duckShown;
             duckShown = gr > duckShown ? gr : duckShown + (gr - duckShown) * 0.15f;
-            if ((tickCount & 1) == 0) repaint (kDuckScr.toNearestInt());
-            if (value ("moddepth") > 0.001f)
-            {
-                modPhase = std::fmod (modPhase - dt * value ("modrate") * 0.5f, 1.0f);
-                repaint (kModScr.toNearestInt());
-            }
+            if (duckShown < 0.002f) duckShown = 0;
+            if (std::abs (duckShown - before) > 0.002f && (tickCount & 1) == 0)
+                for (auto& c : ctls)
+                    if (c.name == "DUCK") repaint (c.hit.expanded (8).toNearestInt());
         }
         // l'en-tete : CPU, tempo
         if (tickCount % 15 == 0)
@@ -1460,27 +1327,24 @@ public:
             if (c != lastCpuText || std::abs (drawnBpm - (float) proc.hostBpm.load()) > 0.01f || drawnPlaying != proc.hostPlaying.load())
             {
                 lastCpuText = c;
-                repaint (Rectangle<int> (796, 14, 440, 30));
+                repaint (kHeaderLive.toNearestInt());
             }
         }
+        // une commande qui change : sa section (les afficheurs et les commandes grisees y sont), plus le temps et les
+        // repetitions (LINK et TIME R suivent le routage, MIX suit WET ONLY)
         bool any = false;
         for (auto& c : ctls)
             if (c.prm != nullptr && std::abs (c.prm->getValue() - c.last) > 1.0e-5f)
             {
-                repaint (c.hit.expanded (14, 24).toNearestInt());
+                repaint ((c.area.isEmpty() ? c.hit.expanded (14, 26) : c.area).toNearestInt());
                 any = true;
             }
         if (any)
         {
             repaint (kTime.toNearestInt());
-            repaint (kChar.withHeight (40).toNearestInt());
-            repaint (Rectangle<int> (680, 360, 140, 170));
-            repaint (kFiltScr.toNearestInt());
-            repaint (kModScr.toNearestInt());
-            repaint (kLoop.toNearestInt());
-            repaint (kMaster.toNearestInt());
+            repaint (kFeed.toNearestInt());
         }
-        if (proc.presetName != drawnPreset) repaint (476, 14, 302, 30);
+        if (proc.presetName != drawnPreset) repaint (kPreset.expanded (4).toNearestInt());
     }
 
     Image background;
@@ -1498,7 +1362,8 @@ MMDelayEditor::MMDelayEditor (MMDelayProcessor& p) : AudioProcessorEditor (p), p
     setResizable (true, true);
     setResizeLimits (kW * 50 / 100, kH * 50 / 100, kW * 160 / 100, kH * 160 / 100);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
-    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kW;
+    // une instance neuve s'ouvre a la taille de MM-DISTO (kOpenW) ; une instance redimensionnee garde sa taille
+    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kOpenW;
     if (auto* dsp = Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = dsp->userArea;
@@ -1506,7 +1371,16 @@ MMDelayEditor::MMDelayEditor (MMDelayProcessor& p) : AudioProcessorEditor (p), p
     }
     w = jlimit (kW * 50 / 100, kW * 160 / 100, w);
     setSize (w, w * kH / kW);
+    hideCorner();
     startTimerHz (60);
+}
+
+// Le coin de redimensionnement de JUCE dessine des traits sur le bois : on le garde (il sert) mais invisible, pour que la
+// face reste coupee net jusqu'au bord
+void MMDelayEditor::hideCorner()
+{
+    if (resizableCorner != nullptr)
+        resizableCorner->setAlpha (0.0f);
 }
 
 MMDelayEditor::~MMDelayEditor()
@@ -1529,6 +1403,7 @@ void MMDelayEditor::resized()
     face->setTransform (AffineTransform::scale (s));
     face->setBounds (0, 0, kW, kH);
     proc.editorWidth = getWidth();
+    hideCorner();
 }
 
 void MMDelayEditor::timerCallback() { face->tick(); }

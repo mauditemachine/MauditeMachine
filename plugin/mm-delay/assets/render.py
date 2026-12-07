@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """MM-DELAY : le panneau de la face (2026-12-07), repris de MM-DISTO (assets/render.py) : cuir de MM-ARP en relief, joues
-de bois, creux des sections. La platine a bande est un vrai rendu 3D (assets/deck.py) ; les knobs Moog sont les PNG de
-MM-ARP (jamais redessines), repris tels quels.
+de bois sur toute la hauteur (coupees net, sans noir), creux des sections. Les knobs Moog sont les PNG de MM-ARP (jamais
+redessines), repris tels quels. Face v2 (Mika, 7 dec : "boutons tres petits", la platine "ne sert a rien") : plus de
+platine, l'ecran des echos sur toute la largeur, tous les knobs en grand.
 
     python3 plugin/mm-delay/assets/render.py
 
@@ -29,12 +30,17 @@ HALF = HALF / np.linalg.norm(HALF)
 
 # --- la mise en page (la meme que src/PluginEditor.cpp) ---
 WOOD = 36
-MAP = (60, 74, 790, 226)
-DECK = (866, 74, 354, 226)
-TIME = (60, 314, 560, 246)
-CHAR = (636, 314, 584, 246)
-LOOP = (60, 574, 560, 232)
-MASTER = (636, 574, 584, 232)
+MAP = (60, 68, 1160, 190)
+# rangee du haut : le temps, le retour et le melange, le moteur, la sortie
+TIME = (60, 282, 400, 240)
+FEED = (472, 282, 296, 240)
+ENGINE = (780, 282, 220, 240)
+OUTPUT = (1012, 282, 208, 240)
+# rangee du bas : le routage, le mouvement, la couleur, filtres et ducking
+ROUTE = (60, 536, 260, 270)
+MOVE = (332, 536, 290, 270)
+COLOR = (634, 536, 290, 270)
+TONE = (936, 536, 284, 270)
 
 
 def font(size, weight="Bold"):
@@ -171,10 +177,9 @@ def panel():
         img[:, sl] *= (g if side == 0 else g[::-1])[None, :, None]
 
     groove(img, WOOD + 14, 58, W - WOOD - 14, 58)
-    # l'ecran des echos et la fenetre de la platine (le rendu 3D vient par-dessus)
+    # l'ecran des echos
     recess(img, MAP, r=12, depth=1.5, fill=(0.010, 0.010, 0.010))
-    recess(img, DECK, r=12, depth=1.6, fill=(0.02, 0.02, 0.02))
-    for box in (TIME, CHAR, LOOP, MASTER):
+    for box in (TIME, FEED, ENGINE, OUTPUT, ROUTE, MOVE, COLOR, TONE):
         recess(img, box, r=12, depth=0.7, fill=(0.07, 0.066, 0.062))
 
     out = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
@@ -184,7 +189,7 @@ def panel():
 # ------------------------------------------------------------------------------------------------------------------
 def copy_knobs():
     src = os.path.join(REPO, "plugin/mm-decks/assets/out")
-    for n in ("k1.png", "k3.png", "k3-cap.png", "sel.png", "sel-cap.png", "screw.png"):
+    for n in ("k1.png", "sel.png", "sel-cap.png"):
         shutil.copy(os.path.join(src, n), os.path.join(OUT, n))
         print("copie", n)
     # les inverseurs a levier de MM-ARP (src/v4/plugin/arp/retro), tels quels
