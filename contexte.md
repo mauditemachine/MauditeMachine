@@ -1,7 +1,7 @@
 # CONTEXTE : mauditemachine.com
 
 Fichier maitre de l'etat en ligne et des chantiers recents, lu au demarrage par **Claude Code** (`CLAUDE.md`) et **Antigravity / Gemini** (`AGENTS.md`).
-Derniere mise a jour : **6 decembre 2026**.
+Derniere mise a jour : **7 decembre 2026**.
 
 Regle : quand un chantier modifie ce qui est decrit ici (machines, routes, SEO, dates, press kit), mettre ce fichier a jour dans la meme PR.
 
@@ -190,3 +190,13 @@ Mika (6 dec) : "Dans OPEN on a tout perdu ! ... me semble qu'on avait mieux fait
 - Demandes du 6 dec : COND simple au plugin (audio/trig.ts `COND_SIMPLE` : NONE, 1:2, 2:2, 1:3, 2:3, 3:3, 1:4, 2:4, 3:4, 4:4, 1:8 ; `condSnap` dans pattern.setTrig / setLock ; menu du clic droit sur un pas : les rapports seuls) ; knobs Moog = les PNG k1 du MM-ARP (plugin/arp/vknob.ts) poses sur les potards A a H, MAIN VOLUME et LEVEL/DATA (scene/encoders.ts, sideKnobs.ts `vk`, potards 3D caches une fois les PNG la) ; PAGE : 64 pas au plugin comme au site, barre PAGE sous les pas de la face B (plugin/v3/Steps.tsx `PageBar` : clic sur + = 16 pas de plus, clic droit = retire depuis cette page), pages 2 a 4 gardees avec le pattern (audio/pattern.ts `moreForSave` / `PagesMore`, state/patterns.ts `slotMore`, bridge.ts `slotSrc`).
 - `/mm-rytm/play/` montre la meme face (iframe 1600 x 1069) ; le moteur WebAssembly (`web-engine/RytmEngine.cpp`) est encore celui de `main` d'avant la fusion : ce que la branche a ajoute au processeur (HELL, PERFORM, VAR, Hell Mix...) n'y est pas encore porte.
 - Installation Mika : `curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm/update.sh | bash` (release `mm-rytm`, ecrite par `plugin.yml` avec la garde `plugin-time`).
+
+---
+
+## 9. Plugin MM-DISTO (VST3 macOS + Windows, essai, 7 dec 2026)
+
+Mika : "je voudrais que tu refasse un plugin de disto complet en te basant sur ffsaturn 2 et decapitator base toi sur le design de MM-ARP et RYTM met un cote vumetre retro fluide et lampes ... beau design pro et qui ne consomme pas trop de cpu". Rapport : `docs/reports/2026-12-07-mm-disto.md`.
+
+- Code : `plugin/mm-disto` (JUCE 8.0.9, face native comme MM-DECKS, pas de WebView ni de npm). `src/Shapers.h` (12 circuits), `src/Engine.*` (sur-echantillonnage ECO/STD/HQ/ULTRA, 1 a 3 bandes, dynamique, feedback, modulation, gain auto etalonne), `src/Params.h` (reglages hote), `src/Presets.h` (21 presets), `src/PluginEditor.*` (face 1280 x 820 agrandissable : VU a aiguille DRIVE / OUTPUT, TUBE STAGE, spectre entree / sortie, knobs PNG de MM-ARP), `assets/render.py` (matieres, numpy + PIL), banc `tests/face_test.cpp`.
+- Essai seulement : branche `claude/mm-disto`, workflow `.github/workflows/plugin-disto.yml` (banc Linux, Mac universel signe ad hoc, Windows x64 /MT), release fixe `mm-disto-latest`. Pas sur le site, pas dans `/download/`, pas fusionne dans `main` tant que Mika n'a pas valide (nom MM-DISTO compris).
+- Installation Mika : `curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm-disto-latest/update.sh | bash`
