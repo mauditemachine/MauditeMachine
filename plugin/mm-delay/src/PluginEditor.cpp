@@ -1195,7 +1195,7 @@ public:
     }
     void mouseExit (const MouseEvent&) override
     {
-        hover = hoverZone = 0;
+        hoverZone = 0;
         hover = hoverEngine = hoverTap = -1;
         repaint();
     }
