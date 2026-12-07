@@ -73,7 +73,7 @@ if(MM_HOST_TEST)
   target_sources(mmhell_face_test PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES} tests/face_test.cpp)
   target_include_directories(mmhell_face_test PRIVATE src)
   target_compile_definitions(mmhell_face_test PRIVATE ${MM_JUCE_DEFS} JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(mmhell_face_test PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_extra
+  target_link_libraries(mmhell_face_test PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_extra juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
   return()
 endif()
@@ -97,5 +97,5 @@ target_sources(MM_HELL PRIVATE src/PluginProcessor.cpp ${MM_UI_SOURCES})
 target_include_directories(MM_HELL PRIVATE src)
 target_compile_definitions(MM_HELL PUBLIC ${MM_JUCE_DEFS})
 target_link_libraries(MM_HELL
-  PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+  PRIVATE mmhell_dsp mmhell_fonts mmhell_art juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

@@ -47,4 +47,6 @@ namespace mmhell {
 void faceTick(MMHellEditor&, int n);
 void faceSetCaptureScale(MMHellEditor&, float s);
 void faceHover(MMHellEditor&, float x, float y);
+void faceSetMapStyle(MMHellEditor&, int style); // 0 points, 1 A spectre, 2 B cometes, 3 C tire-bouchon
+juce::Image faceMapSnapshot(MMHellEditor&, float scale);
 } // namespace mmhell

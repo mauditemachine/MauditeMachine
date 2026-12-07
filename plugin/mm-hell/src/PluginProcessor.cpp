@@ -157,9 +157,10 @@ mmhell::HellPatch MMHellProcessor::patch() const {
     return p;
 }
 
-void MMHellProcessor::prepareToPlay(double sampleRate, int) {
+void MMHellProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     hell_.prepare(sampleRate);
     meters.sampleRate = sampleRate;
+    wetTmp_.assign(static_cast<size_t>(std::max(4096, samplesPerBlock * 2)), 0.f);
     lfo_.store(std::numeric_limits<float>::quiet_NaN());
 }
 
@@ -213,7 +214,14 @@ void MMHellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     auto settings = mmhell::settingsOf(patch(), static_cast<double>(raw_.mix->load()), bpm, noteHz_.load(std::memory_order_relaxed));
     settings.freeze = raw_.freeze->load() >= 0.5f;
     hell_.set(settings, bpm);
-    hell_.process(buffer.getWritePointer(0), buffer.getWritePointer(1), n);
+    if (static_cast<int>(wetTmp_.size()) < n) wetTmp_.assign(static_cast<size_t>(n), 0.f); // un hote qui depasse sa taille de bloc
+    hell_.process(buffer.getWritePointer(0), buffer.getWritePointer(1), n, wetTmp_.data());
+    {
+        int64_t w = meters.wetWritten.load(std::memory_order_relaxed);
+        const bool on = hell_.active();
+        for (int i = 0; i < n; ++i, ++w) meters.wet[static_cast<size_t>(w & (HellMeters::kWetSize - 1))].store(on ? wetTmp_[static_cast<size_t>(i)] : 0.f, std::memory_order_relaxed);
+        meters.wetWritten.store(w, std::memory_order_release);
+    }
     // OUTPUT : glisse (pas de clic), 0 dB = rien ne change au bit pres
     const float odb = raw_.out->load();
     // a 0 dB (a l'arrondi du parametre pres : la grille de 0.01 dB ne retombe pas toujours pile sur 0), rien ne change

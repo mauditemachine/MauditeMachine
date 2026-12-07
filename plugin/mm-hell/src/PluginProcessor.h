@@ -7,7 +7,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
+#include <vector>
 #include <cstdint>
 #include <limits>
 
@@ -53,6 +55,10 @@ struct HellMeters {
     std::atomic<int64_t> onsetAt{0};
     std::atomic<int64_t> now{0};
     std::atomic<double> sampleRate{48000};
+    // le mouille (mono) en anneau, pour le spectre de la face ; wetWritten = nombre d'echantillons ecrits
+    static constexpr int kWetSize = 16384;
+    std::array<std::atomic<float>, kWetSize> wet{};
+    std::atomic<int64_t> wetWritten{0};
 };
 
 class MMHellProcessor final : public juce::AudioProcessor {
@@ -132,6 +138,7 @@ private:
     int64_t counter_ = 0;
     float inEnvFast_ = 0, inEnvSlow_ = 0, outGain_ = 1;
     int sinceOnset_ = 1 << 30;
+    std::vector<float> wetTmp_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MMHellProcessor)
 };

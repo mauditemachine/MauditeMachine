@@ -92,7 +92,8 @@ public:
     void prepare(double sampleRate);
     void reset();
     void set(const HellSettings& s, double bpm);
-    void process(float* L, float* R, int n);
+    // wetTap (facultatif, n valeurs) : le mouille seul, en mono (l'ecran du spectre de la face)
+    void process(float* L, float* R, int n, float* wetTap = nullptr);
     bool active() const { return on_; }
     double delaySeconds() const { return tgtD_[0] / sr_; } // la ligne gauche visee (tests)
     double lfoValue() const { return lfoOut_[0]; }          // -1..1, la sortie du LFO (le VU)

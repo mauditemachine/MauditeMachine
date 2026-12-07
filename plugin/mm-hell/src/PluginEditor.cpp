@@ -6,6 +6,8 @@
 
 #include <map>
 
+#include <juce_dsp/juce_dsp.h>
+
 namespace mmhell {
 using namespace juce;
 
@@ -50,7 +52,9 @@ Typeface::Ptr typeface(int weight) {
     }
     return tf[i];
 }
-Font font(float size, int weight = 700, float tracking = 0.0f) { return Font(FontOptions(typeface(weight)).withHeight(size)).withExtraKerningFactor(tracking); }
+// Les petits textes grossis (Mika, 7 dec : "les ecritures sont vraiment tres petites") : +32 % a 7 pt, rien a 13 pt et plus
+float textScale(float size) { return size * (1.0f + 0.32f * jlimit(0.0f, 1.0f, (13.0f - size) / 6.0f)); }
+Font font(float size, int weight = 700, float tracking = 0.0f) { return Font(FontOptions(typeface(weight)).withHeight(textScale(size))).withExtraKerningFactor(tracking); }
 float textWidth(const String& s, float size, int weight, float tracking = 0.0f) {
     GlyphArrangement ga;
     ga.addLineOfText(font(size, weight, tracking), s, 0, 0);
@@ -385,7 +389,6 @@ public:
         sectionTitle(g, kLoop, "IN THE LOOP");
         sectionTitle(g, kLfo, "LFO");
         sectionTitle(g, kDyn, "DYNAMICS");
-        say(g, "RANGE", 592, 300, 8.0f, 700, col::dim, Justification::right, 0.18f);
         say(g, "SHAPE", 418, 724, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
         say(g, "TARGET", 418, 757, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
 
@@ -588,6 +591,243 @@ public:
             foot = "LFO  +/- " + String(roundToInt(25 * aa)) + " % ON THE DELAY";
     }
 
+
+    // --- les animations de la SPIRAL MAP (au choix de Mika : A spectre reel, B cometes, C tire-bouchon) -------------
+    int mapStyle = 0;
+    double animClock = 0; // secondes de face (60 tics = 1 s)
+
+    // A : le spectre reel du mouille, ecrit par la tete de lecture a l'endroit de la repetition qui sonne
+    static constexpr int kFftOrder = 12, kFftN = 1 << kFftOrder;
+    std::unique_ptr<dsp::FFT> fft;
+    std::vector<float> fftBuf;
+    std::vector<float> hann;
+    Image spec;
+    float specPeak = 1.0e-3f;
+    int specLastX = -1, specOnset = -1;
+    double specZLo = 0, specZHi = 0;
+
+    static Colour heat(float v) {
+        v = jlimit(0.0f, 1.0f, v);
+        const Colour stops[] = {Colour(0x00000000), Colour(0xff3a0604), Colour(0xffa3170a), Colour(0xffff6a1a), Colour(0xffffc46b), Colour(0xfffff6e8)};
+        const float pos = v * 5.0f;
+        const int i = jmin(4, static_cast<int>(pos));
+        return stops[i].interpolatedWith(stops[i + 1], pos - static_cast<float>(i));
+    }
+
+    void specTick(float playT) {
+        const int W = 542, H = static_cast<int>(kPlot.getHeight());
+        if (spec.isNull()) {
+            spec = Image(Image::ARGB, W, H, true);
+            fft = std::make_unique<dsp::FFT>(kFftOrder);
+            fftBuf.assign(static_cast<size_t>(kFftN * 2), 0.0f);
+            hann.resize(static_cast<size_t>(kFftN));
+            for (int i = 0; i < kFftN; ++i) hann[static_cast<size_t>(i)] = 0.5f - 0.5f * std::cos(MathConstants<float>::twoPi * static_cast<float>(i) / static_cast<float>(kFftN));
+        }
+        auto& m = proc.meters;
+        const int onsets = m.onsetCount.load();
+        // un nouveau coup : l'ancien passage s'efface (il reste en fantome)
+        if (onsets != specOnset) {
+            specOnset = onsets;
+            specLastX = -1;
+            Image::BitmapData bd(spec, Image::BitmapData::readWrite);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    auto c = bd.getPixelColour(x, y);
+                    bd.setPixelColour(x, y, c.withMultipliedAlpha(0.3f));
+                }
+        }
+        // l'echelle a bouge : on repart d'une image vide
+        if (std::abs(specZLo - zLo) / zLo > 0.02 || std::abs(specZHi - zHi) / zHi > 0.02) {
+            if (specZLo > 0) spec.clear(spec.getBounds());
+            specZLo = zLo;
+            specZHi = zHi;
+        }
+        const float span = static_cast<float>(delayS) * (static_cast<float>(K) + 1.0f);
+        if (playT < 0 || playT > span) return;
+        // les 4096 derniers echantillons du mouille, fenetres
+        const int64_t w = m.wetWritten.load(std::memory_order_acquire);
+        for (int i = 0; i < kFftN; ++i) {
+            const int64_t idx = w - kFftN + i;
+            fftBuf[static_cast<size_t>(i)] = idx < 0 ? 0.0f : m.wet[static_cast<size_t>(idx & (HellMeters::kWetSize - 1))].load(std::memory_order_relaxed) * hann[static_cast<size_t>(i)];
+        }
+        std::fill(fftBuf.begin() + kFftN, fftBuf.end(), 0.0f);
+        fft->performFrequencyOnlyForwardTransform(fftBuf.data(), true);
+        float pk = 1.0e-6f;
+        for (int b = 1; b < kFftN / 2; ++b) pk = jmax(pk, fftBuf[static_cast<size_t>(b)]);
+        specPeak = jmax(pk, specPeak * 0.995f);
+        const double fs = jmax(1000.0, m.sampleRate.load());
+        // la colonne : la position de la tete (le centre de la repetition qui sonne, avec le retard de la fenetre)
+        const float lag = static_cast<float>(kFftN) * 0.5f / static_cast<float>(fs);
+        const float u = jmax(0.0f, playT - lag) / static_cast<float>(delayS);
+        const int x1 = jlimit(0, W - 1, static_cast<int>((u + 0.5f) / static_cast<float>(K + 1) * static_cast<float>(W)));
+        const int x0 = specLastX < 0 ? x1 : jmin(x1, specLastX + 1);
+        specLastX = x1;
+        Image::BitmapData bd(spec, Image::BitmapData::readWrite);
+        for (int y = 0; y < H; ++y) {
+            const double t = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(H);
+            const double f = zLo * std::pow(zHi / zLo, t);
+            const double bin = f / fs * kFftN;
+            const int b0 = jlimit(1, kFftN / 2 - 2, static_cast<int>(bin));
+            const float fr = static_cast<float>(bin - b0);
+            const float mag = fftBuf[static_cast<size_t>(b0)] * (1 - fr) + fftBuf[static_cast<size_t>(b0 + 1)] * fr;
+            const float db = Decibels::gainToDecibels(mag / specPeak, -100.0f);
+            const Colour c = heat(std::pow(jlimit(0.0f, 1.0f, (db + 44.0f) / 44.0f), 0.8f));
+            for (int x = x0; x <= x1; ++x) bd.setPixelColour(x, y, c);
+        }
+    }
+
+    // B et C : le temps de l'animation (le vrai coup, sinon un coup fantome toutes les quelques secondes)
+    float animTime(float playT) const {
+        const float span = static_cast<float>(delayS) * (static_cast<float>(K) + 0.6f);
+        if (playT >= 0 && playT < span) return playT;
+        const float period = span + 1.2f;
+        return static_cast<float>(std::fmod(animClock, static_cast<double>(period)));
+    }
+
+    // le chemin le plus fort d'une chaine : k = 0 (l'entree) puis chaque repetition
+    std::vector<const Dot*> strongest(int chain) const {
+        std::vector<const Dot*> path;
+        for (int k = 1; k <= K; ++k) {
+            const Dot* best = nullptr;
+            for (const auto& d : dots)
+                if (d.chain == chain && d.k == k && (!best || d.amp > best->amp)) best = &d;
+            if (!best) break;
+            path.push_back(best);
+        }
+        return path;
+    }
+
+    // B : une comete par chaine saute d'une repetition a la suivante et arrive quand elle sonne, puis la repetition eclate
+    void paintComets(Graphics& g, float t) {
+        const Colour cc[2] = {col::amberHi, col::cream};
+        const float ds[2] = {static_cast<float>(delayS), static_cast<float>(delayR)};
+        for (int chain = 0; chain < 2; ++chain) {
+            const auto path = strongest(chain);
+            if (path.empty()) continue;
+            const float off = chain == 1 ? 4.0f : 0.0f;
+            auto pt = [&](int k) {
+                if (k == 0) return Point<float>(xOfK(0), yOfHz(f0));
+                const auto* d = path[static_cast<size_t>(k - 1)];
+                return Point<float>(xOfK(static_cast<float>(k)) + off, yOfHz(d->hz));
+            };
+            auto ampOf = [&](int k) { return k == 0 ? 1.0f : static_cast<float>(path[static_cast<size_t>(k - 1)]->amp); };
+            const int n = static_cast<int>(path.size());
+            // la position a l'instant tt : un arc (plus haut si le saut est grand) entre deux repetitions
+            auto at = [&](float tt, float& a) -> Point<float> {
+                const float u = jlimit(0.0f, static_cast<float>(n), tt / ds[chain]);
+                const int k = jmin(n - 1, static_cast<int>(u));
+                const float f = u - static_cast<float>(k);
+                const auto p0 = pt(k), p1 = pt(k + 1);
+                const float e = f * f * (3 - 2 * f);
+                const float lift = 18.0f + 0.25f * std::abs(p1.y - p0.y);
+                a = ampOf(k) + (ampOf(k + 1) - ampOf(k)) * f;
+                return {p0.x + (p1.x - p0.x) * f, p0.y + (p1.y - p0.y) * e - lift * 4 * f * (1 - f)};
+            };
+            if (t > ds[chain] * (static_cast<float>(n) + 0.5f)) continue;
+            // la trainee
+            const int tail = 26;
+            for (int i = tail; i >= 0; --i) {
+                const float tt = t - static_cast<float>(i) * 0.012f;
+                if (tt < 0) continue;
+                float a = 1;
+                const auto q = at(tt, a);
+                const float life = 1.0f - static_cast<float>(i) / static_cast<float>(tail);
+                const float r = (1.2f + 3.2f * std::sqrt(a)) * (0.35f + 0.65f * life);
+                g.setColour(cc[chain].withAlpha(0.5f * life * life * (0.3f + 0.7f * a)));
+                g.fillEllipse(q.x - r, q.y - r, 2 * r, 2 * r);
+            }
+            float a = 1;
+            const auto h = at(t, a);
+            const float r = 3.0f + 4.0f * std::sqrt(a);
+            g.setColour(cc[chain].withAlpha(0.22f));
+            g.fillEllipse(h.x - r * 3, h.y - r * 3, r * 6, r * 6);
+            g.setColour(Colours::white.withAlpha(0.95f));
+            g.fillEllipse(h.x - r * 0.7f, h.y - r * 0.7f, r * 1.4f, r * 1.4f);
+            // les eclats : chaque repetition qui vient de sonner lache un anneau et des etincelles
+            for (const auto& d : dots) {
+                if (d.chain != chain) continue;
+                const float hitT = ds[chain] * static_cast<float>(d.k);
+                const float age = t - hitT;
+                if (age < 0 || age > 0.6f) continue;
+                const float x = xOfK(static_cast<float>(d.k)) + off, y = yOfHz(d.hz), amp = static_cast<float>(d.amp);
+                const float life = 1.0f - age / 0.6f;
+                const float rr = 4.0f + 26.0f * std::sqrt(age / 0.6f) * (0.5f + 0.5f * std::sqrt(amp));
+                g.setColour(cc[chain].withAlpha(0.7f * life * (0.3f + 0.7f * amp)));
+                g.drawEllipse(x - rr, y - rr, 2 * rr, 2 * rr, 1.5f);
+                Random rnd(d.k * 131 + static_cast<int>(d.hz));
+                for (int sIdx = 0; sIdx < 7; ++sIdx) {
+                    const float ang = rnd.nextFloat() * MathConstants<float>::twoPi;
+                    const float sp = (14.0f + 30.0f * rnd.nextFloat()) * std::sqrt(amp + 0.1f);
+                    const float sx = x + std::cos(ang) * sp * age / 0.6f * 1.6f, sy = y + std::sin(ang) * sp * age / 0.6f * 1.6f + 20.0f * age * age;
+                    g.setColour(Colours::white.withAlpha(0.8f * life * life));
+                    g.fillEllipse(sx - 1.1f, sy - 1.1f, 2.2f, 2.2f);
+                }
+            }
+        }
+    }
+
+    // C : le tire-bouchon. Chaque repetition est un anneau vu de biais ; une perle y tourne a une vitesse qui suit le
+    // decalage, et l'angle d'un anneau au suivant est la vraie phase gagnee en un tour (decalage x temps) ; un ressort
+    // relie les perles, il tourne sur lui-meme et monte ou descend avec la spirale
+    void paintCorkscrew(Graphics& g) {
+        const Colour cc[2] = {col::amberHi, col::cream};
+        const double sh = shownShift;
+        const double turnsPerRepeat = sh * delayS - std::floor(sh * delayS + 0.5); // -0.5 .. 0.5 : ce que l'oeil peut suivre
+        const double spin = jlimit(-1.6, 1.6, sh / 40.0);                          // tours / s a l'ecran
+        for (int chain = 0; chain < 2; ++chain) {
+            const auto path = strongest(chain);
+            if (path.empty()) continue;
+            const float off = chain == 1 ? 4.0f : 0.0f;
+            const int n = static_cast<int>(path.size());
+            auto cy = [&](int k) { return k == 0 ? yOfHz(f0) : yOfHz(path[static_cast<size_t>(k - 1)]->hz); };
+            auto rad = [&](int k) { return 6.0f + 22.0f * std::sqrt(k == 0 ? 1.0f : static_cast<float>(path[static_cast<size_t>(k - 1)]->amp)); };
+            auto ang = [&](double u) { return MathConstants<double>::twoPi * (spin * animClock + (turnsPerRepeat + 0.08) * u * 1.0) + chain * 1.3; };
+            // les anneaux
+            for (int k = 0; k <= n; ++k) {
+                const float x = xOfK(static_cast<float>(k)) + off, y = cy(k), r = rad(k);
+                g.setColour(cc[chain].withAlpha(0.16f));
+                g.drawEllipse(x - r * 0.34f, y - r, r * 0.68f, 2 * r, 1.2f);
+            }
+            // le ressort, en deux passes : l'arriere (sombre) puis l'avant (clair)
+            for (int pass = 0; pass < 2; ++pass) {
+                const int steps = n * 28;
+                Point<float> prev;
+                double prevZ = 0;
+                for (int i = 0; i <= steps; ++i) {
+                    const double u = static_cast<double>(i) / 28.0;
+                    const int k = jmin(n - 1, static_cast<int>(u));
+                    const float f = static_cast<float>(u - k);
+                    const float e = f * f * (3 - 2 * f);
+                    const float x = xOfK(static_cast<float>(u)) + off;
+                    const float yc = cy(k) + (cy(k + 1) - cy(k)) * e;
+                    const float r = rad(k) + (rad(k + 1) - rad(k)) * f;
+                    const double a = ang(u) + MathConstants<double>::twoPi * u * 0.75; // trois quarts de tour par repetition en plus
+                    const Point<float> q(x + static_cast<float>(std::sin(a)) * r * 0.34f, yc + static_cast<float>(std::cos(a)) * r);
+                    const double z = std::sin(a + MathConstants<double>::halfPi);
+                    if (i > 0 && ((pass == 0) == (z + prevZ < 0))) {
+                        const float fade = 1.0f - 0.55f * static_cast<float>(u / jmax(1, n));
+                        g.setColour(cc[chain].withAlpha((pass == 0 ? 0.22f : 0.85f) * fade));
+                        g.drawLine(prev.x, prev.y, q.x, q.y, pass == 0 ? 1.2f : 2.0f);
+                    }
+                    prev = q;
+                    prevZ = z;
+                }
+            }
+            // les perles sur chaque anneau
+            for (int k = 0; k <= n; ++k) {
+                const double a = ang(k) + MathConstants<double>::twoPi * k * 0.75;
+                const float x = xOfK(static_cast<float>(k)) + off, r = rad(k);
+                const float px = x + static_cast<float>(std::sin(a)) * r * 0.34f, py = cy(k) + static_cast<float>(std::cos(a)) * r;
+                const bool front = std::sin(a + MathConstants<double>::halfPi) >= 0;
+                const float br = front ? 4.2f : 2.6f;
+                g.setColour(cc[chain].withAlpha(front ? 0.3f : 0.12f));
+                g.fillEllipse(px - br * 2.2f, py - br * 2.2f, br * 4.4f, br * 4.4f);
+                g.setColour(front ? Colours::white.withAlpha(0.95f) : cc[chain].withAlpha(0.5f));
+                g.fillEllipse(px - br * 0.7f, py - br * 0.7f, br * 1.4f, br * 1.4f);
+            }
+        }
+    }
+
     // l'echelle des frequences suit les repetitions (au moins deux octaves) : un petit decalage se voit aussi
     double zLo = 25, zHi = 18000, zLoT = 25, zHiT = 18000;
     void zoomTarget() {
@@ -711,9 +951,18 @@ public:
             g.setColour(col::silk.withAlpha(0.18f));
             g.fillRect(x, kPlot.getY(), 1.0f, kPlot.getHeight());
         }
+        // A : le spectre reel, sous tout le reste
+        if (mapStyle == 1 && spec.isValid()) {
+            Graphics::ScopedSaveState s2(g);
+            g.setImageResamplingQuality(Graphics::highResamplingQuality);
+            const float x0 = xOfK(-0.5f), x1 = xOfK(static_cast<float>(K) + 0.5f);
+            g.drawImage(spec, Rectangle<float>(x0, kPlot.getY(), x1 - x0, kPlot.getHeight()));
+        }
+        const float aT = animTime(playT);
         // la spirale : la plus forte de chaque tour reliee
         const Colour cc[2] = {col::amberHi, col::cream};
-        for (int chain = 0; chain < 2; ++chain) {
+        if (mapStyle == 3) paintCorkscrew(g);
+        else for (int chain = 0; chain < 2; ++chain) {
             Path line;
             line.startNewSubPath(xOfK(0), yOfHz(f0));
             bool any = false;
@@ -740,23 +989,32 @@ public:
             g.setColour(col::silk);
             g.fillEllipse(x - 4, y - 4, 8, 8);
         }
-        // les repetitions
+        // les repetitions (A : en contour, pour voir le vrai spectre dessous ; C : le ressort les porte)
+        const float dotDim = mapStyle == 1 ? 0.55f : mapStyle == 2 ? 0.7f : mapStyle == 3 ? 0.45f : 1.0f;
         for (const auto& d : dots) {
+            if (mapStyle == 1) {
+                const float x = xOfK(static_cast<float>(d.k)) + (d.chain == 1 ? 4.0f : 0.0f), y = yOfHz(d.hz);
+                const float r = 2.5f + 4.0f * std::sqrt(static_cast<float>(d.amp));
+                g.setColour(cc[d.chain].withAlpha(dotDim * (0.3f + 0.6f * static_cast<float>(d.amp))));
+                g.drawEllipse(x - r, y - r, 2 * r, 2 * r, 1.2f);
+                continue;
+            }
             const float x = xOfK(static_cast<float>(d.k)) + (d.chain == 1 ? 4.0f : 0.0f), y = yOfHz(d.hz);
             const float amp = static_cast<float>(d.amp);
             const float fl = flashAt((d.chain == 1 ? delayR : delayS) * d.k);
             const float r = 1.8f + 3.8f * std::sqrt(amp);
             const Colour c = cc[d.chain];
-            g.setColour(c.withAlpha((0.10f + 0.22f * amp) * (1.0f + 2.0f * fl)));
+            g.setColour(c.withAlpha((0.10f + 0.22f * amp) * (1.0f + 2.0f * fl) * dotDim));
             g.fillEllipse(x - r * 2.4f, y - r * 2.4f, r * 4.8f, r * 4.8f);
             if (d.folded) {
                 g.setColour(c.withAlpha(0.35f + 0.65f * amp));
                 g.drawEllipse(x - r, y - r, 2 * r, 2 * r, 1.4f);
             } else {
-                g.setColour(fl > 0.1f ? Colours::white.withAlpha(0.95f) : c.withAlpha(0.35f + 0.65f * amp));
+                g.setColour(fl > 0.1f ? Colours::white.withAlpha(0.95f) : c.withAlpha((0.35f + 0.65f * amp) * dotDim));
                 g.fillEllipse(x - r, y - r, 2 * r, 2 * r);
             }
         }
+        if (mapStyle == 2) paintComets(g, aT);
         // le pied : la legende, le LFO, l'etat
         String legend;
         if (spreadOn || p.cross) legend << "AMBER L   CREAM R";
@@ -1161,7 +1419,9 @@ public:
         const int onsets = m.onsetCount.load();
         const float playT = playTime();
         const bool lit = playT >= 0 && playT < static_cast<float>(delayS) * (static_cast<float>(K) + 1.0f) + 0.4f;
-        if (std::abs(sig - mapSig) > 1.0e-4f || onsets != lastOnset || lit || flashing) {
+        animClock += 1.0 / 60.0;
+        if (mapStyle == 1) specTick(playT);
+        if (std::abs(sig - mapSig) > 1.0e-4f || onsets != lastOnset || lit || flashing || mapStyle >= 2) {
             mapSig = sig;
             lastOnset = onsets;
             repaint(kMap.toNearestInt());
@@ -1213,6 +1473,8 @@ void faceTick(MMHellEditor& e, int n) {
     for (int i = 0; i < n; ++i) e.getFace().tick();
 }
 void faceSetCaptureScale(MMHellEditor& e, float s) { e.getFace().forcedScale = s; }
+void faceSetMapStyle(MMHellEditor& e, int style) { e.getFace().mapStyle = style; }
+Image faceMapSnapshot(MMHellEditor& e, float scale) { return e.getFace().createComponentSnapshot(kMap.toNearestInt(), true, scale); }
 void faceHover(MMHellEditor& e, float x, float y) { e.getFace().hover = e.getFace().hitTest({x, y}); }
 } // namespace mmhell
 

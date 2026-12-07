@@ -241,7 +241,7 @@ double Hell::lfoShape(double ph, int c) {
     }
 }
 
-void Hell::process(float* L, float* R, int n) {
+void Hell::process(float* L, float* R, int n, float* wetTap) {
     if (!on_) return;
     float* io[2] = {L, R};
     const double kD = 1.0 - std::exp(-1.0 / (0.06 * sr_));
@@ -396,6 +396,7 @@ void Hell::process(float* L, float* R, int n) {
             }
             io[c][i] = static_cast<float>(dry * x + wetD * out[c]);
         }
+        if (wetTap) wetTap[i] = static_cast<float>(0.5 * wetD * (out[0] + out[1]));
         w_ = (w_ + 1) & mask_;
     }
     // les etats des filtres sans sous-normaux

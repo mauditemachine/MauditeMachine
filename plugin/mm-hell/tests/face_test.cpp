@@ -277,6 +277,50 @@ int main(int argc, char** argv) {
         shoot("5-freeze.png", [&](MMHellProcessor& p) { p.loadPreset(byName("ABYSS")); set(p, pid::mix, 0.5f); set(p, pid::freeze, 1); });
     }
 
+    // 11) les animations de la SPIRAL MAP (sur demande : mmhell_face_test <dossier> anim) : une image de l'ecran tous les
+    // 2 tics, pour A (spectre reel), B (cometes), C (tire-bouchon)
+    if (argc > 2 && String(argv[2]) == "anim") {
+        auto byName = [](const char* n) {
+            const auto& b = mmhell::factory();
+            for (size_t i = 0; i < b.size(); ++i)
+                if (b[i].name == n) return static_cast<int>(i);
+            return 0;
+        };
+        const char* preset = argc > 3 ? argv[3] : "TUBE SPIRAL";
+        const int frames = argc > 4 ? String(argv[4]).getIntValue() : 420;
+        for (int style = 1; style <= 3; ++style) {
+            MMHellProcessor p;
+            p.prepareToPlay(fs, 800);
+            p.loadPreset(byName(preset));
+            set(p, pid::mix, 0.5f);
+            std::unique_ptr<AudioProcessorEditor> ed(p.createEditor());
+            auto* e = dynamic_cast<MMHellEditor*>(ed.get());
+            ed->setSize(MMHellEditor::kW, MMHellEditor::kH);
+            mmhell::faceSetCaptureScale(*e, 1.0f);
+            mmhell::faceSetMapStyle(*e, style);
+            AudioBuffer<float> b(2, 800);
+            MidiBuffer m;
+            int64 pos = 0;
+            const auto dir = File::getCurrentWorkingDirectory().getChildFile(outDir).getChildFile("anim-" + String(style));
+            dir.createDirectory();
+            for (int k = 0; k < frames; ++k) {
+                b.clear();
+                if (k >= 20 && k < 30) fillShow(b, fs, pos);
+                p.processBlock(b, m);
+                pos += 800;
+                mmhell::faceTick(*e, 1);
+                if (k % 2 == 0) {
+                    const auto img = mmhell::faceMapSnapshot(*e, 1.0f);
+                    auto f = dir.getChildFile(String(k / 2).paddedLeft('0', 4) + ".png");
+                    f.deleteFile();
+                    FileOutputStream os(f);
+                    PNGImageFormat().writeImageToStream(img, os);
+                }
+            }
+            std::printf("animation %d : %d images dans %s\n", style, frames / 2, dir.getFullPathName().toRawUTF8());
+        }
+    }
+
     std::printf(failures == 0 ? "BANC OK\n" : "BANC : %d echec(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
