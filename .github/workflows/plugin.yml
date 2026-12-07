@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'plugin/**'
+      # MM-COMP a son propre workflow (plugin-comp.yml) : ses essais ne reconstruisent pas le MM-RYTM
+      - '!plugin/mm-comp/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'
