@@ -199,7 +199,7 @@ void MMDistoProcessor::getStateInformation (MemoryBlock& dest)
     auto state = apvts.copyState();
     std::unique_ptr<XmlElement> xml (state.createXml());
     xml->setAttribute ("uiBand", uiBand.load());
-    xml->setAttribute ("editorW", editorWidth.load());
+    xml->setAttribute ("winW", editorWidth.load()); // editorW (avant le 7 dec) gardait toujours 640, le minimum : ignore
     xml->setAttribute ("preset", presetName);
     xml->setAttribute ("program", program);
     copyXmlToBinary (*xml, dest);
@@ -211,7 +211,7 @@ void MMDistoProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || !xml->hasTagName (apvts.state.getType()))
         return;
     uiBand = jlimit (0, kBands - 1, xml->getIntAttribute ("uiBand", 0));
-    editorWidth = xml->getIntAttribute ("editorW", 0);
+    editorWidth = xml->getIntAttribute ("winW", 0);
     presetName = xml->getStringAttribute ("preset", "INIT");
     program = xml->getIntAttribute ("program", 0);
     apvts.replaceState (ValueTree::fromXml (*xml));

@@ -1,6 +1,7 @@
 // MM-DISTO : le banc (2026-12-07). Sans hote : 1) chaque style, chaque qualite, 1 a 3 bandes, retour, dynamique,
 // modulation : pas de NaN, pas d'explosion ; 2) le gain auto garde le niveau ; 3) les bandes se recomposent a plat
-// (DRIVE a 0, styles CLIP) ; 4) la charge du processeur par qualite ; 5) les captures de la face (PNG).
+// (DRIVE a 0, styles CLIP) ; 4) la charge du processeur par qualite ; 5) la taille de la fenetre a l'ouverture ;
+// 6) les captures de la face (PNG).
 #include <cmath>
 #include <cstdio>
 
@@ -277,7 +278,59 @@ int main (int argc, char** argv)
             }
     }
 
-    // --- 6) la face ---
+    // --- 6) la taille de la fenetre (Mika, 7 dec : "a l'ouverture je veux que ca soit cette taille") : une instance
+    // neuve s'ouvre a kOpenW (ou ce que l'ecran permet), une fenetre rouverte garde la taille choisie, le projet aussi,
+    // et une taille sauvee par un build fautif (editorW, toujours 640) est ignoree ---
+    {
+        auto fit = [] (int want) {
+            int w = want;
+            if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                w = jmin (w, (int) (d->userArea.getWidth() * 0.97), (int) ((d->userArea.getHeight() - 40) * MMDistoEditor::kW / MMDistoEditor::kH));
+            return jlimit (MMDistoEditor::kW * 50 / 100, MMDistoEditor::kW * 160 / 100, w);
+        };
+        MMDistoProcessor p;
+        p.prepareToPlay (fs, 256);
+        const int open = fit (MMDistoEditor::kOpenW), mine = fit (MMDistoEditor::kOpenW - 120);
+        CHECK (open > MMDistoEditor::kW * 50 / 100, "ecran du banc trop petit pour verifier l'ouverture (%d)", open);
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+            CHECK (ed->getWidth() == open, "instance neuve : %d de large, attendu %d", ed->getWidth(), open);
+            CHECK (std::abs (ed->getHeight() - open * MMDistoEditor::kH / MMDistoEditor::kW) <= 1, "instance neuve : hauteur %d", ed->getHeight());
+            ed->setSize (mine, mine * MMDistoEditor::kH / MMDistoEditor::kW); // Mika la redimensionne
+        }
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+            CHECK (ed->getWidth() == mine, "fenetre rouverte : %d de large, attendu %d", ed->getWidth(), mine);
+        }
+        MemoryBlock st;
+        p.getStateInformation (st);
+        MMDistoProcessor q;
+        q.setStateInformation (st.getData(), (int) st.getSize());
+        {
+            std::unique_ptr<AudioProcessorEditor> ed (q.createEditor());
+            CHECK (ed->getWidth() == mine, "projet rouvert : %d de large, attendu %d", ed->getWidth(), mine);
+        }
+        // un projet sauve par un build fautif : editorW = 640
+        std::unique_ptr<XmlElement> xml (AudioProcessor::getXmlFromBinary (st.getData(), (int) st.getSize()));
+        CHECK (xml != nullptr, "etat illisible");
+        if (xml != nullptr)
+        {
+            xml->removeAttribute ("winW");
+            xml->setAttribute ("editorW", 640);
+            MemoryBlock old;
+            AudioProcessor::copyXmlToBinary (*xml, old);
+            MMDistoProcessor r;
+            r.setStateInformation (old.getData(), (int) old.getSize());
+            std::unique_ptr<AudioProcessorEditor> ed (r.createEditor());
+            CHECK (ed->getWidth() == open, "ancien projet (editorW 640) : %d de large, attendu %d", ed->getWidth(), open);
+        }
+        std::printf ("taille de la fenetre : neuve %d, rouverte %d (ecran : %s) : %s\n", open, mine,
+                     Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                         ? Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea.toString().toRawUTF8() : "?",
+                     failures == 0 ? "ok" : "ECHEC");
+    }
+
+    // --- 7) la face ---
     {
         auto shoot = [&] (const String& name, std::function<void (MMDistoProcessor&)> setup, float hx = -1, float hy = -1) {
             MMDistoProcessor p;
