@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'plugin/**'
+      # MM-DISTO a son propre workflow (plugin-disto.yml) : ses essais ne reconstruisent pas le MM-RYTM
+      - '!plugin/mm-disto/**'
       - 'public/samples/rytm/**'
       - 'src/v4/**'
       - 'package.json'
