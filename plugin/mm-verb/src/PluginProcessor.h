@@ -55,7 +55,7 @@ private:
     struct RawP
     {
         P space, era, decay, size, presync, predelay, prediv, early, diffusion, bloom, bassmult, xover, damp, lowcut, highcut, moddepth,
-            modrate, shimmer, shimpitch, freeze, duck, duckrel, gate, in, mix, width, out, wetonly, drive, drivetype, decaysync, decaydiv;
+            modrate, shimmer, shimpitch, freeze, duck, duckrel, gate, in, mix, width, out, wetonly, drive, drivetype, decaysync, decaydiv, eqfreq, eqgain, eqtilt, blackhole, duckext;
     } rp {};
     int program = 0;
 };

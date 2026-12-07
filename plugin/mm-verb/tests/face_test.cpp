@@ -391,7 +391,67 @@ int main (int argc, char** argv)
             p.fillSnapshot (s);
             CHECK (std::abs (s.decay - 2.5f) < 1.0e-3f, "1 BAR a 96 BPM : %.3f s", s.decay);
         }
-        std::printf ("v2 (ressort, inversion, drive, mesures) : ok\n");
+        // le trou noir : la queue grossit au lieu de mourir, et reste bornee
+        for (int sp : { 3, kSpring })
+        {
+            clean (p);
+            set (p, "space", (float) sp);
+            set (p, "decay", 0.5f);
+            set (p, "blackhole", 100);
+            p.engine.reset();
+            auto r = impulse (p, (int) (fs * 6));
+            auto e = [&] (double a, double b) {
+                double x = 0;
+                for (int i = (int) (a * fs); i < (int) (b * fs); ++i) x += r.getSample (0, i) * r.getSample (0, i);
+                return x / ((b - a) * fs);
+            };
+            float pk = 0;
+            bool fin = true;
+            for (int i = 0; i < r.getNumSamples(); ++i) { pk = jmax (pk, std::abs (r.getSample (0, i))); fin = fin && std::isfinite (r.getSample (0, i)); }
+            std::printf ("  BLACK HOLE %-6s : %.2e (0,3 s) -> %.2e (5 s), crete %.2f\n", spaceNames()[sp].toRawUTF8(), e (0.2, 0.5), e (5, 6), pk);
+            CHECK (fin && pk < 2.0f && e (5, 6) > e (0.2, 0.5) * 2.0, "BLACK HOLE %d : %.2e -> %.2e crete %.2f", sp, e (0.2, 0.5), e (5, 6), pk);
+        }
+        // l'EQ de la queue : la cloche +12 dB a 1 kHz
+        {
+            auto bandE = [&] (float gain) {
+                clean (p);
+                set (p, "decay", 1.5f);
+                set (p, "eqgain", gain);
+                set (p, "eqfreq", 1000);
+                p.engine.reset();
+                auto r = band (impulse (p, (int) (fs * 2)), fs, 1000);
+                return rms (r);
+            };
+            const double up = 20 * std::log10 (bandE (12) / bandE (0));
+            std::printf ("  BELL +12 dB a 1 kHz : %+.1f dB mesures\n", up);
+            CHECK (up > 8 && up < 13, "BELL : %+.1f dB", up);
+        }
+        // DUCK par le sidechain : la musique n'abaisse plus le wet, le sidechain oui
+        {
+            auto wet = [&] (bool ext, float scLevel) {
+                Engine en;
+                en.prepare (fs, 256);
+                Snapshot s;
+                s.duck = 100;
+                s.duckext = ext;
+                s.wetonly = true;
+                AudioBuffer<float> b (2, 256), sc (2, 256);
+                double acc = 0;
+                for (int k = 0; k < 400; ++k)
+                {
+                    fill (b, fs, k * 256);
+                    for (int c = 0; c < 2; ++c)
+                        for (int i = 0; i < 256; ++i) sc.setSample (c, i, scLevel * std::sin ((float) (k * 256 + i) * 0.01f));
+                    en.process (b, s, &sc);
+                    if (k >= 200) acc += rms (b);
+                }
+                return acc / 200;
+            };
+            const double selfD = wet (false, 0), extQuiet = wet (true, 0), extLoud = wet (true, 0.8f);
+            std::printf ("  DUCK : entree %.4f, sidechain muet %.4f, sidechain fort %.4f\n", selfD, extQuiet, extLoud);
+            CHECK (extQuiet > selfD * 1.5 && extLoud < extQuiet * 0.3, "DUCK sidechain : %.4f %.4f %.4f", selfD, extQuiet, extLoud);
+        }
+        std::printf ("v2 (ressort, inversion, drive, mesures, trou noir, EQ, sidechain) : ok\n");
     }
 
     // --- 4) FREEZE : la queue tient, l'entree n'entre plus ---
@@ -547,6 +607,7 @@ int main (int argc, char** argv)
         shoot ("face-shimmer.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (14); set (p, "mix", 40); }, -1, -1, 240);
         shoot ("face-spring.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (21); set (p, "mix", 40); }, 588, 734, 60);
         shoot ("face-reverse.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (23); set (p, "mix", 40); }, -1, -1, 70);
+        shoot ("face-blackhole.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (27); set (p, "mix", 40); }, 932, 750, 120);
         shoot ("face-tape-hall.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (25); set (p, "mix", 40); }, -1, -1, 90);
     }
 

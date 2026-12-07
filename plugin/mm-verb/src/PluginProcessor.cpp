@@ -8,7 +8,8 @@ namespace mmverb
 using namespace juce;
 
 MMVerbProcessor::MMVerbProcessor()
-    : AudioProcessor (BusesProperties().withInput ("Input", AudioChannelSet::stereo(), true).withOutput ("Output", AudioChannelSet::stereo(), true)),
+    : AudioProcessor (BusesProperties().withInput ("Input", AudioChannelSet::stereo(), true).withOutput ("Output", AudioChannelSet::stereo(), true)
+                                          .withInput ("Sidechain", AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "MMVERB", createLayout())
 {
     for (auto* p : getParameters())
@@ -26,6 +27,7 @@ MMVerbProcessor::MMVerbProcessor()
     rp.shimpitch = P_ ("shimpitch"); rp.freeze = P_ ("freeze"); rp.duck = P_ ("duck"); rp.duckrel = P_ ("duckrel"); rp.gate = P_ ("gate");
     rp.in = P_ ("in"); rp.mix = P_ ("mix"); rp.width = P_ ("width"); rp.out = P_ ("out"); rp.wetonly = P_ ("wetonly");
     rp.drive = P_ ("drive"); rp.drivetype = P_ ("drivetype"); rp.decaysync = P_ ("decaysync"); rp.decaydiv = P_ ("decaydiv");
+    rp.eqfreq = P_ ("eqfreq"); rp.eqgain = P_ ("eqgain"); rp.eqtilt = P_ ("eqtilt"); rp.blackhole = P_ ("blackhole"); rp.duckext = P_ ("duckext");
 }
 
 float MMVerbProcessor::get (const String& pid) const
@@ -39,6 +41,12 @@ bool MMVerbProcessor::isBusesLayoutSupported (const BusesLayout& l) const
     const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
     if (in != out)
         return false;
+    if (l.inputBuses.size() > 1)
+    {
+        const auto sc = l.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != AudioChannelSet::stereo() && sc != AudioChannelSet::mono())
+            return false;
+    }
     return out == AudioChannelSet::stereo() || out == AudioChannelSet::mono();
 }
 
@@ -84,6 +92,11 @@ void MMVerbProcessor::fillSnapshot (Snapshot& s) const
     s.drivetype = (int) v (rp.drivetype);
     s.decaysync = on (rp.decaysync);
     s.decaydiv = (int) v (rp.decaydiv);
+    s.eqfreq = v (rp.eqfreq);
+    s.eqgain = v (rp.eqgain);
+    s.eqtilt = v (rp.eqtilt);
+    s.blackhole = v (rp.blackhole);
+    s.duckext = on (rp.duckext);
     s.bpm = hostBpm.load();
     if (s.decaysync) s.decay = Engine::syncedDecay (s.decaydiv, s.bpm);
 }
@@ -101,7 +114,14 @@ void MMVerbProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         }
     Snapshot s;
     fillSnapshot (s);
-    engine.process (buffer, s);
+    auto mainIo = getBusBuffer (buffer, true, 0);
+    if (getBusCount (true) > 1 && getBus (true, 1) != nullptr && getBus (true, 1)->isEnabled() && getBus (true, 1)->getNumberOfChannels() > 0)
+    {
+        auto sc = getBusBuffer (buffer, true, 1);
+        engine.process (mainIo, s, &sc);
+    }
+    else
+        engine.process (mainIo, s, nullptr);
 }
 
 AudioProcessorEditor* MMVerbProcessor::createEditor() { return new MMVerbEditor (*this); }

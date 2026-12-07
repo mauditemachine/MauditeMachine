@@ -36,6 +36,8 @@ struct Snapshot
     int drivetype = 0;
     bool decaysync = false;
     int decaydiv = 2;
+    float eqfreq = 1000, eqgain = 0, eqtilt = 0, blackhole = 0;
+    bool duckext = false;
     double bpm = 120;
 };
 
@@ -73,7 +75,8 @@ public:
 
     void prepare (double sampleRate, int maxBlock);
     void reset();
-    void process (juce::AudioBuffer<float>& buffer, const Snapshot& s);
+    // sc : l'entree sidechain (peut etre nulle) ; DUCK l'ecoute quand duckext est allume
+    void process (juce::AudioBuffer<float>& buffer, const Snapshot& s, const juce::AudioBuffer<float>* sc = nullptr);
 
     Meters meters;
 
@@ -182,6 +185,22 @@ private:
     bool useDrive = false;
     int curDriveType = -1;
     float curDrive = -1;
+    // l'EQ de la queue : une cloche (biquad) et un tilt (un pole a 800 Hz)
+    struct Biquad
+    {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        inline float tick (float x)
+        {
+            const float y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+    };
+    Biquad bell[2];
+    float tiltLp[2] { 0, 0 }, tiltA = 0, tiltLo = 1, tiltHi = 1;
+    float curEqF = -1, curEqG = -99, curTilt = -99;
+    float bhGain = 1, bhK = 1;
     int lSize = 1, lMask = 0, w = 0;
     std::vector<float> pre[2];
     int pSize = 1, pMask = 0, pw = 0;

@@ -26,3 +26,9 @@ curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm
 - **DYNAMICS** : DUCK baisse la reverbe tant que tu joues (RELEASE : la remontee), l'anneau orange autour de DUCK montre ce qu'il retire ; GATE coupe la queue net apres ce temps quand le son s'arrete (la caisse claire des annees 80).
 - **OUTPUT** : MIX, INPUT, OUTPUT ; **WET ONLY** pour un retour (Return A / B dans Live) : seulement la reverbe.
 - **Presets** : les fleches < > autour du nom, ou un clic sur le nom pour la liste. Le MIX reste celui de ta piste quand tu changes de preset. Tous les reglages sont automatisables dans Live.
+
+## Nouveau en v2.1
+
+- **WET EQ** : TILT (plus sombre ou plus brillant), BELL et BELL FREQ (une cloche de -15 a +15 dB sur la queue), en plus de LOW CUT, HIGH CUT et WIDTH.
+- **BLACK HOLE** (section SHIMMER) : la boucle depasse l'infini, la queue grossit au lieu de mourir, tenue par une saturation douce. Baisser le knob a OFF pour la laisser s'eteindre.
+- **SIDECHAIN** (section DYNAMICS) : DUCK ecoute l'entree sidechain au lieu du son de la piste. Dans Ableton : ouvrir la fleche Sidechain de MM-VERB et choisir la piste (ex. la grosse caisse).

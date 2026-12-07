@@ -49,6 +49,9 @@ inline const std::vector<Preset>& factoryPresets()
         { "REVERSE SNARE", { { "space", 7 }, { "decay", 0.6f }, { "era", 1 }, { "lowcut", 250 } } },
         { "TAPE HALL", { { "space", 3 }, { "decay", 3.6f }, { "size", 75 }, { "era", 2 }, { "drive", 55 }, { "drivetype", 0 }, { "lowcut", 150 }, { "damp", 5000 } } },
         { "TUBE PLATE", { { "space", 2 }, { "decay", 2.2f }, { "drive", 45 }, { "drivetype", 1 }, { "lowcut", 200 } } },
+        { "BLACK HOLE", { { "space", 5 }, { "decay", 8.0f }, { "size", 90 }, { "blackhole", 40 }, { "lowcut", 250 }, { "eqtilt", -2.0f }, { "moddepth", 45 } } },
+        { "DARK TILT HALL", { { "space", 3 }, { "decay", 3.2f }, { "eqtilt", -4.0f }, { "eqgain", 3.0f }, { "eqfreq", 400 }, { "lowcut", 150 } } },
+        { "SIDECHAIN DUCK HALL", { { "space", 3 }, { "decay", 3.5f }, { "duck", 90 }, { "duckext", 1 }, { "duckrel", 350 }, { "lowcut", 200 } } },
         { "2 BARS HALL", { { "space", 3 }, { "decaysync", 1 }, { "decaydiv", 3 }, { "size", 80 }, { "lowcut", 200 }, { "duck", 50 } } },
     };
     return p;

@@ -333,9 +333,13 @@ public:
         addKnob (fixed ("damp"), 172, 734, 32, "HIGH DAMP", fmtFreq);
 
         // --- les filtres du wet, la largeur ---
-        addKnob (fixed ("lowcut"), 350, 628, 32, "LOW CUT", [] (float v) { return v <= 20.5f ? String ("OFF") : fmtFreq (v); });
-        addKnob (fixed ("highcut"), 462, 628, 32, "HIGH CUT", [] (float v) { return v >= 19900 ? String ("OFF") : fmtFreq (v); });
-        addKnob (fixed ("width"), 406, 734, 32, "WIDTH", fPct);
+        addKnob (fixed ("lowcut"), 346, 616, 24, "LOW CUT", [] (float v) { return v <= 20.5f ? String ("OFF") : fmtFreq (v); });
+        addKnob (fixed ("eqtilt"), 406, 616, 24, "TILT", [] (float v) {
+            return std::abs (v) < 0.05f ? String ("FLAT") : (v > 0 ? "BRIGHT +" : "DARK ") + String (v, 1); }, true);
+        addKnob (fixed ("highcut"), 466, 616, 24, "HIGH CUT", [] (float v) { return v >= 19900 ? String ("OFF") : fmtFreq (v); });
+        addKnob (fixed ("eqfreq"), 346, 726, 24, "BELL FREQ", fmtFreq, false, [this] { return std::abs (value ("eqgain")) < 0.05f; });
+        addKnob (fixed ("eqgain"), 406, 726, 24, "BELL", [] (float v) { return std::abs (v) < 0.05f ? String ("OFF") : fmtDb (v); }, true);
+        addKnob (fixed ("width"), 466, 726, 24, "WIDTH", fPct);
 
         // --- le mouvement ---
         addKnob (fixed ("moddepth"), 588, 622, 30, "DEPTH", offPct, false, [this] { return (int) value ("space") == kReverse; });
@@ -352,12 +356,15 @@ public:
             addPill (Kind::ChoiceValue, "shimpitch", { 772 + 41.0f * (float) i, 692, 37, 24 }, shimNames()[i], i,
                      [this] { return value ("shimmer") < 0.5f; });
         {
-            Ctl c { Kind::Key, fixed ("freeze"), { 874, 748 }, 0, Rectangle<float> (800, 728, 148, 40), "FREEZE" };
+            Ctl c { Kind::Key, fixed ("freeze"), { 832, 748 }, 0, Rectangle<float> (776, 728, 112, 40), "FREEZE" };
             c.area = kShim;
             ctls.push_back (c);
         }
 
+        addKnob (fixed ("blackhole"), 932, 750, 22, "BLACK HOLE", offPct);
+
         // --- la dynamique ---
+        addPill (Kind::BoolPill, "duckext", { 1118, 555, 92, 22 }, "SIDECHAIN", 0, [this] { return value ("duck") < 0.5f; });
         addKnob (fixed ("duck"), 1052, 628, 32, "DUCK", offPct);
         addKnob (fixed ("duckrel"), 1164, 628, 32, "RELEASE", [] (float v) { return String (roundToInt (v)) + " ms"; }, false,
                  [this] { return value ("duck") < 0.5f; });
@@ -427,7 +434,7 @@ public:
             g.drawImage (m, Rectangle<float> (66, 23, w, h), RectanglePlacement::stretchToFit, true);
         }
         text (g, "MM-VERB", 322, 30, 19, 600, col::silk, Justification::centredLeft, 0.14f);
-        text (g, "FIRMWARE V.2.0 / 2026", 1226, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
+        text (g, "FIRMWARE V.2.1 / 2026", 1226, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
 
         sectionTitle (g, kSpace, "SPACE");
         sectionTitle (g, kVerb, "REVERB");
@@ -600,7 +607,7 @@ public:
         const float preS = m.preMs.load() * 0.001f;
         chipRow (g, kMap.getX() + 134, 86,
                  { { "", spaceNames()[s.space] }, { s.space == kReverse ? "LENGTH" : "DECAY",
-                     frozen ? String ("INFINITE")
+                     s.blackhole > 0.5f ? String ("BLACK HOLE") : frozen ? String ("INFINITE")
                             : s.decaysync ? decayDivNames()[s.decaydiv] + " = " + fmtSeconds (s.space == kReverse ? jmin (kMaxReverse, s.decay) : s.decay).toUpperCase()
                                           : fmtSeconds (s.space == kReverse ? jmin (kMaxReverse, s.decay) : s.decay).toUpperCase() },
                    { "PRE", preText().toUpperCase() }, { "SIZE", String (roundToInt (s.size)) + " %" } },

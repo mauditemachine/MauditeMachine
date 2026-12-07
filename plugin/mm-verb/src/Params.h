@@ -165,6 +165,12 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     pc ("drivetype", "Drive Type", driveNames(), 0);
     pb ("decaysync", "Decay Sync", false);
     pc ("decaydiv", "Decay Division", decayDivNames(), 2);
+    // --- v2.1 : EQ de la queue (cloche + tilt), trou noir, ducking par le sidechain ---
+    pf ("eqfreq", "Tail EQ Freq", skewRange (80.0f, 12000.0f, 1000.0f), 1000.0f, "Hz");
+    pf ("eqgain", "Tail EQ Gain", { -15.0f, 15.0f, 0.01f }, 0.0f, "dB");
+    pf ("eqtilt", "Tail Tilt", { -6.0f, 6.0f, 0.01f }, 0.0f, "dB");
+    pf ("blackhole", "Black Hole", { 0.0f, 100.0f, 0.01f }, 0.0f, "%");
+    pb ("duckext", "Duck Sidechain", false);
     return L;
 }
 } // namespace mmverb

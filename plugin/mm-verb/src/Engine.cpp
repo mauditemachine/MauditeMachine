@@ -416,6 +416,35 @@ void Engine::configure (const Snapshot& s)
             }
         }
     }
+    // l'EQ de la queue
+    if (s.eqfreq != curEqF || s.eqgain != curEqG)
+    {
+        curEqF = s.eqfreq;
+        curEqG = s.eqgain;
+        const double A = std::pow (10.0, s.eqgain / 40.0), w0 = MathConstants<double>::twoPi * jlimit (20.0, fs * 0.45, (double) s.eqfreq) / fs;
+        const double al = std::sin (w0) / (2.0 * 0.9), cw = std::cos (w0), a0 = 1.0 + al / A;
+        for (auto& b : bell)
+        {
+            b.b0 = (float) ((1.0 + al * A) / a0);
+            b.b1 = (float) (-2.0 * cw / a0);
+            b.b2 = (float) ((1.0 - al * A) / a0);
+            b.a1 = b.b1;
+            b.a2 = (float) ((1.0 - al / A) / a0);
+        }
+    }
+    if (s.eqtilt != curTilt)
+    {
+        curTilt = s.eqtilt;
+        tiltA = onePoleA (800.0f, fs);
+        tiltLo = Decibels::decibelsToGain (-0.5f * s.eqtilt);
+        tiltHi = Decibels::decibelsToGain (0.5f * s.eqtilt);
+    }
+    // le trou noir : la boucle depasse l'unite (la queue grossit au lieu de mourir), tenue par une saturation douce
+    {
+        const float b = jlimit (0.0f, 1.0f, s.blackhole * 0.01f);
+        bhGain = b > 0.0f ? 1.0f + 0.004f + 0.05f * b : 1.0f;
+        bhK = 3.0f;
+    }
     // DRIVE : la saturation dans la boucle (BANDE : symetrique ; LAMPE : asymetrique, harmoniques paires)
     if (s.drive != curDrive || s.drivetype != curDriveType)
     {
@@ -511,7 +540,7 @@ inline float Engine::shiftPitch (float x, float ratio)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
+void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const AudioBuffer<float>* sc)
 {
     const auto t0 = Time::getHighResolutionTicks();
     const int n = buffer.getNumSamples();
@@ -570,6 +599,12 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
     const float inStep = (inTarget - inG) * inv, outStep = (outTarget - outG) * inv;
     const float dryStep = (dryTarget - dryG) * inv, wetStep = (wetTarget - wetG) * inv, shimStep = (shimTarget - shimG) * inv;
     const bool useShim = shimG > 1.0e-4f || shimTarget > 1.0e-4f;
+    const bool useBh = bhGain > 1.0f;
+    const float bhAmt = useBh ? 1.0f : 0.0f;
+    const bool useBell = std::abs (s.eqgain) > 0.05f, useTilt = std::abs (s.eqtilt) > 0.05f;
+    const bool extDuck = s.duckext && sc != nullptr && sc->getNumChannels() > 0;
+    const float* scL = extDuck ? sc->getReadPointer (0) : nullptr;
+    const float* scR = extDuck && sc->getNumChannels() > 1 ? sc->getReadPointer (1) : scL;
     const int mode = curSpace == kSpring ? 1 : curSpace == kReverse ? 2 : 0;
     const bool tube = s.drivetype == 1;
     const float spMod = s.moddepth * 0.01f * 0.00035f * sr;
@@ -587,6 +622,7 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
         wetG += wetStep;
         shimG += shimStep;
         fz += fzK * (fzTarget - fz);
+        const float hw = jmax (fz, bhAmt), holdT = useBh ? bhGain : 1.0f;
         if (pendingSpace >= 0) spaceFade = jmax (0.0f, spaceFade - fadeStep);
         else if (spaceFade < 1.0f) spaceFade = jmin (1.0f, spaceFade + fadeStep);
 
@@ -608,7 +644,8 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
         float gr = 0;
         if (duckAmt > 0.0f)
         {
-            duckEnv += (a > duckEnv ? duckAtk : duckRel) * (a - duckEnv);
+            const float da = extDuck ? jmax (std::abs (scL[i]), std::abs (scR[i])) : a;
+            duckEnv += (da > duckEnv ? duckAtk : duckRel) * (da - duckEnv);
             gr = duckAmt * jlimit (0.0f, 1.0f, duckEnv * 4.0f);
             grMax = jmax (grMax, gr);
         }
@@ -696,10 +733,11 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
                 o[k] = x;
                 // la decroissance : sous CROSSOVER, au milieu, au-dessus de HIGH DAMP ; FREEZE ramene tout a 1
                 l.lpX = x + xoverA * (l.lpX - x);
-                const float gLo = l.gLow + fz * (1.0f - l.gLow), gMi = l.gMid + fz * (1.0f - l.gMid), hk = l.hiKeep + fz * (1.0f - l.hiKeep);
+                const float gLo = l.gLow + hw * (holdT - l.gLow), gMi = l.gMid + hw * (holdT - l.gMid), hk = l.hiKeep + hw * (1.0f - l.hiKeep);
                 x = gLo * l.lpX + gMi * (x - l.lpX);
                 l.lpD = x + dampA * (l.lpD - x);
                 x = l.lpD + hk * (x - l.lpD);
+                if (useBh) x = softClip (x * bhK) * (1.0f / bhK);
                 if (useDrive)
                 {
                     x = saturate (x);
@@ -747,12 +785,13 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
                 for (auto& a : sp.loopAp) y = a.tick (y, springA);
                 out[c] = y;
                 sp.lpX = y + xoverA * (sp.lpX - y);
-                const float gLo = sp.gLow + fz * (1.0f - sp.gLow), gMi = sp.gMid + fz * (1.0f - sp.gMid), hk = sp.hiKeep + fz * (1.0f - sp.hiKeep);
+                const float gLo = sp.gLow + hw * (holdT - sp.gLow), gMi = sp.gMid + hw * (holdT - sp.gMid), hk = sp.hiKeep + hw * (1.0f - sp.hiKeep);
                 y = gLo * sp.lpX + gMi * (y - sp.lpX);
                 sp.lpD = y + dampA * (sp.lpD - y);
                 y = sp.lpD + hk * (y - sp.lpD);
                 sp.lpS = y + springLpA * (sp.lpS - y);
                 y = sp.lpS;
+                if (useBh) y = softClip (y * bhK) * (1.0f / bhK);
                 if (useDrive)
                 {
                     y = saturate (y);
@@ -807,6 +846,18 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
             wl = std::round (lp * q) * qi;
             eraOut[1].tick (wr, lp, hp);
             wr = std::round (lp * q) * qi;
+        }
+        if (useBell)
+        {
+            wl = bell[0].tick (wl);
+            wr = bell[1].tick (wr);
+        }
+        if (useTilt)
+        {
+            tiltLp[0] = wl + tiltA * (tiltLp[0] - wl);
+            tiltLp[1] = wr + tiltA * (tiltLp[1] - wr);
+            wl = tiltLp[0] * tiltLo + (wl - tiltLp[0]) * tiltHi;
+            wr = tiltLp[1] * tiltLo + (wr - tiltLp[1]) * tiltHi;
         }
         if (useLo)
         {
