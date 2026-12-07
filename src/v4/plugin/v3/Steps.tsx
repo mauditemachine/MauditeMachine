@@ -30,6 +30,7 @@ import { rytmLock } from '../../state/rytmLock';
 import { stepMenu } from '../../state/stepMenu';
 import { activeTrack } from '../../state/trk';
 import { voices } from '../../state/voices';
+import { trackSoundName } from '../../scene/screen/dt2';
 import { DT_GESTURE } from '../../theme';
 import { extHead } from '../head';
 import { meters } from '../meters';
@@ -382,7 +383,40 @@ export const Steps: React.FC<{ lay?: RowLay }> = ({ lay = V3_ROW }) => {
           >
             <div className="no">{String(i + 1).padStart(2, '0')}</div>
             <div className="n">{TRACK_NAMES[i]}</div>
-            <div className={`m${muted ? ' on' : sol ? ' solo' : ''}`} />
+            {lay.faceB ? (
+              <>
+                {/* 2026-12-06 (Mika : "BD SD etc peuvent etre plus gros avec quelque chose en plus") : le son de la piste, M et S */}
+                <div className="snd">{trackSoundName(k)}</div>
+                <div
+                  className={`ms mm${muted ? ' mon' : ''}`}
+                  role="button"
+                  aria-label={`Mute ${TRACK_NAMES[i]}`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    trackMuteFlip(k);
+                  }}
+                >
+                  M
+                </div>
+                <div
+                  className={`ms ss${sol ? ' son' : ''}`}
+                  role="button"
+                  aria-label={`Solo ${TRACK_NAMES[i]}`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    voices.toggleSolo(k);
+                  }}
+                >
+                  S
+                </div>
+              </>
+            ) : (
+              <div className={`m${muted ? ' on' : sol ? ' solo' : ''}`} />
+            )}
             <div className="vu">
               <b
                 ref={(el) => {

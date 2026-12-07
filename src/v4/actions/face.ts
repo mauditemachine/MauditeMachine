@@ -1136,14 +1136,3 @@ export function dt2FaceSync(stage: Stage): () => void {
   };
 }
 
-/**
- * Une ligne de la liste FCT du plugin (2026-12-06, state/fctMenu.ts) : la fonction de la touche id, comme FUNC tapee une fois
- * pendant que FUNC est tenue (la tape de la touche par le chemin de toujours).
- */
-export function fctRun(id: Dt2ButtonId): void {
-  if (!DT2_FACE) return;
-  // FUNC tenue le temps de la tape (jamais gardee apres : son lacher a t < 0 la relache)
-  func.down('fct', performance.now());
-  faceKeyTap(id, stageNowFace());
-  func.up('fct', -1);
-}

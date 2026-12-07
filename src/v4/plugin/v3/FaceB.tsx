@@ -38,12 +38,12 @@ const PLATE = {
   height: TRIGS.h * U - 4.5,
 };
 const ROW_B: RowLay = {
-  x0: 232,
+  x0: 58,
   x1: 1552,
-  chipY: 698,
-  chipH: 40,
-  stepY: 750,
-  stepH: 124,
+  chipY: 696,
+  chipH: 70,
+  stepY: 776,
+  stepH: 100,
   brY: 884,
   noteY: 920,
   faceB: true,

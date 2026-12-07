@@ -435,10 +435,16 @@ const keyRect = (cls: Dt2KeyClass, cx: number, cy: number): FpRect => ({ x: cx -
 // 2026-12-06 (Mika : "YES et NO ne servent strictement a rien puisque nous sommes a la souris", "le metronome on s'en fout",
 // "je veux ouvrir le panneau OPEN a la place des boutons YES et NO") : ni YES, ni NO, ni TEMPO ; les quatre touches qui
 // restent et OPEN s'etalent sur la rangee, OPEN a la place de YES
-export const PLUGIN_GONE: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(IN_PLUGIN ? ['kbd', 'ptnpage', 'tempo', 'yes', 'no'] : []);
-const ROW5 = (i: number): { cx: number; cy: number } => ({ cx: 42.5 + (i * (148 - 42.5)) / 4, cy: 82.5 });
+// 2026-12-06 (le soir, Mika : "j'avais dit plus le bouton Function ; Mute et Solo place-les a droite de Stop et etale le seq
+// a gauche") : plus de FUNC (Maj au clavier la tient encore) ; MUTE et SOLO en petites touches a droite de STOP, le transport
+// decale a gauche sous l'ecran ; le cadre des pas prend la colonne gauche
+export const PLUGIN_GONE: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(IN_PLUGIN ? ['kbd', 'ptnpage', 'tempo', 'yes', 'no', 'func'] : []);
+const PLUGIN_KEY_CLS: Partial<Record<Dt2ButtonId, Dt2KeyClass>> = IN_PLUGIN ? { mute: 'P', solo: 'P' } : {};
+// 2026-12-06 (la suite, Mika : "le OPEN tu pourrais le placer en dessous de l'ecran avec les autres boutons, le logotype peut
+// prendre la place de OPEN, et le crossfader peut remonter") : les cinq touches sous l'ecran, de 42.5 a 132.5
+const ROW5 = (i: number): { cx: number; cy: number } => ({ cx: 42.5 + (i * (132.5 - 42.5)) / 4, cy: 82.5 });
 const PLUGIN_KEY_AT: Partial<Record<Dt2ButtonId, { cx: number; cy: number }>> = IN_PLUGIN
-  ? { trk: { cx: 19, cy: 82.5 }, ptn: { cx: 19, cy: 99.5 }, mute: { cx: 19, cy: 120.5 }, solo: { cx: 19, cy: 142.5 }, preset: ROW5(0), random: ROW5(1), settings: ROW5(2), sounds: ROW5(3), open: ROW5(4) }
+  ? { trk: { cx: 19, cy: 82.5 }, ptn: { cx: 19, cy: 99.5 }, rec: { cx: 48.5, cy: 99.5 }, play: { cx: 77, cy: 99.5 }, stop: { cx: 105.5, cy: 99.5 }, mute: { cx: 126, cy: 99.5 }, solo: { cx: 140, cy: 99.5 }, preset: ROW5(0), random: ROW5(1), settings: ROW5(2), sounds: ROW5(3), open: ROW5(4) }
   : {};
 
 /** Les 27 touches dans l'ordre de lecture de la face (celui de DT2_BUTTONS, l'ordre de tabulation des jumeaux en derive). */
@@ -454,15 +460,12 @@ const PLUGIN_KEY_WORDS: Partial<Record<Dt2ButtonId, { legend: string; func: stri
       ptn: { legend: 'PTN', func: '', title: 'Pattern (PTN): the 16 patterns on the steps' },
       // 2026-11-19 (Mika : "appelle le LFO sur la machine, pas MOD") : la page des deux LFO (2/2 : VAR) ; sa fonction, MIXER
       mod: { legend: 'LFO', func: 'MIXER', title: 'LFO: the two LFOs of the track (LFO 2/2: VAR)' },
-      // 2026-12-06 (Mika : "le bouton function je l'aime pas ... mets-le dans un bouton FCT") : une touche sobre, la liste des
-      // fonctions (state/fctMenu.ts)
-      func: { legend: 'FCT', func: '', title: 'FCT: the second functions of the keys, in a list' },
     }
   : {};
 const DT2_KEYS: readonly Dt2Key[] = DT2_BUTTONS.filter((b) => !PLUGIN_GONE.has(b.id)).map((b) => ({
   id: b.id,
-  cls: b.cls,
-  rect: keyRect(b.cls, PLUGIN_KEY_AT[b.id]?.cx ?? b.cx, PLUGIN_KEY_AT[b.id]?.cy ?? b.cy),
+  cls: PLUGIN_KEY_CLS[b.id] ?? b.cls,
+  rect: keyRect(PLUGIN_KEY_CLS[b.id] ?? b.cls, PLUGIN_KEY_AT[b.id]?.cx ?? b.cx, PLUGIN_KEY_AT[b.id]?.cy ?? b.cy),
   legend: PLUGIN_KEY_WORDS[b.id]?.legend ?? b.legend,
   ...(DT2_KEY_MORE[b.id].marks ? { marks: DT2_KEY_MORE[b.id].marks } : {}),
   ...((PLUGIN_KEY_WORDS[b.id]?.func ?? b.func) ? { alt: PLUGIN_KEY_WORDS[b.id]?.func ?? b.func } : {}),
@@ -560,10 +563,10 @@ export const DT2_FACEPLATE = {
   // Le plugin (2026-11-09, Mika : "a la place des fleches je veux le crossfade A et B comme Octatrack") : la ou la DT2 a ses
   // fleches, dans leur cadre (frames, xfade), le logo M au-dessus
   scenes: {
-    a: { rect: IN_PLUGIN ? { x: 160, y: 93, w: 10, h: 11 } : { x: 193, y: 94, w: 10, h: 11 }, letter: 'A', title: 'Scene A', hotspot: 'scene-a', phase: 1 } as FpScene,
-    b: { rect: IN_PLUGIN ? { x: 237, y: 93, w: 10, h: 11 } : { x: 240, y: 94, w: 10, h: 11 }, letter: 'B', title: 'Scene B', hotspot: 'scene-b', phase: 1 } as FpScene,
+    a: { rect: IN_PLUGIN ? { x: 160, y: 83, w: 14, h: 14 } : { x: 193, y: 94, w: 10, h: 11 }, letter: 'A', title: 'Scene A', hotspot: 'scene-a', phase: 1 } as FpScene,
+    b: { rect: IN_PLUGIN ? { x: 233, y: 83, w: 14, h: 14 } : { x: 240, y: 94, w: 10, h: 11 }, letter: 'B', title: 'Scene B', hotspot: 'scene-b', phase: 1 } as FpScene,
     legend: { cap: 2.8, w: 5.5 },
-    xfade: { x0: IN_PLUGIN ? 174 : 206, x1: IN_PLUGIN ? 233 : 237, y: IN_PLUGIN ? 98.5 : 99.5, slot: 2.4, cap: { w: 7.6, h: 11, z: 7 }, title: 'Crossfader, scene A to scene B', hotspot: 'xfade' },
+    xfade: { x0: IN_PLUGIN ? 178 : 206, x1: IN_PLUGIN ? 229 : 237, y: IN_PLUGIN ? 90 : 99.5, slot: IN_PLUGIN ? 3 : 2.4, cap: IN_PLUGIN ? { w: 9.5, h: 14, z: 7 } : { w: 7.6, h: 11, z: 7 }, title: 'Crossfader, scene A to scene B', hotspot: 'xfade' },
   },
   steps: {
     w: 22,
@@ -592,7 +595,7 @@ export const DT2_FACEPLATE = {
     // Le plugin (2026-11-09) : le cadre des touches de page descend de 1.5 pour leurs fonctions imprimees dessous
     { id: 'pages', rect: { x: 142, y: 60, w: 108, h: IN_PLUGIN ? 16 : 14.5 }, r: 2, members: ['btn-trig', 'btn-src', 'btn-fltr', 'btn-amp', 'btn-fx', 'btn-mod'] },
     ...(IN_PLUGIN ? [{ id: 'xfade', rect: { x: 157, y: 77, w: 93, h: 30.5 }, r: 2, members: ['scene-a', 'xfade', 'scene-b'] }] : []),
-    { id: 'trigs', rect: { x: 34, y: 109.5, w: 216, h: 44.5 }, r: 2, members: [...Array.from({ length: 16 }, (_, i) => `step-${i + 1}`), 'trackmute'] },
+    { id: 'trigs', rect: IN_PLUGIN ? { x: 6, y: 109.5, w: 244, h: 44.5 } : { x: 34, y: 109.5, w: 216, h: 44.5 }, r: 2, members: [...Array.from({ length: 16 }, (_, i) => `step-${i + 1}`), 'trackmute'] },
   ] as readonly { id: string; rect: FpRect; r: number; members: readonly string[] }[],
   silk: {
     /**

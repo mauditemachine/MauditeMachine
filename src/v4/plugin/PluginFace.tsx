@@ -9,7 +9,6 @@
  * de saisie (HitLayer), les jumeaux (Twins), l'ecran accessible (Lcd), le dialogue des noms de presets.
  */
 
-import { FctMenu } from './v3/FctMenu';
 import { FLAGS } from '../state/flags';
 import React, { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ErrorInfo } from 'react';
 import '../v4.css';
@@ -174,7 +173,6 @@ const PluginFace: React.FC = () => {
         </div>
         <Boundary onError={onError}>
           <FaceRow k={z.k} />
-          <FctMenu k={z.k} />
         </Boundary>
         <Boundary onError={onError}>
           <ScreenMouse stage={stage} />
