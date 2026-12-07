@@ -30,8 +30,15 @@ const SpaceDef kSpaces[] = {
     { 16.0f, 40.0f, 85.0f, 0.60f, 1.00f, 0.16f, 1.0f, 0.24f },  // HALL
     { 28.0f, 68.0f, 130.0f, 0.50f, 1.00f, 0.14f, 1.0f, 0.20f }, // CATHEDRAL
     { 38.0f, 90.0f, 110.0f, 0.30f, 1.10f, 0.20f, 2.6f, 0.30f }, // CLOUD
+    { 30.0f, 52.0f, 0.0f, 0.00f, 0.90f, 0.15f, 0.35f, 0.40f },  // SPRING (lo / hi : la boucle du ressort)
+    { 16.0f, 40.0f, 0.0f, 0.00f, 1.00f, 0.16f, 0.6f, 0.50f },   // REVERSE (n'utilise pas le reseau)
 };
-const SpaceDef& def (int space) { return kSpaces[jlimit (0, 5, space)]; }
+const SpaceDef& def (int space) { return kSpaces[jlimit (0, 7, space)]; }
+// le ressort : coupure de la dispersion (Hz), filtre de la boucle (Hz), coefficient des passe-tout
+constexpr float kSpringChirp = 4300.0f, kSpringLp = 4800.0f, kSpringAp = 0.62f;
+int springM (double fs) { return jlimit (2, 60, (int) std::lround (fs / (2.0 * kSpringChirp))); }
+// le retard de groupe aux basses frequences des passe-tout de la boucle (echantillons)
+float springApDelay (double fs) { return (float) Engine::kSpLoopAp * (float) springM (fs) * (1.0f - kSpringAp) / (1.0f + kSpringAp); }
 const float kRatio[Engine::N] = { 1.000f, 1.151f, 1.297f, 1.459f, 1.613f, 1.789f, 1.953f, 2.137f };
 const float kInjSign[Engine::N] = { 1, 1, -1, 1, 1, -1, -1, -1 };
 const float kOutL[Engine::N] = { 1, -1, 1, -1, 1, -1, 1, -1 };
@@ -113,9 +120,34 @@ void Engine::earlyTaps (int space, float size01, std::vector<EarlyTap>& out)
     for (auto& e : out) e.gain *= norm;
 }
 
+float Engine::syncedDecay (int div, double bpm)
+{
+    return jlimit (0.1f, kMaxDecay, (float) (decayDivBars (div) * 4.0 * 60.0 / jlimit (20.0, 400.0, bpm)));
+}
+
+float Engine::springMs (float size01)
+{
+    const auto& d = def (kSpring);
+    return d.lo + (d.hi - d.lo) * jlimit (0.0f, 1.0f, size01);
+}
+
 float Engine::decayAt (const Snapshot& s, float f, double fs)
 {
     const auto& d = def (s.space);
+    if (s.space == kReverse) return jlimit (0.1f, kMaxReverse, s.decay);
+    if (s.space == kSpring)
+    {
+        const float Ltot = springMs (s.size * 0.01f) * 1.065f * 0.001f * (float) fs + springApDelay (fs);
+        const auto g = loopGains (Ltot, fs, s.decay, s.bassmult, d.hiRatio);
+        const float aX = onePoleA (s.xover, fs), aD = onePoleA (s.damp, fs), aS = onePoleA (kSpringLp, fs);
+        const std::complex<float> z = std::polar (1.0f, MathConstants<float>::twoPi * jlimit (5.0f, (float) fs * 0.49f, f) / (float) fs);
+        const auto lpX = (1.0f - aX) / (1.0f - aX / z);
+        const auto lpD = (1.0f - aD) / (1.0f - aD / z);
+        const auto lpS = (1.0f - aS) / (1.0f - aS / z);
+        const auto y = (g.gLow * lpX + g.gMid * (1.0f - lpX)) * (lpD + g.hiKeep * (1.0f - lpD)) * lpS;
+        const float mag = jlimit (1.0e-6f, 0.99999f, std::abs (y));
+        return jmin (60.0f, -3.0f * Ltot / ((float) fs * std::log10 (mag)));
+    }
     const auto ms = lineMs (s.space, s.size * 0.01f);
     const float Lmean = 0.5f * (ms[3] + ms[4]) + 0.5f * (apMs (s.space, 3) + apMs (s.space, 4));
     const float Ltot = Lmean * 0.001f * (float) fs;
@@ -154,6 +186,20 @@ void Engine::prepare (double sampleRate, int)
         for (auto& a : inAp[c]) a.b.assign ((size_t) inMax, 0.0f);
         for (auto& a : bloomAp[c]) a.b.assign ((size_t) blMax, 0.0f);
     }
+    spSize = nextPowerOfTwo ((int) std::ceil (fs * 0.075));
+    spMask = spSize - 1;
+    rSize = nextPowerOfTwo ((int) std::ceil (fs * (kMaxReverse + 0.1f)));
+    rMask = rSize - 1;
+    const int rApMax = (int) std::ceil (fs * 0.03);
+    for (int c = 0; c < 2; ++c)
+    {
+        spring[c].buf.assign ((size_t) spSize, 0.0f);
+        const int m = springM (fs);
+        for (auto& a : spring[c].inAp) a.m = m;
+        for (auto& a : spring[c].loopAp) a.m = m;
+        rev[c].assign ((size_t) rSize, 0.0f);
+        for (auto& a : revAp[c]) a.b.assign ((size_t) rApMax, 0.0f);
+    }
     shWin = (int) (fs * 0.08);
     shMask = nextPowerOfTwo ((int) (fs * 0.2)) - 1;
     shBuf.assign ((size_t) shMask + 1, 0.0f);
@@ -179,6 +225,7 @@ void Engine::reset()
         eraIn[c].clear();
         eraOut[c].clear();
     }
+    clearModes();
     std::fill (shBuf.begin(), shBuf.end(), 0.0f);
     shHp.clear();
     shPos = 0;
@@ -201,6 +248,28 @@ void Engine::reset()
     pendingSpace = -1;
 }
 
+// Vide le ressort et l'inversion (et les lignes du reseau) : au changement d'espace, sous le fondu
+void Engine::clearModes()
+{
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& sp = spring[c];
+        std::fill (sp.buf.begin(), sp.buf.end(), 0.0f);
+        for (auto& a : sp.inAp) a.clear();
+        for (auto& a : sp.loopAp) a.clear();
+        sp.lpX = sp.lpD = sp.lpS = sp.dc = sp.dcX = 0;
+        std::fill (rev[c].begin(), rev[c].end(), 0.0f);
+        for (auto& a : revAp[c]) a.clear();
+    }
+    lineDc.fill (0.0f);
+    spW = rW = 0;
+}
+
+inline float Engine::saturate (float x) const
+{
+    return (softClip (x * drvPre + drvBias) - drvBias0) * drvPost;
+}
+
 // Refait ce qui depend des reglages, seulement quand ils bougent
 void Engine::configure (const Snapshot& s)
 {
@@ -211,8 +280,20 @@ void Engine::configure (const Snapshot& s)
     // l'espace : fondu du wet, puis les passe-tout et les reflexions changent (sous le fondu)
     if (curSpace < 0 || (pendingSpace >= 0 && spaceFade <= 0.0f))
     {
-        curSpace = curSpace < 0 ? s.space : pendingSpace;
+        const bool firstTime = curSpace < 0;
+        curSpace = curSpace < 0 ? jlimit (0, 7, s.space) : pendingSpace;
         pendingSpace = -1;
+        if (! firstTime)
+        {
+            clearModes();
+            for (auto& l : line)
+            {
+                std::fill (l.buf.begin(), l.buf.end(), 0.0f);
+                l.ap.clear();
+                l.lpX = l.lpD = 0;
+            }
+        }
+        curRevLen = -1;
         const auto& d = def (curSpace);
         for (int i = 0; i < N; ++i)
         {
@@ -233,8 +314,8 @@ void Engine::configure (const Snapshot& s)
         curDepth = -1;
         gains = true;
     }
-    else if (s.space != curSpace && pendingSpace != s.space)
-        pendingSpace = s.space;
+    else if (jlimit (0, 7, s.space) != curSpace && pendingSpace != jlimit (0, 7, s.space))
+        pendingSpace = jlimit (0, 7, s.space);
 
     const auto& d = def (curSpace);
     if (std::abs (size01 - curSize) > 1.0e-4f)
@@ -247,6 +328,11 @@ void Engine::configure (const Snapshot& s)
             auto& l = line[(size_t) i];
             l.lenT = ms[(size_t) i] * 0.001f * sr;
             if (first) l.len = l.lenT;
+        }
+        for (int c = 0; c < 2; ++c)
+        {
+            spring[c].lenT = springMs (size01) * (c == 0 ? 1.0f : 1.13f) * 0.001f * sr;
+            if (first) spring[c].len = jmin ((float) (spSize - 8), spring[c].lenT);
         }
         std::vector<EarlyTap> taps;
         earlyTaps (curSpace, size01, taps);
@@ -287,6 +373,63 @@ void Engine::configure (const Snapshot& s)
             l.gMid = g.gMid;
             l.hiKeep = g.hiKeep;
         }
+        const auto& sd = def (kSpring);
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& sp = spring[c];
+            const auto g = loopGains (sp.lenT + springApDelay (fs), fs, s.decay, s.bassmult, sd.hiRatio);
+            sp.gLow = g.gLow;
+            sp.gMid = g.gMid;
+            sp.hiKeep = g.hiKeep;
+        }
+        springLpA = onePoleA (kSpringLp, fs);
+    }
+    // l'inversion : 64 echos par cote qui montent jusqu'a la longueur (DECAY), puis plus rien
+    if (curSpace == kReverse)
+    {
+        const float revLen = jlimit (0.1f, kMaxReverse, s.decay);
+        if (std::abs (revLen - curRevLen) > 0.004f * jmax (0.1f, curRevLen))
+        {
+            curRevLen = revLen;
+            const float Ls = revLen * sr;
+            for (int c = 0; c < 2; ++c)
+            {
+                Random r (77 + c * 13);
+                float sum = 0;
+                for (int k = 0; k < kRevTaps; ++k)
+                {
+                    const float u = jlimit (0.002f, 1.0f, ((float) k + 0.5f + (r.nextFloat() - 0.5f) * 0.8f) / (float) kRevTaps);
+                    revIdx[c][(size_t) k] = jlimit (1, rSize - 4, (int) (u * Ls));
+                    const float gg = std::pow (u, 1.6f) * (r.nextBool() ? 1.0f : -1.0f);
+                    revGain[c][(size_t) k] = gg;
+                    sum += gg * gg;
+                }
+                const float norm = 0.9f / std::sqrt (jmax (1.0e-6f, sum));
+                for (auto& gg : revGain[c]) gg *= norm;
+                static const float apL[2][3] = { { 9.1f, 14.3f, 22.7f }, { 10.3f, 15.9f, 24.1f } };
+                for (int k = 0; k < 3; ++k)
+                {
+                    auto& a = revAp[c][(size_t) k];
+                    a.len = jlimit (1, (int) a.b.size(), (int) (apL[c][k] * 0.001f * sr));
+                    if (a.pos >= a.len) a.pos = 0;
+                }
+            }
+        }
+    }
+    // DRIVE : la saturation dans la boucle (BANDE : symetrique ; LAMPE : asymetrique, harmoniques paires)
+    if (s.drive != curDrive || s.drivetype != curDriveType)
+    {
+        curDrive = s.drive;
+        curDriveType = s.drivetype;
+        const float d = jlimit (0.0f, 1.0f, s.drive * 0.01f);
+        useDrive = d > 0.001f;
+        drvPre = 1.0f + 11.0f * std::pow (d, 1.4f);
+        drvBias = s.drivetype == 1 ? 0.45f * d : 0.0f;
+        drvBias0 = softClip (drvBias);
+        const float e = 1.0e-3f;
+        const float slope = (softClip (drvBias + e) - softClip (drvBias - e)) / (2 * e);
+        drvPost = 1.0f / (drvPre * jmax (0.05f, slope));
+        dcA = onePoleA (8.0f, fs);
     }
     if (s.diffusion != curDiff)
     {
@@ -317,6 +460,12 @@ void Engine::configure (const Snapshot& s)
     }
     if (s.era != curEra)
     {
+        for (int c = 0; c < 2; ++c)
+        {
+            const float a = MathConstants<float>::twoPi * (0.9f + 0.37f * (float) c) / sr;
+            spring[c].cr = std::cos (a);
+            spring[c].sr = std::sin (a);
+        }
         curEra = s.era;
         const float fc = s.era == 1 ? 13000.0f : 9500.0f;
         for (int c = 0; c < 2; ++c)
@@ -421,6 +570,11 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
     const float inStep = (inTarget - inG) * inv, outStep = (outTarget - outG) * inv;
     const float dryStep = (dryTarget - dryG) * inv, wetStep = (wetTarget - wetG) * inv, shimStep = (shimTarget - shimG) * inv;
     const bool useShim = shimG > 1.0e-4f || shimTarget > 1.0e-4f;
+    const int mode = curSpace == kSpring ? 1 : curSpace == kReverse ? 2 : 0;
+    const bool tube = s.drivetype == 1;
+    const float spMod = s.moddepth * 0.01f * 0.00035f * sr;
+    const float spInj = 0.5f, spOut = 0.8f, revOut = 1.0f;
+    const float rotC = 0.9393727f, rotS = 0.3428978f; // le couplage des deux ressorts (rotation, sans perte)
 
     float inPk = 0, wetPk = 0, grMax = 0;
     float o[N], v[N];
@@ -521,46 +675,128 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
             p[1] += sh;
         }
 
-        // --- le reseau : lecture modulee, passe-tout, decroissance par bandes, Hadamard ---
-        for (int k = 0; k < N; ++k)
-        {
-            auto& l = line[(size_t) k];
-            l.len += lenK * (l.lenT - l.len);
-            const float c0 = l.c * l.cr - l.s * l.sr, s0 = l.s * l.cr + l.c * l.sr;
-            l.c = c0;
-            l.s = s0;
-            const float d = jlimit (2.0f, (float) (lSize - 4), l.len + modDepth * (1.0f + s0));
-            const float pos = (float) w - d;
-            const float fl = std::floor (pos);
-            const int ii = (int) fl;
-            const float t = pos - fl;
-            const float x0 = l.buf[(size_t) (ii & lMask)], x1 = l.buf[(size_t) ((ii + 1) & lMask)];
-            float x = l.ap.tick (x0 + t * (x1 - x0), apG);
-            o[k] = x;
-            // la decroissance : sous CROSSOVER, au milieu, au-dessus de HIGH DAMP ; FREEZE ramene tout a 1
-            l.lpX = x + xoverA * (l.lpX - x);
-            const float gLo = l.gLow + fz * (1.0f - l.gLow), gMi = l.gMid + fz * (1.0f - l.gMid), hk = l.hiKeep + fz * (1.0f - l.hiKeep);
-            x = gLo * l.lpX + gMi * (x - l.lpX);
-            l.lpD = x + dampA * (l.lpD - x);
-            v[k] = l.lpD + hk * (x - l.lpD);
-        }
-        hadamard8 (v);
-        for (int k = 0; k < N; ++k)
-        {
-            auto& l = line[(size_t) k];
-            l.buf[(size_t) w] = flush (v[k] + kInjSign[k] * p[k & 1] * injG);
-        }
-        w = (w + 1) & lMask;
-
-        // --- la sortie ---
         float wl = 0, wr = 0;
-        for (int k = 0; k < N; ++k)
+        if (mode == 0)
         {
-            wl += kOutL[k] * o[k];
-            wr += kOutR[k] * o[k];
+            // --- le reseau : lecture modulee, passe-tout, decroissance par bandes, Hadamard ---
+            for (int k = 0; k < N; ++k)
+            {
+                auto& l = line[(size_t) k];
+                l.len += lenK * (l.lenT - l.len);
+                const float c0 = l.c * l.cr - l.s * l.sr, s0 = l.s * l.cr + l.c * l.sr;
+                l.c = c0;
+                l.s = s0;
+                const float d = jlimit (2.0f, (float) (lSize - 4), l.len + modDepth * (1.0f + s0));
+                const float pos = (float) w - d;
+                const float fl = std::floor (pos);
+                const int ii = (int) fl;
+                const float t = pos - fl;
+                const float x0 = l.buf[(size_t) (ii & lMask)], x1 = l.buf[(size_t) ((ii + 1) & lMask)];
+                float x = l.ap.tick (x0 + t * (x1 - x0), apG);
+                o[k] = x;
+                // la decroissance : sous CROSSOVER, au milieu, au-dessus de HIGH DAMP ; FREEZE ramene tout a 1
+                l.lpX = x + xoverA * (l.lpX - x);
+                const float gLo = l.gLow + fz * (1.0f - l.gLow), gMi = l.gMid + fz * (1.0f - l.gMid), hk = l.hiKeep + fz * (1.0f - l.hiKeep);
+                x = gLo * l.lpX + gMi * (x - l.lpX);
+                l.lpD = x + dampA * (l.lpD - x);
+                x = l.lpD + hk * (x - l.lpD);
+                if (useDrive)
+                {
+                    x = saturate (x);
+                    if (tube)
+                    {
+                        lineDc[(size_t) k] = x + dcA * (lineDc[(size_t) k] - x);
+                        x -= lineDc[(size_t) k];
+                    }
+                }
+                v[k] = x;
+            }
+            hadamard8 (v);
+            for (int k = 0; k < N; ++k)
+            {
+                auto& l = line[(size_t) k];
+                l.buf[(size_t) w] = flush (v[k] + kInjSign[k] * p[k & 1] * injG);
+            }
+            w = (w + 1) & lMask;
+            for (int k = 0; k < N; ++k)
+            {
+                wl += kOutL[k] * o[k];
+                wr += kOutR[k] * o[k];
+            }
+            wl *= lateG * 0.35355339f;
+            wr *= lateG * 0.35355339f;
         }
-        wl *= lateG * 0.35355339f;
-        wr *= lateG * 0.35355339f;
+        else if (mode == 1)
+        {
+            // --- le ressort : la dispersion a l'entree, puis une boucle par cote (dispersion, bandes, filtre) ---
+            float fb[2], inS[2], out[2];
+            for (int c = 0; c < 2; ++c)
+            {
+                auto& sp = spring[c];
+                sp.len += lenK * (sp.lenT - sp.len);
+                const float c0 = sp.c * sp.cr - sp.s * sp.sr, s0 = sp.s * sp.cr + sp.c * sp.sr;
+                sp.c = c0;
+                sp.s = s0;
+                const float d = jlimit (2.0f, (float) (spSize - 4), sp.len + spMod * (1.0f + s0));
+                const float pos = (float) spW - d;
+                const float fl = std::floor (pos);
+                const int ii = (int) fl;
+                const float t = pos - fl;
+                const float x0 = sp.buf[(size_t) (ii & spMask)], x1 = sp.buf[(size_t) ((ii + 1) & spMask)];
+                float y = x0 + t * (x1 - x0);
+                for (auto& a : sp.loopAp) y = a.tick (y, springA);
+                out[c] = y;
+                sp.lpX = y + xoverA * (sp.lpX - y);
+                const float gLo = sp.gLow + fz * (1.0f - sp.gLow), gMi = sp.gMid + fz * (1.0f - sp.gMid), hk = sp.hiKeep + fz * (1.0f - sp.hiKeep);
+                y = gLo * sp.lpX + gMi * (y - sp.lpX);
+                sp.lpD = y + dampA * (sp.lpD - y);
+                y = sp.lpD + hk * (y - sp.lpD);
+                sp.lpS = y + springLpA * (sp.lpS - y);
+                y = sp.lpS;
+                if (useDrive)
+                {
+                    y = saturate (y);
+                    if (tube)
+                    {
+                        sp.dc = y + dcA * (sp.dc - y);
+                        y -= sp.dc;
+                    }
+                }
+                fb[c] = y;
+                float x = p[c];
+                for (auto& a : sp.inAp) x = a.tick (x, springA);
+                inS[c] = x;
+            }
+            spring[0].buf[(size_t) spW] = flush (inS[0] * spInj + rotC * fb[0] + rotS * fb[1]);
+            spring[1].buf[(size_t) spW] = flush (inS[1] * spInj - rotS * fb[0] + rotC * fb[1]);
+            spW = (spW + 1) & spMask;
+            wl = out[0] * spOut;
+            wr = out[1] * spOut;
+        }
+        else
+        {
+            // --- l'inversion : les echos montent jusqu'a la fin de la queue, puis coupent ---
+            float out[2];
+            for (int c = 0; c < 2; ++c)
+            {
+                float* b = rev[c].data();
+                b[rW] = p[c];
+                float y = 0;
+                const auto& idx = revIdx[c];
+                const auto& gg = revGain[c];
+                for (int k = 0; k < kRevTaps; ++k) y += gg[(size_t) k] * b[(rW - idx[(size_t) k]) & rMask];
+                for (auto& a : revAp[c]) y = a.tick (y, 0.6f);
+                out[c] = y * revOut;
+            }
+            rW = (rW + 1) & rMask;
+            wl = out[0];
+            wr = out[1];
+            if (useDrive)
+            {
+                wl = saturate (wl);
+                wr = saturate (wr);
+            }
+        }
         lastMono = 0.5f * (wl + wr);
         wl += er[0];
         wr += er[1];

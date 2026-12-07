@@ -32,6 +32,10 @@ struct Snapshot
     float duck = 0, duckrel = 300, gate = 0;
     float in = 0, mix = 30, width = 100, out = 0;
     bool wetonly = false;
+    float drive = 0;
+    int drivetype = 0;
+    bool decaysync = false;
+    int decaydiv = 2;
     double bpm = 120;
 };
 
@@ -65,6 +69,7 @@ class Engine
 {
 public:
     static constexpr int N = 8;
+    static constexpr int kSpInAp = 18, kSpLoopAp = 10, kRevTaps = 64;
 
     void prepare (double sampleRate, int maxBlock);
     void reset();
@@ -78,6 +83,10 @@ public:
     static std::array<float, N> lineMs (int space, float size01);
     // le temps de decroissance (RT60, s) a la frequence f (Hz)
     static float decayAt (const Snapshot& s, float f, double fs = 48000.0);
+    // DECAY cale sur le tempo (s) : la valeur a donner a Snapshot::decay
+    static float syncedDecay (int div, double bpm);
+    // le ressort : la longueur de sa boucle (ms) pour une taille
+    static float springMs (float size01);
     // les reflexions precoces d'un espace (temps reels en ms pour cette taille, gains avant EARLY)
     static void earlyTaps (int space, float size01, std::vector<EarlyTap>& out);
 
@@ -127,10 +136,52 @@ private:
         float c = 1, s = 0, cr = 1, sr = 0; // l'oscillateur (rotation)
     };
 
+    // Un passe-tout etire (z^-M) : la dispersion du ressort (les "chirps")
+    struct StretchAp
+    {
+        std::array<float, 64> b {};
+        int m = 6, pos = 0;
+        inline float tick (float x, float a)
+        {
+            const float d = b[(size_t) pos];
+            const float v = x - a * d;
+            b[(size_t) pos] = v;
+            if (++pos >= m) pos = 0;
+            return a * v + d;
+        }
+        void clear() { b.fill (0.0f); pos = 0; }
+    };
+    struct Spring
+    {
+        std::vector<float> buf;
+        float len = 1000, lenT = 1000;
+        std::array<StretchAp, kSpInAp> inAp;
+        std::array<StretchAp, kSpLoopAp> loopAp;
+        float lpX = 0, lpD = 0, lpS = 0, dc = 0, dcX = 0;
+        float gLow = 0.9f, gMid = 0.9f, hiKeep = 0.5f;
+        float c = 1, s = 0, cr = 1, sr = 0;
+    };
+    inline float saturate (float x) const;
+
     void configure (const Snapshot& s);
+    void clearModes();
     inline float shiftPitch (float x, float ratio);
 
     std::array<Line, N> line;
+    std::array<float, N> lineDc {};
+    Spring spring[2];
+    int spSize = 1, spMask = 0, spW = 0;
+    float springA = 0.6f, springLpA = 0;
+    std::vector<float> rev[2];
+    int rSize = 1, rMask = 0, rW = 0;
+    std::array<int, kRevTaps> revIdx[2];
+    std::array<float, kRevTaps> revGain[2];
+    std::array<Allpass, 3> revAp[2];
+    float curRevLen = -1;
+    float drvPre = 1, drvPost = 1, drvBias = 0, drvBias0 = 0, dcA = 0;
+    bool useDrive = false;
+    int curDriveType = -1;
+    float curDrive = -1;
     int lSize = 1, lMask = 0, w = 0;
     std::vector<float> pre[2];
     int pSize = 1, pMask = 0, pw = 0;

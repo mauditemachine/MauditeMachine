@@ -25,6 +25,7 @@ MMVerbProcessor::MMVerbProcessor()
     rp.highcut = P_ ("highcut"); rp.moddepth = P_ ("moddepth"); rp.modrate = P_ ("modrate"); rp.shimmer = P_ ("shimmer");
     rp.shimpitch = P_ ("shimpitch"); rp.freeze = P_ ("freeze"); rp.duck = P_ ("duck"); rp.duckrel = P_ ("duckrel"); rp.gate = P_ ("gate");
     rp.in = P_ ("in"); rp.mix = P_ ("mix"); rp.width = P_ ("width"); rp.out = P_ ("out"); rp.wetonly = P_ ("wetonly");
+    rp.drive = P_ ("drive"); rp.drivetype = P_ ("drivetype"); rp.decaysync = P_ ("decaysync"); rp.decaydiv = P_ ("decaydiv");
 }
 
 float MMVerbProcessor::get (const String& pid) const
@@ -79,7 +80,12 @@ void MMVerbProcessor::fillSnapshot (Snapshot& s) const
     s.width = v (rp.width);
     s.out = v (rp.out);
     s.wetonly = on (rp.wetonly);
+    s.drive = v (rp.drive);
+    s.drivetype = (int) v (rp.drivetype);
+    s.decaysync = on (rp.decaysync);
+    s.decaydiv = (int) v (rp.decaydiv);
     s.bpm = hostBpm.load();
+    if (s.decaysync) s.decay = Engine::syncedDecay (s.decaydiv, s.bpm);
 }
 
 void MMVerbProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)

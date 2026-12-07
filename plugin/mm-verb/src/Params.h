@@ -14,7 +14,7 @@ namespace mmverb
 {
 inline const juce::StringArray& spaceNames()
 {
-    static const juce::StringArray s { "ROOM", "CHAMBER", "PLATE", "HALL", "CATHEDRAL", "CLOUD" };
+    static const juce::StringArray s { "ROOM", "CHAMBER", "PLATE", "HALL", "CATHEDRAL", "CLOUD", "SPRING", "REVERSE" };
     return s;
 }
 inline const juce::StringArray& spaceHints()
@@ -24,7 +24,9 @@ inline const juce::StringArray& spaceHints()
                                        "STEEL PLATE, INSTANT DENSITY, BRIGHT, NO EARLY REFLECTIONS",
                                        "CONCERT HALL, WIDE AND SMOOTH",
                                        "STONE NAVE, SLOW BUILD, HUGE TAIL",
-                                       "ENDLESS CLOUD, DEEP MODULATION, AMBIENT" };
+                                       "ENDLESS CLOUD, DEEP MODULATION, AMBIENT",
+                                       "AMP SPRING TANK, DRIPPY BOING, DUB",
+                                       "REVERSED TAIL: SWELLS UP, THEN CUTS. DECAY = LENGTH" };
     return s;
 }
 inline const juce::StringArray& eraNames()
@@ -58,6 +60,24 @@ inline double preDivBeats (int i)
     static const double b[] = { 1.0 / 32, 1.0 / 16, 1.0 / 12, 1.0 / 8, 1.0 / 6, 0.25, 0.375, 1.0 / 3, 0.5, 0.75, 1.0 };
     return b[juce::jlimit (0, 10, i)];
 }
+// DECAY cale sur le tempo : en mesures de 4 temps
+inline const juce::StringArray& decayDivNames()
+{
+    static const juce::StringArray s { "1/4 BAR", "1/2 BAR", "1 BAR", "2 BARS", "4 BARS", "8 BARS" };
+    return s;
+}
+inline double decayDivBars (int i)
+{
+    static const double b[] = { 0.25, 0.5, 1, 2, 4, 8 };
+    return b[juce::jlimit (0, 5, i)];
+}
+inline const juce::StringArray& driveNames()
+{
+    static const juce::StringArray s { "TAPE", "TUBE" };
+    return s;
+}
+constexpr int kSpring = 6, kReverse = 7;
+constexpr float kMaxReverse = 4.0f; // la plus longue queue inversee (s)
 constexpr float kMaxPreMs = 500.0f;
 constexpr float kMaxDecay = 30.0f;
 
@@ -139,6 +159,12 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     pf ("width", "Width", { 0.0f, 200.0f, 0.01f }, 100.0f, "%");
     pf ("out", "Output", { -24.0f, 12.0f, 0.01f }, 0.0f, "dB");
     pb ("wetonly", "Wet Only", false);
+
+    // --- v2 (2026-12-07) : toujours a la suite, neutres par defaut ---
+    pf ("drive", "Drive", { 0.0f, 100.0f, 0.01f }, 0.0f, "%");
+    pc ("drivetype", "Drive Type", driveNames(), 0);
+    pb ("decaysync", "Decay Sync", false);
+    pc ("decaydiv", "Decay Division", decayDivNames(), 2);
     return L;
 }
 } // namespace mmverb

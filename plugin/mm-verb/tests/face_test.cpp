@@ -232,9 +232,9 @@ int main (int argc, char** argv)
                     set (p, "era", (float) era);
                     set (p, "decay", 6);
                     if (opt == 1) { set (p, "shimmer", 100); set (p, "decay", 30); set (p, "shimpitch", (float) (sp % 5)); }
-                    if (opt == 2) { set (p, "bloom", 100); set (p, "size", 100); set (p, "moddepth", 100); set (p, "modrate", 5); }
+                    if (opt == 2) { set (p, "drive", 100); set (p, "drivetype", 1); set (p, "bloom", 100); set (p, "size", 100); set (p, "moddepth", 100); set (p, "modrate", 5); }
                     if (opt == 3) { set (p, "gate", 200); set (p, "duck", 100); set (p, "size", 0); set (p, "diffusion", 0); }
-                    if (opt == 4) { set (p, "decay", 30); set (p, "bassmult", 4); set (p, "damp", 20000); set (p, "presync", 1); set (p, "prediv", 10); }
+                    if (opt == 4) { set (p, "drive", 100); set (p, "decay", 30); set (p, "bassmult", 4); set (p, "damp", 20000); set (p, "presync", 1); set (p, "prediv", 10); }
                     bool fin;
                     float pk;
                     auto [o, i] = run (p, opt == 1 ? 6.0 : 1.2, fin, pk);
@@ -248,7 +248,7 @@ int main (int argc, char** argv)
         float pk;
         for (int k = 0; k < 12; ++k)
         {
-            set (p, "space", (float) (k % 6));
+            set (p, "space", (float) ((k * 3) % 8));
             run (p, 0.2, fin, pk);
             CHECK (fin && pk < 4.0f, "changement d'espace %d : crete %.2f", k, pk);
         }
@@ -315,6 +315,83 @@ int main (int argc, char** argv)
         std::printf ("  BASS MULT 3 : RT60 100 Hz %.2f s, 2 kHz %.2f s\n", lo, mi);
         CHECK (lo > mi * 2.0, "BASS MULT 3 : grave %.2f, medium %.2f", lo, mi);
         std::printf ("decay : ok\n");
+    }
+
+    // --- 3 bis) v2 : le ressort (RT60), l'inversion (la queue monte puis coupe), DRIVE, DECAY en mesures ---
+    {
+        MMVerbProcessor p;
+        p.prepareToPlay (fs, 256);
+        for (float d : { 1.5f, 3.0f })
+        {
+            clean (p);
+            set (p, "space", (float) kSpring);
+            set (p, "decay", d);
+            set (p, "bassmult", 1);
+            set (p, "damp", 20000);
+            p.engine.reset();
+            auto r = impulse (p, (int) (fs * (d * 1.6 + 0.5)));
+            const double rt = rt60 (band (r, fs, 1000), fs);
+            const double expect = Engine::decayAt ([&] { Snapshot s; p.fillSnapshot (s); return s; }(), 1000.0f, fs);
+            std::printf ("  SPRING DECAY %.1f s : RT60 a 1 kHz mesure %.2f s (calcule %.2f s)\n", d, rt, expect);
+            CHECK (rt > 0 && std::abs (rt / expect - 1.0) < 0.35, "SPRING DECAY %.1f : RT60 %.2f au lieu de %.2f", d, rt, expect);
+        }
+        // l'inversion : DECAY 1 s, la queue monte puis coupe
+        {
+            clean (p);
+            set (p, "space", (float) kReverse);
+            set (p, "decay", 1.0f);
+            set (p, "predelay", 0);
+            p.engine.reset();
+            auto r = impulse (p, (int) (fs * 2));
+            auto e = [&] (double a, double b) {
+                double x = 0;
+                for (int i = (int) (a * fs); i < (int) (b * fs); ++i) x += r.getSample (0, i) * r.getSample (0, i) + r.getSample (1, i) * r.getSample (1, i);
+                return x / ((b - a) * fs);
+            };
+            const double early = e (0.05, 0.3), late = e (0.7, 0.98), after = e (1.25, 1.8);
+            std::printf ("  REVERSE 1 s : energie %.2e (debut) %.2e (fin) %.2e (apres)\n", early, late, after);
+            CHECK (late > early * 4.0 && after < late * 0.01, "REVERSE : %.2e %.2e %.2e", early, late, after);
+        }
+        // DRIVE a fond : fini, le niveau reste raisonnable
+        for (int ty = 0; ty < 2; ++ty)
+            for (int sp : { 3, kSpring, kReverse })
+            {
+                resetAll (p);
+                set (p, "space", (float) sp);
+                set (p, "wetonly", 1);
+                bool fin;
+                float pk;
+                auto [o0, i0] = run (p, 2.0, fin, pk);
+                set (p, "drive", 100);
+                set (p, "drivetype", (float) ty);
+                auto [o1, i1] = run (p, 2.0, fin, pk);
+                const double dd = 20 * std::log10 (o1 / o0);
+                std::printf ("  DRIVE %s %-9s : %+5.1f dB, crete %.2f\n", driveNames()[ty].toRawUTF8(), spaceNames()[sp].toRawUTF8(), dd, pk);
+                CHECK (fin && pk < 4.0f && std::abs (dd) < 9.0, "DRIVE %d espace %d : %+.1f dB crete %.2f", ty, sp, dd, pk);
+            }
+        // DECAY en mesures : 1 mesure a 120 BPM = 2 s
+        {
+            clean (p);
+            p.hostBpm = 120.0;
+            set (p, "space", 3);
+            set (p, "decaysync", 1);
+            set (p, "decaydiv", 2);
+            set (p, "bassmult", 1);
+            set (p, "damp", 20000);
+            set (p, "early", 0);
+            Snapshot s;
+            p.fillSnapshot (s);
+            CHECK (std::abs (s.decay - 2.0f) < 1.0e-3f, "1 BAR a 120 BPM : %.3f s", s.decay);
+            p.engine.reset();
+            auto r = impulse (p, (int) (fs * 4));
+            const double rt = rt60 (band (r, fs, 1000), fs), expect = Engine::decayAt (s, 1000.0f, fs);
+            std::printf ("  DECAY 1 BAR a 120 BPM : %.2f s, RT60 mesure %.2f s (calcule %.2f s)\n", s.decay, rt, expect);
+            CHECK (rt > 0 && std::abs (rt / expect - 1.0) < 0.25, "1 BAR : RT60 %.2f au lieu de %.2f", rt, expect);
+            p.hostBpm = 96.0;
+            p.fillSnapshot (s);
+            CHECK (std::abs (s.decay - 2.5f) < 1.0e-3f, "1 BAR a 96 BPM : %.3f s", s.decay);
+        }
+        std::printf ("v2 (ressort, inversion, drive, mesures) : ok\n");
     }
 
     // --- 4) FREEZE : la queue tient, l'entree n'entre plus ---
@@ -468,6 +545,9 @@ int main (int argc, char** argv)
         shoot ("face-vocal-plate.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (2); set (p, "mix", 40); }, 876, 200, 60);
         shoot ("face-gated-80s.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (4); set (p, "mix", 40); set (p, "duck", 40); }, -1, -1, 40);
         shoot ("face-shimmer.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (14); set (p, "mix", 40); }, -1, -1, 240);
+        shoot ("face-spring.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (21); set (p, "mix", 40); }, 588, 734, 60);
+        shoot ("face-reverse.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (23); set (p, "mix", 40); }, -1, -1, 70);
+        shoot ("face-tape-hall.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (25); set (p, "mix", 40); }, -1, -1, 90);
     }
 
     std::printf (failures == 0 ? "BANC OK\n" : "BANC : %d echec(s)\n", failures);

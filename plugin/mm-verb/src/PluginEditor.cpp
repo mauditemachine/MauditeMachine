@@ -257,6 +257,12 @@ public:
     MenuLook look;
 
     bool preSynced() const { return value ("presync") > 0.5f; }
+    bool decaySynced() const { return value ("decaysync") > 0.5f; }
+    String decayText() const
+    {
+        if (decaySynced()) return decayDivNames()[(int) value ("decaydiv")];
+        return fmtSeconds (value ("decay"));
+    }
 
     static Rectangle<float> sectionOf (Point<float> p)
     {
@@ -301,7 +307,9 @@ public:
         }
 
         // --- la reverbe : DECAY, SIZE, PRE-DELAY ---
-        addKnob (fixed ("decay"), 432, 404, 52, "DECAY", [] (float v) { return fmtSeconds (v); });
+        addKnob ([this] { return decaySynced() ? String ("decaydiv") : String ("decay"); }, 432, 404, 52, "DECAY",
+                 [this] (float) { return decayText(); });
+        addPill (Kind::BoolPill, "decaysync", { 392, 507, 80, 20 }, "SYNC");
         addKnob (fixed ("size"), 562, 392, 34, "SIZE", fPct);
         addKnob ([this] { return preSynced() ? String ("prediv") : String ("predelay"); }, 650, 392, 34, "PRE-DELAY", [this] (float) { return preText(); });
         addPill (Kind::BoolPill, "presync", { 604, 300, 90, 24 }, "SYNC");
@@ -309,7 +317,7 @@ public:
         // --- le caractere : l'epoque, EARLY, DIFFUSION, BLOOM ---
         for (int i = 0; i < 3; ++i)
             addPill (Kind::ChoiceValue, "era", { 728 + 72.0f * (float) i, 326, 66, 28 }, eraNames()[i], i);
-        addKnob (fixed ("early"), 756, 432, 30, "EARLY", fPct, false, [this] { return (int) value ("space") == 2; });
+        addKnob (fixed ("early"), 756, 432, 30, "EARLY", fPct, false, [this] { const int sp = (int) value ("space"); return sp == 2 || sp >= kSpring; });
         addKnob (fixed ("diffusion"), 834, 432, 30, "DIFFUSION", fPct);
         addKnob (fixed ("bloom"), 912, 432, 30, "BLOOM", offPct);
 
@@ -330,9 +338,13 @@ public:
         addKnob (fixed ("width"), 406, 734, 32, "WIDTH", fPct);
 
         // --- le mouvement ---
-        addKnob (fixed ("moddepth"), 584, 640, 36, "DEPTH", offPct);
-        addKnob (fixed ("modrate"), 696, 640, 36, "RATE", [] (float v) { return String (v, v < 1 ? 2 : 1) + " Hz"; }, false,
-                 [this] { return value ("moddepth") < 0.5f; });
+        addKnob (fixed ("moddepth"), 588, 622, 30, "DEPTH", offPct, false, [this] { return (int) value ("space") == kReverse; });
+        addKnob (fixed ("modrate"), 692, 622, 30, "RATE", [] (float v) { return String (v, v < 1 ? 2 : 1) + " Hz"; }, false,
+                 [this] { return value ("moddepth") < 0.5f || (int) value ("space") == kReverse; });
+        addKnob (fixed ("drive"), 588, 734, 30, "DRIVE", offPct);
+        for (int i = 0; i < 2; ++i)
+            addPill (Kind::ChoiceValue, "drivetype", { 650, 712 + 30.0f * (float) i, 80, 24 }, driveNames()[i], i,
+                     [this] { return value ("drive") < 0.5f; });
 
         // --- le shimmer et FREEZE ---
         addKnob (fixed ("shimmer"), 874, 612, 30, "SHIMMER", offPct);
@@ -415,7 +427,7 @@ public:
             g.drawImage (m, Rectangle<float> (66, 23, w, h), RectanglePlacement::stretchToFit, true);
         }
         text (g, "MM-VERB", 322, 30, 19, 600, col::silk, Justification::centredLeft, 0.14f);
-        text (g, "FIRMWARE V.1.0 / 2026", 1226, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
+        text (g, "FIRMWARE V.2.0 / 2026", 1226, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
 
         sectionTitle (g, kSpace, "SPACE");
         sectionTitle (g, kVerb, "REVERB");
@@ -423,7 +435,7 @@ public:
         sectionTitle (g, kOut, "OUTPUT");
         sectionTitle (g, kBands, "DECAY BANDS");
         sectionTitle (g, kWet, "WET EQ");
-        sectionTitle (g, kMove, "MOVEMENT");
+        sectionTitle (g, kMove, "MOVEMENT + DRIVE");
         sectionTitle (g, kShim, "SHIMMER");
         sectionTitle (g, kDyn, "DYNAMICS");
         text (g, "INTERVAL", kShim.getX() + 16, 682, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
@@ -432,16 +444,6 @@ public:
         for (auto& c : ctls)
             if (c.kind == Kind::Knob)
                 knobScale (g, c.c.x, c.c.y, c.r, c.centre, c.r >= 38 ? 10 : 8);
-        // les secondes autour de DECAY
-        for (auto& c : ctls)
-            if (c.name == "DECAY")
-                if (auto* prm = c.prm)
-                    for (float s : { 0.1f, 0.5f, 1.0f, 2.5f, 5.0f, 10.0f, 30.0f })
-                    {
-                        const float a = knobAngle (prm->convertTo0to1 (s));
-                        const String t = s < 1.0f ? String (s, 1) : String (roundToInt (s));
-                        text (g, t, c.c.x + 72 * std::sin (a), c.c.y - 72 * std::cos (a), 8.5f, 700, col::dim, Justification::horizontallyCentred);
-                    }
         // les traits du selecteur d'espace
         for (int i = 0; i < spaceNames().size(); ++i)
         {
@@ -471,10 +473,11 @@ public:
         }
     }
 
+    // l'angle d'une position du selecteur d'espace (8 positions sur 280 degres)
+    static float spaceAngle (float i) { return degreesToRadians (-140.0f + 280.0f * i / (float) (spaceNames().size() - 1)); }
     Point<float> spacePos (int i, float rad) const
     {
-        const int n = spaceNames().size();
-        const float a = degreesToRadians (-125.0f + 250.0f * (float) i / (float) (n - 1));
+        const float a = spaceAngle ((float) i);
         return { kSel.x + rad * std::sin (a), kSel.y - rad * std::cos (a) };
     }
 
@@ -491,7 +494,6 @@ public:
         if (clip.intersects (kMap)) paintMap (g);
         if (clip.intersects (kSpace)) paintSpace (g);
         if (clip.intersects (kChar)) paintEra (g);
-        if (clip.intersects (kMove)) paintMoveHint (g);
         for (int i = 0; i < (int) ctls.size(); ++i)
             if (clip.intersects (ctls[(size_t) i].hit.expanded (14, 34))) paintCtl (g, i);
     }
@@ -535,6 +537,7 @@ public:
     float spanFor (const Snapshot& s) const
     {
         const float pre = Engine::preDelayMs (s) * 0.001f;
+        if (s.space == kReverse) return jlimit (0.3f, 34.0f, (pre + jlimit (0.1f, kMaxReverse, s.decay)) * 1.15f + 0.05f);
         const float tail = s.gate > 0.5f ? jmin (s.decay, s.gate * 0.001f + 0.15f) : s.decay;
         return jlimit (0.3f, 34.0f, (pre + tail) * 1.12f + 0.05f);
     }
@@ -542,13 +545,20 @@ public:
     float tOfX (float x) const { return tailTime (jlimit (0.0f, 1.0f, (x - kTail.getX() - 22) / (kTail.getWidth() - 30)), span); }
     float yOfDb (float db) const { return kTail.getY() + 6 + (kTail.getHeight() - 12) * jlimit (0.0f, 1.0f, -db / 66.0f); }
     // l'attaque de la queue : plus lente avec BLOOM et dans les grands espaces
-    static float attackOf (const Snapshot& s) { return 0.006f + s.bloom * 0.01f * 0.30f * jmin (1.0f, s.decay) + (s.space >= 4 ? 0.02f : 0.0f); }
+    static float attackOf (const Snapshot& s) { return 0.006f + s.bloom * 0.01f * 0.30f * jmin (1.0f, s.decay) + (s.space == 4 || s.space == 5 ? 0.02f : 0.0f); }
     // le niveau theorique de la queue (dB, 0 = le niveau du coup) au temps t apres le coup
     static float tailDb (const Snapshot& s, float t, bool frozen)
     {
         const float pre = Engine::preDelayMs (s) * 0.001f;
         const float u = t - pre;
         if (u <= 0) return -120.0f;
+        if (s.space == kReverse)
+        {
+            // l'inversion : la queue monte jusqu'a sa longueur, puis coupe net
+            const float len = jlimit (0.1f, kMaxReverse, s.decay);
+            if (u > len) return -120.0f;
+            return -6.0f + 20.0f * 1.6f * std::log10 (jmax (1.0e-3f, u / len));
+        }
         const float ta = attackOf (s);
         const float rise = 20.0f * std::log10 (jmax (1.0e-4f, 1.0f - std::exp (-u / ta)));
         float db = -6.0f + rise - (frozen ? 0.0f : 60.0f * u / jmax (0.05f, s.decay));
@@ -589,7 +599,10 @@ public:
         const bool frozen = frz > 0.5f;
         const float preS = m.preMs.load() * 0.001f;
         chipRow (g, kMap.getX() + 134, 86,
-                 { { "", spaceNames()[s.space] }, { "DECAY", frozen ? String ("INFINITE") : fmtSeconds (s.decay).toUpperCase() },
+                 { { "", spaceNames()[s.space] }, { s.space == kReverse ? "LENGTH" : "DECAY",
+                     frozen ? String ("INFINITE")
+                            : s.decaysync ? decayDivNames()[s.decaydiv] + " = " + fmtSeconds (s.space == kReverse ? jmin (kMaxReverse, s.decay) : s.decay).toUpperCase()
+                                          : fmtSeconds (s.space == kReverse ? jmin (kMaxReverse, s.decay) : s.decay).toUpperCase() },
                    { "PRE", preText().toUpperCase() }, { "SIZE", String (roundToInt (s.size)) + " %" } },
                  col::amberHi);
 
@@ -869,7 +882,7 @@ public:
         for (int i = 0; i < spaceNames().size(); ++i)
         {
             const auto p = spacePos (i, kSelR + 24);
-            const float a = degreesToRadians (-125.0f + 250.0f * (float) i / (float) (spaceNames().size() - 1));
+            const float a = spaceAngle ((float) i);
             Justification j = std::sin (a) > 0.3f ? Justification::centredLeft : std::sin (a) < -0.3f ? Justification::right : Justification::horizontallyCentred;
             const float px = p.x + (j == Justification::centredLeft ? -6.0f : j == Justification::right ? 6.0f : 0.0f);
             text (g, spaceNames()[i], px, p.y, 9.0f, 700, i == e ? col::amberHi : (hoverSpace == i ? col::silk : col::dim), j, 0.1f);
@@ -882,10 +895,6 @@ public:
         text (g, eraHints()[(int) value ("era")], kChar.getCentreX(), 368, 7.5f, 700, col::dim, Justification::horizontallyCentred, 0.12f);
     }
 
-    void paintMoveHint (Graphics& g)
-    {
-        wrapped (g, "SLOW CHORUS INSIDE THE TAIL: WIDER, LUSHER, NO METALLIC RINGING", kMove.getCentreX(), 738, 8.0f, col::dim, kMove.getWidth() - 40, 13);
-    }
 
     // --- une commande ---
     float duckShown = 0;
@@ -905,6 +914,22 @@ public:
             case Kind::Knob:
             {
                 knobBig (g, c.c.x, c.c.y, c.r, nv);
+                // autour de DECAY : les secondes, ou les mesures quand il suit le tempo
+                if (c.name == "DECAY")
+                {
+                    auto at = [&] (float n01, const String& t) {
+                        const float a = knobAngle (n01);
+                        text (g, t, c.c.x + 72 * std::sin (a), c.c.y - 72 * std::cos (a), 8.5f, 700, col::dim, Justification::horizontallyCentred);
+                    };
+                    if (decaySynced())
+                    {
+                        static const char* sh[] = { "1/4", "1/2", "1", "2", "4", "8" };
+                        for (int k = 0; k < decayDivNames().size(); ++k) at (p->convertTo0to1 ((float) k), sh[k]);
+                    }
+                    else
+                        for (float sec : { 0.1f, 0.5f, 1.0f, 2.5f, 5.0f, 10.0f, 30.0f })
+                            at (p->convertTo0to1 (sec), sec < 1.0f ? String (sec, 1) : String (roundToInt (sec)));
+                }
                 if (dimmed)
                 {
                     g.setColour (Colour (0xa8121110));
@@ -932,9 +957,7 @@ public:
             }
             case Kind::Selector:
             {
-                const int n = spaceNames().size();
-                const float idx = (float) roundToInt (v);
-                const float a = degreesToRadians (-125.0f + 250.0f * idx / (float) (n - 1));
+                const float a = spaceAngle ((float) roundToInt (v));
                 selectorKnob (g, c.c.x, c.c.y, c.r, a);
                 break;
             }
@@ -1010,7 +1033,7 @@ public:
         for (int i = 0; i < spaceNames().size(); ++i)
         {
             const auto q = spacePos (i, kSelR + 24);
-            const float a = degreesToRadians (-125.0f + 250.0f * (float) i / (float) (spaceNames().size() - 1));
+            const float a = spaceAngle ((float) i);
             const float w = textWidth (spaceNames()[i], 9.0f, 700, 0.1f);
             float x0 = q.x - w / 2;
             if (std::sin (a) > 0.3f) x0 = q.x - 6;
@@ -1107,7 +1130,11 @@ public:
         repaint();
     }
 
-    String handlePid (int h) const { return h == 1 ? (preSynced() ? String ("prediv") : String ("predelay")) : String ("decay"); }
+    String handlePid (int h) const
+    {
+        if (h == 1) return preSynced() ? String ("prediv") : String ("predelay");
+        return decaySynced() ? String ("decaydiv") : String ("decay");
+    }
     void dragHandleTo (int h, float x)
     {
         const float t = tOfX (jlimit (xOfT (0), kTail.getRight() - 6, x));
@@ -1127,6 +1154,18 @@ public:
             }
             else
                 setParam ("predelay", jlimit (0.0f, kMaxPreMs, t * 1000.0f));
+        }
+        else if (decaySynced())
+        {
+            const float want = t - proc.engine.meters.preMs.load() * 0.001f;
+            int best = 0;
+            float bd = 1e9f;
+            for (int i = 0; i < decayDivNames().size(); ++i)
+            {
+                const float d = std::abs (std::log (Engine::syncedDecay (i, proc.hostBpm.load()) / jmax (0.05f, want)));
+                if (d < bd) { bd = d; best = i; }
+            }
+            setParam ("decaydiv", (float) best);
         }
         else
             setParam ("decay", jlimit (0.1f, kMaxDecay, t - proc.engine.meters.preMs.load() * 0.001f));
@@ -1290,7 +1329,7 @@ public:
     // Le tic de la face (60 Hz). Seul ce qui bouge est redessine.
     int tickCount = 0;
     String lastCpuText;
-    bool lastSync = false;
+    bool lastSync = false, lastDecaySync = false;
     int lastOnset = -1;
     float drawnBpm = -1;
     bool drawnPlaying = false;
@@ -1302,10 +1341,11 @@ public:
         auto& m = proc.engine.meters;
         ++tickCount;
         // SYNC change ce que pilote le knob de pre-delay
-        const bool s = preSynced();
-        if (s != lastSync)
+        const bool s = preSynced(), ds = decaySynced();
+        if (s != lastSync || ds != lastDecaySync)
         {
             lastSync = s;
+            lastDecaySync = ds;
             resolve();
             repaint (kVerb.toNearestInt());
         }
@@ -1314,8 +1354,9 @@ public:
         span += (spanTarget - span) * jmin (1.0f, dt * 6.0f);
         if (std::abs (spanTarget - span) < 0.001f) span = spanTarget;
         float sig = span * 7.0f + m.preMs.load() * 0.013f + m.freeze.load() * 3.0f;
-        for (const char* k : { "space", "decay", "size", "early", "bloom", "bassmult", "xover", "damp", "lowcut", "highcut", "gate", "presync", "prediv", "predelay" })
+        for (const char* k : { "space", "decay", "size", "early", "bloom", "bassmult", "xover", "damp", "lowcut", "highcut", "gate", "presync", "prediv", "predelay", "decaysync", "decaydiv" })
             sig += value (k) * (float) (k[0] + 3 * k[1]);
+        sig += (float) proc.hostBpm.load() * 0.01f * (decaySynced() ? 1.0f : 0.0f);
         const int on = m.onsetCount.load();
         const float playT = playTime();
         const bool lit = playT >= 0 && playT < span + 0.7f;

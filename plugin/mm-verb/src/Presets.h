@@ -17,7 +17,8 @@ struct Preset
 
 inline const std::vector<Preset>& factoryPresets()
 {
-    // espaces : 0 ROOM, 1 CHAMBER, 2 PLATE, 3 HALL, 4 CATHEDRAL, 5 CLOUD ; epoques : 0 NOW, 1 80S, 2 70S
+    // espaces : 0 ROOM, 1 CHAMBER, 2 PLATE, 3 HALL, 4 CATHEDRAL, 5 CLOUD, 6 SPRING, 7 REVERSE ;
+    // drive : 0 TAPE, 1 TUBE ; decay en mesures : 0 1/4, 1 1/2, 2 1 BAR, 3 2 BARS, 4 4 BARS, 5 8 BARS ; epoques : 0 NOW, 1 80S, 2 70S
     // shimmer : 0 +12, 1 +7, 2 +19, 3 +24, 4 -12 ; pre-delay cale : 3 1/32, 5 1/16, 8 1/8
     static const std::vector<Preset> p {
         { "INIT", {} },
@@ -41,6 +42,14 @@ inline const std::vector<Preset>& factoryPresets()
         { "AMBIENT WASH", { { "space", 5 }, { "decay", 20.0f }, { "size", 100 }, { "bloom", 70 }, { "moddepth", 55 }, { "damp", 4000 }, { "lowcut", 220 } } },
         { "SUB SAFE HALL", { { "space", 3 }, { "decay", 2.4f }, { "lowcut", 380 }, { "bassmult", 0.6f }, { "xover", 600 } } },
         { "ENDLESS PAD", { { "space", 5 }, { "decay", 30.0f }, { "size", 95 }, { "bloom", 50 }, { "lowcut", 200 }, { "damp", 5000 } } },
+        // v2 : ressort, inversion, saturation, queue en mesures
+        { "DUB SPRING", { { "space", 6 }, { "decay", 2.8f }, { "size", 60 }, { "lowcut", 160 }, { "highcut", 6000 }, { "damp", 5000 }, { "drive", 25 }, { "drivetype", 1 } } },
+        { "SURF SPRING", { { "space", 6 }, { "decay", 1.8f }, { "size", 40 }, { "lowcut", 220 }, { "damp", 7000 }, { "diffusion", 60 } } },
+        { "REVERSE 1 BAR", { { "space", 7 }, { "decaysync", 1 }, { "decaydiv", 2 }, { "lowcut", 200 }, { "highcut", 9000 } } },
+        { "REVERSE SNARE", { { "space", 7 }, { "decay", 0.6f }, { "era", 1 }, { "lowcut", 250 } } },
+        { "TAPE HALL", { { "space", 3 }, { "decay", 3.6f }, { "size", 75 }, { "era", 2 }, { "drive", 55 }, { "drivetype", 0 }, { "lowcut", 150 }, { "damp", 5000 } } },
+        { "TUBE PLATE", { { "space", 2 }, { "decay", 2.2f }, { "drive", 45 }, { "drivetype", 1 }, { "lowcut", 200 } } },
+        { "2 BARS HALL", { { "space", 3 }, { "decaysync", 1 }, { "decaydiv", 3 }, { "size", 80 }, { "lowcut", 200 }, { "duck", 50 } } },
     };
     return p;
 }
