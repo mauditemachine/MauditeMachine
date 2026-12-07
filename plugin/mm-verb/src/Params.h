@@ -14,7 +14,7 @@ namespace mmverb
 {
 inline const juce::StringArray& spaceNames()
 {
-    static const juce::StringArray s { "ROOM", "CHAMBER", "PLATE", "HALL", "CATHEDRAL", "CLOUD", "SPRING", "REVERSE" };
+    static const juce::StringArray s { "ROOM", "CHAMBER", "PLATE", "HALL", "CATHEDRAL", "CLOUD", "SPRING", "REVERSE", "IR" };
     return s;
 }
 inline const juce::StringArray& spaceHints()
@@ -26,7 +26,8 @@ inline const juce::StringArray& spaceHints()
                                        "STONE NAVE, SLOW BUILD, HUGE TAIL",
                                        "ENDLESS CLOUD, DEEP MODULATION, AMBIENT",
                                        "AMP SPRING TANK, DRIPPY BOING, DUB",
-                                       "REVERSED TAIL: SWELLS UP, THEN CUTS. DECAY = LENGTH" };
+                                       "REVERSED TAIL: SWELLS UP, THEN CUTS. DECAY = LENGTH",
+                                       "YOUR OWN IMPULSE RESPONSE (WAV / AIFF)" };
     return s;
 }
 inline const juce::StringArray& eraNames()
@@ -76,7 +77,8 @@ inline const juce::StringArray& driveNames()
     static const juce::StringArray s { "TAPE", "TUBE" };
     return s;
 }
-constexpr int kSpring = 6, kReverse = 7;
+constexpr int kSpring = 6, kReverse = 7, kIr = 8, kLastSpace = 8;
+constexpr float kMaxIr = 15.0f; // la plus longue reponse chargee (s)
 constexpr float kMaxReverse = 4.0f; // la plus longue queue inversee (s)
 constexpr float kMaxPreMs = 500.0f;
 constexpr float kMaxDecay = 30.0f;

@@ -56,6 +56,49 @@ void MMVerbProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     setLatencySamples (0);
 }
 
+bool MMVerbProcessor::loadIrFile (const File& f, String* error)
+{
+    AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr || r->lengthInSamples <= 0 || r->sampleRate <= 0)
+    {
+        if (error != nullptr) *error = "NOT AN AUDIO FILE";
+        return false;
+    }
+    const int len = (int) std::min ((juce::int64) r->lengthInSamples, (juce::int64) (kMaxIr * r->sampleRate));
+    const int ch = jlimit (1, 2, (int) r->numChannels);
+    AudioBuffer<float> b (ch, len);
+    r->read (&b, 0, len, 0, true, ch > 1);
+    // le RT60 de la reponse : integration de Schroeder, pente de -5 a -25 dB, ramenee a 60 dB
+    std::vector<double> e ((size_t) len + 1, 0.0);
+    for (int i = len - 1; i >= 0; --i)
+    {
+        double x = 0;
+        for (int c = 0; c < ch; ++c) x += (double) b.getSample (c, i) * b.getSample (c, i);
+        e[(size_t) i] = e[(size_t) i + 1] + x;
+    }
+    float rt = (float) len / (float) r->sampleRate;
+    if (e[0] > 0)
+    {
+        int i5 = -1, i25 = -1;
+        for (int i = 0; i < len; ++i)
+        {
+            const double db = 10 * std::log10 (jmax (1e-30, e[(size_t) i] / e[0]));
+            if (i5 < 0 && db <= -5) i5 = i;
+            if (i25 < 0 && db <= -25) { i25 = i; break; }
+        }
+        if (i5 >= 0 && i25 > i5) rt = (float) ((double) (i25 - i5) / r->sampleRate * 3.0);
+    }
+    irRt = jlimit (0.05f, 60.0f, rt);
+    irSeconds = (float) len / (float) r->sampleRate;
+    engine.loadIr (std::move (b), r->sampleRate);
+    irPath = f.getFullPathName();
+    irName = f.getFileNameWithoutExtension();
+    irCount.fetch_add (1);
+    return true;
+}
+
 void MMVerbProcessor::fillSnapshot (Snapshot& s) const
 {
     auto v = [] (P p) { return p->load (std::memory_order_relaxed); };
@@ -99,6 +142,7 @@ void MMVerbProcessor::fillSnapshot (Snapshot& s) const
     s.duckext = on (rp.duckext);
     s.bpm = hostBpm.load();
     if (s.decaysync) s.decay = Engine::syncedDecay (s.decaydiv, s.bpm);
+    if (s.space == kIr) s.decay = irRt.load() > 0 ? irRt.load() : 0.1f;
 }
 
 void MMVerbProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -157,6 +201,7 @@ void MMVerbProcessor::getStateInformation (MemoryBlock& dest)
     xml->setAttribute ("winW", editorWidth.load());
     xml->setAttribute ("preset", presetName);
     xml->setAttribute ("program", program);
+    xml->setAttribute ("ir", irPath);
     copyXmlToBinary (*xml, dest);
 }
 
@@ -168,7 +213,11 @@ void MMVerbProcessor::setStateInformation (const void* data, int size)
     editorWidth = xml->getIntAttribute ("winW", 0);
     presetName = xml->getStringAttribute ("preset", "INIT");
     program = xml->getIntAttribute ("program", 0);
+    const String ir = xml->getStringAttribute ("ir");
+    xml->removeAttribute ("ir");
     apvts.replaceState (ValueTree::fromXml (*xml));
+    if (ir.isNotEmpty() && File (ir).existsAsFile() && ir != irPath)
+        loadIrFile (File (ir));
 }
 } // namespace mmverb
 

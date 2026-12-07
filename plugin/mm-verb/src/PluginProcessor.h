@@ -1,6 +1,7 @@
 #pragma once
 // MM-VERB : le processeur (2026-12-07). Reglages hote dans Params.h, moteur dans Engine.*, presets d'usine dans
 // Presets.h. La face lit les mesures du moteur (Engine::meters) : pre-delay reel, transitoires, enveloppe du wet.
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Engine.h"
@@ -45,6 +46,12 @@ public:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostPlaying { false };
     juce::String presetName { "INIT" };
+
+    // l'IR de l'utilisateur : lue sur le fil de la face (ou au chargement du projet), puis donnee au moteur
+    bool loadIrFile (const juce::File& f, juce::String* error = nullptr);
+    juce::String irPath, irName;
+    std::atomic<float> irSeconds { 0 }, irRt { 0 };
+    std::atomic<int> irCount { 0 }; // change a chaque IR chargee (la face redessine)
 
     float get (const juce::String& pid) const;
     void fillSnapshot (Snapshot& s) const;

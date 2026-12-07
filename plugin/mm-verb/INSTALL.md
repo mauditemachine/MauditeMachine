@@ -32,3 +32,4 @@ curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm
 - **WET EQ** : TILT (plus sombre ou plus brillant), BELL et BELL FREQ (une cloche de -15 a +15 dB sur la queue), en plus de LOW CUT, HIGH CUT et WIDTH.
 - **BLACK HOLE** (section SHIMMER) : la boucle depasse l'infini, la queue grossit au lieu de mourir, tenue par une saturation douce. Baisser le knob a OFF pour la laisser s'eteindre.
 - **SIDECHAIN** (section DYNAMICS) : DUCK ecoute l'entree sidechain au lieu du son de la piste. Dans Ableton : ouvrir la fleche Sidechain de MM-VERB et choisir la piste (ex. la grosse caisse).
+- **IR** (9e position de SPACE) : ta propre reponse impulsionnelle. LOAD IR, ou glisser un WAV / AIFF n'importe ou sur la face (15 s max). Le projet Ableton garde le chemin du fichier : ne pas le deplacer. PRE-DELAY, l'EQ, WIDTH, DUCK, GATE et DRIVE s'appliquent ; DECAY montre le RT60 lu dans le fichier.

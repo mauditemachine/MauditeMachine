@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include "Params.h"
 
@@ -75,6 +76,9 @@ public:
 
     void prepare (double sampleRate, int maxBlock);
     void reset();
+    // la reponse impulsionnelle (IR) : chargee hors du fil audio, prise sans coupure par le fil audio
+    void loadIr (juce::AudioBuffer<float>&& ir, double irRate);
+    std::atomic<bool> irLoaded { false };
     // sc : l'entree sidechain (peut etre nulle) ; DUCK l'ecoute quand duckext est allume
     void process (juce::AudioBuffer<float>& buffer, const Snapshot& s, const juce::AudioBuffer<float>* sc = nullptr);
 
@@ -201,6 +205,9 @@ private:
     float tiltLp[2] { 0, 0 }, tiltA = 0, tiltLo = 1, tiltHi = 1;
     float curEqF = -1, curEqG = -99, curTilt = -99;
     float bhGain = 1, bhK = 1;
+    juce::dsp::Convolution conv;
+    juce::AudioBuffer<float> irBlock;
+    int maxBlockSize = 512;
     int lSize = 1, lMask = 0, w = 0;
     std::vector<float> pre[2];
     int pSize = 1, pMask = 0, pw = 0;

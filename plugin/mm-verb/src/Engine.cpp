@@ -32,8 +32,9 @@ const SpaceDef kSpaces[] = {
     { 38.0f, 90.0f, 110.0f, 0.30f, 1.10f, 0.20f, 2.6f, 0.30f }, // CLOUD
     { 30.0f, 52.0f, 0.0f, 0.00f, 0.90f, 0.15f, 0.35f, 0.40f },  // SPRING (lo / hi : la boucle du ressort)
     { 16.0f, 40.0f, 0.0f, 0.00f, 1.00f, 0.16f, 0.6f, 0.50f },   // REVERSE (n'utilise pas le reseau)
+    { 16.0f, 40.0f, 0.0f, 0.00f, 1.00f, 0.16f, 0.6f, 0.50f },   // IR (la convolution, pas le reseau)
 };
-const SpaceDef& def (int space) { return kSpaces[jlimit (0, 7, space)]; }
+const SpaceDef& def (int space) { return kSpaces[jlimit (0, kLastSpace, space)]; }
 // le ressort : coupure de la dispersion (Hz), filtre de la boucle (Hz), coefficient des passe-tout
 constexpr float kSpringChirp = 4300.0f, kSpringLp = 4800.0f, kSpringAp = 0.62f;
 int springM (double fs) { return jlimit (2, 60, (int) std::lround (fs / (2.0 * kSpringChirp))); }
@@ -135,6 +136,7 @@ float Engine::decayAt (const Snapshot& s, float f, double fs)
 {
     const auto& d = def (s.space);
     if (s.space == kReverse) return jlimit (0.1f, kMaxReverse, s.decay);
+    if (s.space == kIr) return s.decay;
     if (s.space == kSpring)
     {
         const float Ltot = springMs (s.size * 0.01f) * 1.065f * 0.001f * (float) fs + springApDelay (fs);
@@ -163,9 +165,19 @@ float Engine::decayAt (const Snapshot& s, float f, double fs)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-void Engine::prepare (double sampleRate, int)
+void Engine::loadIr (AudioBuffer<float>&& ir, double irRate)
+{
+    conv.loadImpulseResponse (std::move (ir), irRate, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::yes, dsp::Convolution::Normalise::yes);
+    irLoaded = true;
+}
+
+void Engine::prepare (double sampleRate, int maxBlock)
 {
     fs = sampleRate > 0 ? sampleRate : 48000.0;
+    maxBlockSize = jmax (64, maxBlock);
+    irBlock.setSize (2, jmax (maxBlockSize, 4096));
+    conv.prepare ({ fs, (uint32) jmax (maxBlockSize, 4096), 2 });
+    conv.reset();
     meters.sampleRate = fs;
     // la plus longue ligne : CLOUD a 100 % x 2,137 + modulation
     lSize = nextPowerOfTwo ((int) std::ceil (fs * 0.24));
@@ -263,6 +275,7 @@ void Engine::clearModes()
     }
     lineDc.fill (0.0f);
     spW = rW = 0;
+    conv.reset();
 }
 
 inline float Engine::saturate (float x) const
@@ -281,7 +294,7 @@ void Engine::configure (const Snapshot& s)
     if (curSpace < 0 || (pendingSpace >= 0 && spaceFade <= 0.0f))
     {
         const bool firstTime = curSpace < 0;
-        curSpace = curSpace < 0 ? jlimit (0, 7, s.space) : pendingSpace;
+        curSpace = curSpace < 0 ? jlimit (0, kLastSpace, s.space) : pendingSpace;
         pendingSpace = -1;
         if (! firstTime)
         {
@@ -314,8 +327,8 @@ void Engine::configure (const Snapshot& s)
         curDepth = -1;
         gains = true;
     }
-    else if (jlimit (0, 7, s.space) != curSpace && pendingSpace != jlimit (0, 7, s.space))
-        pendingSpace = jlimit (0, 7, s.space);
+    else if (jlimit (0, kLastSpace, s.space) != curSpace && pendingSpace != jlimit (0, kLastSpace, s.space))
+        pendingSpace = jlimit (0, kLastSpace, s.space);
 
     const auto& d = def (curSpace);
     if (std::abs (size01 - curSize) > 1.0e-4f)
@@ -605,10 +618,27 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const Audio
     const bool extDuck = s.duckext && sc != nullptr && sc->getNumChannels() > 0;
     const float* scL = extDuck ? sc->getReadPointer (0) : nullptr;
     const float* scR = extDuck && sc->getNumChannels() > 1 ? sc->getReadPointer (1) : scL;
-    const int mode = curSpace == kSpring ? 1 : curSpace == kReverse ? 2 : 0;
+    const int mode = curSpace == kSpring ? 1 : curSpace == kReverse ? 2 : curSpace == kIr ? 3 : 0;
+    // IR : la convolution du bloc d'entree, d'un coup (elle passe ensuite par le pre-delay)
+    const bool irMode = mode == 3 && irLoaded.load() && n <= irBlock.getNumSamples();
+    if (irMode)
+    {
+        const float k = inTarget * (s.freeze ? 0.0f : 1.0f);
+        irBlock.clear();
+        for (int i = 0; i < n; ++i)
+        {
+            irBlock.setSample (0, i, L[i] * k);
+            irBlock.setSample (1, i, (R != nullptr ? R[i] : L[i]) * k);
+        }
+        AudioBuffer<float> view (irBlock.getArrayOfWritePointers(), 2, n);
+        dsp::AudioBlock<float> blk (view);
+        conv.process (dsp::ProcessContextReplacing<float> (blk));
+    }
+    const float* irL = irBlock.getReadPointer (0);
+    const float* irR = irBlock.getReadPointer (1);
     const bool tube = s.drivetype == 1;
     const float spMod = s.moddepth * 0.01f * 0.00035f * sr;
-    const float spInj = 0.5f, spOut = 0.8f, revOut = 1.0f;
+    const float spInj = 0.5f, spOut = 0.8f, revOut = 1.0f, irOut = 2.8f;
     const float rotC = 0.9393727f, rotS = 0.3428978f; // le couplage des deux ressorts (rotation, sans perte)
 
     float inPk = 0, wetPk = 0, grMax = 0;
@@ -660,8 +690,16 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const Audio
 
         // --- le pre-delay et les reflexions precoces ---
         const float keepIn = 1.0f - fz;
-        pre[0][(size_t) pw] = in0 * keepIn;
-        pre[1][(size_t) pw] = in1 * keepIn;
+        if (mode == 3)
+        {
+            pre[0][(size_t) pw] = irMode ? irL[i] : 0.0f;
+            pre[1][(size_t) pw] = irMode ? irR[i] : 0.0f;
+        }
+        else
+        {
+            pre[0][(size_t) pw] = in0 * keepIn;
+            pre[1][(size_t) pw] = in1 * keepIn;
+        }
         preCur += preK * (preT - preCur);
         const float pp = (float) pw - preCur;
         const float pfl = std::floor (pp);
@@ -692,7 +730,7 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const Audio
             }
 
         // --- la diffusion d'entree, le bloom, le shimmer ---
-        for (int c = 0; c < 2; ++c)
+        for (int c = 0; c < 2 && mode != 3; ++c)
         {
             float x = p[c];
             for (auto& ap : inAp[c]) x = ap.tick (x, inApG);
@@ -703,7 +741,7 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const Audio
             }
             p[c] = x;
         }
-        if (useShim)
+        if (useShim && mode != 3)
         {
             float lp, hp;
             shHp.tick (shiftPitch (lastMono, ratio), lp, hp);
@@ -811,6 +849,16 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s, const Audio
             spW = (spW + 1) & spMask;
             wl = out[0] * spOut;
             wr = out[1] * spOut;
+        }
+        else if (mode == 3)
+        {
+            wl = p[0] * irOut;
+            wr = p[1] * irOut;
+            if (useDrive)
+            {
+                wl = saturate (wl);
+                wr = saturate (wr);
+            }
         }
         else
         {

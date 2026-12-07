@@ -451,6 +451,50 @@ int main (int argc, char** argv)
             std::printf ("  DUCK : entree %.4f, sidechain muet %.4f, sidechain fort %.4f\n", selfD, extQuiet, extLoud);
             CHECK (extQuiet > selfD * 1.5 && extLoud < extQuiet * 0.3, "DUCK sidechain : %.4f %.4f %.4f", selfD, extQuiet, extLoud);
         }
+        // l'IR de l'utilisateur : un WAV de bruit qui decroit en 1,2 s, charge, convolue, mesure
+        {
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("mmverb-test-ir.wav");
+            f.deleteFile();
+            {
+                AudioBuffer<float> ir (2, (int) (fs * 2.5));
+                Random rr (5);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < ir.getNumSamples(); ++i)
+                        ir.setSample (c, i, (rr.nextFloat() * 2 - 1) * std::pow (10.0f, -3.0f * (float) i / (float) (fs * 1.2)));
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), fs, 2, 24, {}, 0));
+                wr->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
+            }
+            clean (p);
+            set (p, "space", (float) kIr);
+            set (p, "predelay", 0);
+            CHECK (p.loadIrFile (f), "IR : chargement");
+            std::printf ("  IR %s : %.2f s, RT60 lu %.2f s\n", p.irName.toRawUTF8(), p.irSeconds.load(), p.irRt.load());
+            CHECK (std::abs (p.irRt.load() - 1.2f) < 0.15f, "IR : RT60 lu %.2f", p.irRt.load());
+            // la convolution se charge sur un autre fil : on la laisse arriver
+            AudioBuffer<float> b (2, 256);
+            MidiBuffer mm;
+            for (int k = 0; k < 40; ++k) { b.clear(); p.processBlock (b, mm); Thread::sleep (5); }
+            p.engine.reset();
+            auto r = impulse (p, (int) (fs * 2.5));
+            const double rt = rt60 (r, fs);
+            float pk = 0;
+            for (int i = 0; i < r.getNumSamples(); ++i) pk = jmax (pk, std::abs (r.getSample (0, i)));
+            std::printf ("  IR convoluee : RT60 mesure %.2f s, crete %.3f\n", rt, pk);
+            CHECK (rt > 1.0 && rt < 1.4 && pk > 1.0e-3f && pk < 2.0f, "IR : RT60 %.2f crete %.3f", rt, pk);
+            // le projet garde l'IR
+            MemoryBlock st;
+            p.getStateInformation (st);
+            MMVerbProcessor q;
+            q.prepareToPlay (fs, 256);
+            q.setStateInformation (st.getData(), (int) st.getSize());
+            CHECK (q.irPath == f.getFullPathName() && q.irRt.load() > 1.0f, "IR : le projet ne la garde pas (%s)", q.irPath.toRawUTF8());
+            bool fin;
+            float pk2;
+            set (p, "wetonly", 1);
+            auto [o, i] = run (p, 2.0, fin, pk2);
+            std::printf ("  IR sur la musique : wet %+5.1f dB\n", 20 * std::log10 (o / i));
+        }
         std::printf ("v2 (ressort, inversion, drive, mesures, trou noir, EQ, sidechain) : ok\n");
     }
 
@@ -608,6 +652,11 @@ int main (int argc, char** argv)
         shoot ("face-spring.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (21); set (p, "mix", 40); }, 588, 734, 60);
         shoot ("face-reverse.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (23); set (p, "mix", 40); }, -1, -1, 70);
         shoot ("face-blackhole.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (27); set (p, "mix", 40); }, 932, 750, 120);
+        shoot ("face-ir.png", [] (MMVerbProcessor& p) {
+            set (p, "space", (float) kIr); set (p, "mix", 40);
+            p.loadIrFile (File::getSpecialLocation (File::tempDirectory).getChildFile ("mmverb-test-ir.wav"));
+            AudioBuffer<float> b (2, 256); MidiBuffer mm;
+            for (int k = 0; k < 40; ++k) { b.clear(); p.processBlock (b, mm); Thread::sleep (5); } }, 195, 516, 90);
         shoot ("face-tape-hall.png", [] (MMVerbProcessor& p) { p.setCurrentProgram (25); set (p, "mix", 40); }, -1, -1, 90);
     }
 

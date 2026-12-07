@@ -221,7 +221,7 @@ inline float tailTime (float f, float span) { return f * f * span; }
 
 
 // =================================================================================================================
-class Face : public Component
+class Face : public Component, public FileDragAndDropTarget
 {
 public:
     explicit Face (MMVerbProcessor& p) : proc (p)
@@ -233,6 +233,50 @@ public:
         loadLogo();
     }
     ~Face() override { setLookAndFeel (nullptr); }
+
+    // --- l'IR : un bouton LOAD IR (espace IR) et le glisser-deposer d'un WAV / AIFF n'importe ou sur la face ---
+    static constexpr float kIrBtnY = 505;
+    Rectangle<float> irButton() const { return { kSpace.getCentreX() - 60, kIrBtnY, 120, 22 }; }
+    std::unique_ptr<FileChooser> chooser;
+    String irError;
+    static bool isAudio (const String& f)
+    {
+        return File (f).hasFileExtension ("wav;aif;aiff;flac");
+    }
+    bool isInterestedInFileDrag (const StringArray& files) override
+    {
+        for (auto& f : files)
+            if (isAudio (f)) return true;
+        return false;
+    }
+    void filesDropped (const StringArray& files, int, int) override
+    {
+        for (auto& f : files)
+            if (isAudio (f)) { loadIr (File (f)); return; }
+    }
+    void loadIr (const File& f)
+    {
+        irError = {};
+        if (! proc.loadIrFile (f, &irError))
+        {
+            repaint (kSpace.toNearestInt());
+            return;
+        }
+        begin ("space");
+        setParam ("space", (float) kIr);
+        end ("space");
+        repaint();
+    }
+    void chooseIr()
+    {
+        chooser = std::make_unique<FileChooser> ("Load an impulse response (WAV / AIFF)",
+                                                 proc.irPath.isNotEmpty() ? File (proc.irPath).getParentDirectory() : File::getSpecialLocation (File::userMusicDirectory),
+                                                 "*.wav;*.aif;*.aiff;*.flac");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                              [this] (const FileChooser& fc) {
+                                  if (fc.getResult().existsAsFile()) loadIr (fc.getResult());
+                              });
+    }
 
     // ---------------------------------------------------------------------------------------------------------
     // Les commandes
@@ -258,6 +302,7 @@ public:
 
     bool preSynced() const { return value ("presync") > 0.5f; }
     bool decaySynced() const { return value ("decaysync") > 0.5f; }
+    bool isIr() const { return (int) value ("space") == kIr; }
     String decayText() const
     {
         if (decaySynced()) return decayDivNames()[(int) value ("decaydiv")];
@@ -308,9 +353,9 @@ public:
 
         // --- la reverbe : DECAY, SIZE, PRE-DELAY ---
         addKnob ([this] { return decaySynced() ? String ("decaydiv") : String ("decay"); }, 432, 404, 52, "DECAY",
-                 [this] (float) { return decayText(); });
-        addPill (Kind::BoolPill, "decaysync", { 392, 507, 80, 20 }, "SYNC");
-        addKnob (fixed ("size"), 562, 392, 34, "SIZE", fPct);
+                 [this] (float) { return isIr() ? fmtSeconds (proc.irRt.load()) + " IR" : decayText(); }, false, [this] { return isIr(); });
+        addPill (Kind::BoolPill, "decaysync", { 392, 507, 80, 20 }, "SYNC", 0, [this] { return isIr(); });
+        addKnob (fixed ("size"), 562, 392, 34, "SIZE", fPct, false, [this] { const int sp = (int) value ("space"); return sp == kIr || sp == kReverse; });
         addKnob ([this] { return preSynced() ? String ("prediv") : String ("predelay"); }, 650, 392, 34, "PRE-DELAY", [this] (float) { return preText(); });
         addPill (Kind::BoolPill, "presync", { 604, 300, 90, 24 }, "SYNC");
 
@@ -318,8 +363,8 @@ public:
         for (int i = 0; i < 3; ++i)
             addPill (Kind::ChoiceValue, "era", { 728 + 72.0f * (float) i, 326, 66, 28 }, eraNames()[i], i);
         addKnob (fixed ("early"), 756, 432, 30, "EARLY", fPct, false, [this] { const int sp = (int) value ("space"); return sp == 2 || sp >= kSpring; });
-        addKnob (fixed ("diffusion"), 834, 432, 30, "DIFFUSION", fPct);
-        addKnob (fixed ("bloom"), 912, 432, 30, "BLOOM", offPct);
+        addKnob (fixed ("diffusion"), 834, 432, 30, "DIFFUSION", fPct, false, [this] { return isIr(); });
+        addKnob (fixed ("bloom"), 912, 432, 30, "BLOOM", offPct, false, [this] { return isIr(); });
 
         // --- la sortie ---
         addKnob (fixed ("mix"), 1040, 404, 46, "MIX", fPct, false, [this] { return value ("wetonly") > 0.5f; });
@@ -342,16 +387,16 @@ public:
         addKnob (fixed ("width"), 466, 726, 24, "WIDTH", fPct);
 
         // --- le mouvement ---
-        addKnob (fixed ("moddepth"), 588, 622, 30, "DEPTH", offPct, false, [this] { return (int) value ("space") == kReverse; });
+        addKnob (fixed ("moddepth"), 588, 622, 30, "DEPTH", offPct, false, [this] { const int sp = (int) value ("space"); return sp == kReverse || sp == kIr; });
         addKnob (fixed ("modrate"), 692, 622, 30, "RATE", [] (float v) { return String (v, v < 1 ? 2 : 1) + " Hz"; }, false,
-                 [this] { return value ("moddepth") < 0.5f || (int) value ("space") == kReverse; });
+                 [this] { return value ("moddepth") < 0.5f || (int) value ("space") >= kReverse; });
         addKnob (fixed ("drive"), 588, 734, 30, "DRIVE", offPct);
         for (int i = 0; i < 2; ++i)
             addPill (Kind::ChoiceValue, "drivetype", { 650, 712 + 30.0f * (float) i, 80, 24 }, driveNames()[i], i,
                      [this] { return value ("drive") < 0.5f; });
 
         // --- le shimmer et FREEZE ---
-        addKnob (fixed ("shimmer"), 874, 612, 30, "SHIMMER", offPct);
+        addKnob (fixed ("shimmer"), 874, 612, 30, "SHIMMER", offPct, false, [this] { return isIr(); });
         for (int i = 0; i < shimNames().size(); ++i)
             addPill (Kind::ChoiceValue, "shimpitch", { 772 + 41.0f * (float) i, 692, 37, 24 }, shimNames()[i], i,
                      [this] { return value ("shimmer") < 0.5f; });
@@ -894,7 +939,16 @@ public:
             const float px = p.x + (j == Justification::centredLeft ? -6.0f : j == Justification::right ? 6.0f : 0.0f);
             text (g, spaceNames()[i], px, p.y, 9.0f, 700, i == e ? col::amberHi : (hoverSpace == i ? col::silk : col::dim), j, 0.1f);
         }
-        wrapped (g, spaceHints()[e], kSpace.getCentreX(), 494, 8.0f, col::dim, kSpace.getWidth() - 36, 13);
+        if (e == kIr)
+        {
+            const String what = irError.isNotEmpty() ? irError
+                              : proc.irName.isNotEmpty() ? proc.irName.toUpperCase() + "  " + String (proc.irSeconds.load(), 1) + " S"
+                                                         : String ("NO IR YET: LOAD ONE OR DROP A WAV HERE");
+            wrapped (g, what, kSpace.getCentreX(), 482, 8.0f, proc.irName.isNotEmpty() && irError.isEmpty() ? col::amber : col::dim, kSpace.getWidth() - 36, 13);
+            pillKey (g, irButton(), "LOAD IR", false, col::amber, 9.5f, hoverIrBtn);
+        }
+        else
+            wrapped (g, spaceHints()[e], kSpace.getCentreX(), 494, 8.0f, col::dim, kSpace.getWidth() - 36, 13);
     }
 
     void paintEra (Graphics& g)
@@ -1014,6 +1068,7 @@ public:
 
     // ---------------------------------------------------------------------------------------------------------
     // Les gestes
+    bool hoverIrBtn = false;
     int hover = -1, dragging = -1, hoverZone = 0, hoverSpace = -1, hoverHandle = 0, dragHandle = 0, hoverDot = 0, dragDot = 0;
     float dragStart = 0, dragStartY = 0;
 
@@ -1093,6 +1148,8 @@ public:
         if (kPreset.withWidth (30).contains (p)) z = 1;
         else if (kPreset.withTrimmedLeft (kPreset.getWidth() - 30).contains (p)) z = 2;
         else if (kPreset.contains (p)) z = 3;
+        const bool hb = (int) value ("space") == kIr && irButton().expanded (4).contains (p);
+        if (hb != hoverIrBtn) { hoverIrBtn = hb; repaint (irButton().expanded (6).toNearestInt()); }
         const int hs = kSpace.contains (p) ? spaceLabelAt (p) : -1;
         const int hh = handleAt (p), hd = dotAt (p);
         if (h != hover || z != hoverZone || hs != hoverSpace || hh != hoverHandle || hd != hoverDot)
@@ -1220,6 +1277,7 @@ public:
             for (auto& pid : dotPids (d)) begin (pid);
             return;
         }
+        if ((int) value ("space") == kIr && irButton().expanded (4).contains (p)) { chooseIr(); return; }
         if (kSpace.contains (p))
             if (const int s = spaceLabelAt (p); s >= 0) { begin ("space"); setParam ("space", (float) s); end ("space"); return; }
         const int h = hitTest (p);
@@ -1337,6 +1395,7 @@ public:
     int tickCount = 0;
     String lastCpuText;
     bool lastSync = false, lastDecaySync = false;
+    int lastIrCount = 0;
     int lastOnset = -1;
     float drawnBpm = -1;
     bool drawnPlaying = false;
@@ -1364,6 +1423,11 @@ public:
         for (const char* k : { "space", "decay", "size", "early", "bloom", "bassmult", "xover", "damp", "lowcut", "highcut", "gate", "presync", "prediv", "predelay", "decaysync", "decaydiv" })
             sig += value (k) * (float) (k[0] + 3 * k[1]);
         sig += (float) proc.hostBpm.load() * 0.01f * (decaySynced() ? 1.0f : 0.0f);
+        if (const int ic = proc.irCount.load(); ic != lastIrCount)
+        {
+            lastIrCount = ic;
+            repaint();
+        }
         const int on = m.onsetCount.load();
         const float playT = playTime();
         const bool lit = playT >= 0 && playT < span + 0.7f;
@@ -1399,7 +1463,7 @@ public:
             if (c.prm != nullptr && std::abs (c.prm->getValue() - c.last) > 1.0e-5f)
             {
                 repaint ((c.area.isEmpty() ? c.hit.expanded (14, 34) : c.area).toNearestInt());
-                if (c.pid() == "space") repaint (kChar.toNearestInt()); // EARLY grise en PLATE
+                if (c.pid() == "space") repaint (); // des commandes grisees dans plusieurs sections
             }
         if (proc.presetName != drawnPreset) repaint (kPreset.expanded (4).toNearestInt());
     }
