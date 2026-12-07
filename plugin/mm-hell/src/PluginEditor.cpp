@@ -593,7 +593,7 @@ public:
 
 
     // --- les animations de la SPIRAL MAP (au choix de Mika : A spectre reel, B cometes, C tire-bouchon) -------------
-    int mapStyle = 0;
+    int mapStyle = 2; // B, choisi par Mika le 7 dec
     double animClock = 0; // secondes de face (60 tics = 1 s)
 
     // A : le spectre reel du mouille, ecrit par la tete de lecture a l'endroit de la repetition qui sonne
