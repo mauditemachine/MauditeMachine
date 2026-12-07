@@ -1496,7 +1496,7 @@ MMDistoEditor::MMDistoEditor (MMDistoProcessor& p) : AudioProcessorEditor (p), p
     setResizable (true, true);
     setResizeLimits (kW * 50 / 100, kH * 50 / 100, kW * 160 / 100, kH * 160 / 100);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
-    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kW;
+    int w = proc.editorWidth.load() > 0 ? proc.editorWidth.load() : kOpenW;
     if (auto* dsp = Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = dsp->userArea;

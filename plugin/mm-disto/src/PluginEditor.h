@@ -21,6 +21,9 @@ public:
     void resized() override;
 
     static constexpr int kW = 1280, kH = 820;
+    // La taille a l'ouverture d'une instance neuve (Mika, 2026-12-07, capture dans Ableton : "a l'ouverture je veux
+    // que ca soit cette taille" : 1319 x 845 points, soit 103 %)
+    static constexpr int kOpenW = 1320;
     Face& getFace() { return *face; }
 
 private:
