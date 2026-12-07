@@ -280,6 +280,8 @@ const DJ_UNIT_MS = 420;
  */
 // v31 (Mika : "je viens de freez mon cpu") : le plugin plafonne a 30 images par seconde (33 ms), le site garde 12 ms
 const FRAME_MIN_MS = PLUGIN_ARP ? 33 : 12;
+/** Le resserrement du cadre du plugin MM-ARP (updateCamera) : < 1, la face un peu plus grande que la fenetre. */
+const PLUGIN_ARP_COVER = 0.985;
 /** v33 (maquette) : apres un mouvement, le plugin reste a 60 images/s ce temps (ms) */
 const HOT_MS = 250;
 
@@ -1833,7 +1835,14 @@ export class Stage {
     const inset = Math.min(this.height * 0.7, Math.max(insetPx, rest ? IOS_BAR_LIFT.bottom : 0));
     const head = Math.min(this.height * 0.2, Math.max(headPx, rest ? IOS_BAR_LIFT.top : 0));
     const free = Math.max(1, this.height - inset - head);
-    const hwBase = Math.max(F.hw0, (F.h / (PLUGIN ? 1 : FIT_H) / 2) * (W / free)) * (PLUGIN_RYTM ? PLUGIN_VIEW.fit : 1);
+    // Le plugin MM-ARP (2026-12-07, Mika : "le bois sur les cote laisse du noir et ca coupe ! je veux un plugin correctement
+    // coupe") : le cadre VOY_PLUGIN_FACE couvre toute la fenetre (le cote de trop est rogne, jamais une bande) et se resserre
+    // de PLUGIN_ARP_COVER : la bande noire au-dessus du panneau et les coins arrondis des joues sortent de la fenetre.
+    // Capot ouvert : la place libre au-dessus du panneau, comme avant (hwOpen).
+    const hwBase =
+      PLUGIN_ARP && free >= this.height - 1
+        ? Math.min(F.hw0, (F.h / 2) * (W / free)) * PLUGIN_ARP_COVER
+        : Math.max(F.hw0, (F.h / (PLUGIN ? 1 : FIT_H) / 2) * (W / free)) * (PLUGIN_RYTM ? PLUGIN_VIEW.fit : 1);
     if (PLUGIN_ARP) this.faceDpu = (W / (2 * hwBase)) * this.renderer.getPixelRatio();
     const e = this.explodeFrame();
     // Ouvert (desktop, 2026-10-05) : l'interieur (la plaque et sa carte) remplit la vue ; sinon la pile entiere
