@@ -28,6 +28,12 @@ const Rectangle<float> kScope { 484, 360, 176, 80 };
 const Rectangle<float> kEnvMeter { 928, 520, 208, 10 };
 const Rectangle<float> kPreset { 476, 17, 300, 24 };
 const Rectangle<float> kHeaderLive { 796, 12, 360, 34 };
+// les pages (2026-12-08) : FILTER, AUTO PAN, AUTO SHIFT ; la LED de l'onglet allume / coupe le module
+const Rectangle<float> kTabs[] = { { 62, 307, 124, 18 }, { 192, 307, 124, 18 }, { 322, 307, 124, 18 } };
+const Rectangle<float> kTabRow { 56, 304, 1090, 24 };
+const Rectangle<float> kKeys { 68, 360, 372, 50 };
+const char* kTabNames[] = { "FILTER", "AUTO PAN", "AUTO SHIFT" };
+const char* kTabPids[] = { "filon", "panon", "shon" };
 
 namespace col
 {
@@ -207,6 +213,7 @@ public:
         setOpaque (true);
         setLookAndFeel (&look);
         spec.fill (-120.0f);
+        page = jlimit (0, 2, proc.page.load());
         buildControls();
         resolve();
         loadLogo();
@@ -231,7 +238,12 @@ public:
         float last = -1.0f;
         std::function<bool()> dim; // grisee quand elle ne sert pas
         Rectangle<float> area;     // ce qui est redessine quand elle change (sa section)
+        int page = -1;             // -1 : sur toutes les pages (OUTPUT)
+        const StringArray* choices = nullptr; // MenuBox : la liste (les divisions par defaut)
     };
+    int buildPage = -1;
+    int page = 0;
+    bool visible (const Ctl& c) const { return c.page < 0 || c.page == page; }
     std::vector<Ctl> ctls;
     MenuLook look;
 
@@ -255,6 +267,7 @@ public:
         Ctl c { Kind::Knob, std::move (pid), { cx, cy }, r, Rectangle<float> (cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12), std::move (name), 0, std::move (fmt), centre };
         c.dim = std::move (dim);
         c.area = sectionOf (c.c);
+        c.page = buildPage;
         ctls.push_back (std::move (c));
     }
     void addKnob (const char* pid, float cx, float cy, float r, const char* name, std::function<String (float)> fmt, bool centre = false,
@@ -267,6 +280,7 @@ public:
         Ctl c { k, [p = pid] { return p; }, r.getCentre(), 0, r, [n = name] { return n; }, v };
         c.dim = std::move (dim);
         c.area = sectionOf (c.c);
+        c.page = buildPage;
         ctls.push_back (std::move (c));
     }
 
@@ -276,6 +290,8 @@ public:
         auto sgn = [] (float v) { return fmtSigned (v); };
         auto div = [] (float v) { return divNames()[jlimit (0, divNames().size() - 1, roundToInt (v))]; };
 
+        buildPage = 0;
+        addPill (Kind::BoolPill, "filon", { 380, 336, 60, 17 }, "ON");
         // --- les types, dans l'ecran ---
         for (int i = 0; i < kNumTypes; ++i)
             addPill (Kind::TypePill, "type", { 71.0f + 106.4f * (float) i, 74, 100, 22 }, typeNames()[i], i);
@@ -350,10 +366,120 @@ public:
         addKnob ("scfgain", 852, 660, 18, "GAIN", [] (float v) { return fmtDb (v); }, true,
                  [this] { return value ("scfilt") < 0.5f || (int) value ("sctype") > 2; });
 
-        // --- la sortie ---
+        buildPanPage();
+        buildShiftPage();
+
+        // --- la sortie (sur toutes les pages) ---
+        buildPage = -1;
         addPill (Kind::BoolPill, "clip", { 928, 590, 72, 20 }, "CLIP");
         addKnob ("out", 962, 656, 20, "OUTPUT", [] (float v) { return fmtDb (v); }, true);
         addKnob ("mix", 1080, 640, 30, "DRY/WET", pct);
+    }
+
+    // --- AUTO PAN (page 1) ---
+    int panRateMode() const { return (int) value ("panratemode"); }
+    bool panSpin() const { return (int) value ("panstereo") == 1; }
+    void buildPanPage()
+    {
+        buildPage = 1;
+        auto pct = [] (float v) { return fmtPct (v); };
+        for (int i = 0; i < 9; ++i)
+            addPill (Kind::TypePill, "panwave", { 71.0f + 118.2f * (float) i, 74, 112, 22 }, panWaveShort()[i], i);
+        // AUTO PAN
+        addPill (Kind::BoolPill, "panon", { 380, 336, 60, 17 }, "ON");
+        addKnob ("panamt", 128, 430, 46, "AMOUNT", pct);
+        addKnob ("panshape", 262, 392, 28, "SHAPE", [] (float v) { return fmtSigned (v); }, true);
+        addKnob ("panoffset", 372, 392, 28, "OFFSET", [] (float v) { return String (roundToInt (v)) + " DEG"; });
+        for (int i = 0; i < 2; ++i)
+            addPill (Kind::ChoiceValue, "panmode", { 250 + 98.0f * (float) i, 474, 92, 20 }, panModeNames()[i], i);
+        addPill (Kind::BoolPill, "paninv", { 250, 512, 92, 20 }, "INVERT");
+        // RATE
+        for (int i = 0; i < 4; ++i)
+            addPill (Kind::ChoiceValue, "panratemode", { 484 + 44.67f * (float) i, 503, 42, 19 }, lfoModeNames()[i], i);
+        addKnob ([this] { static const char* p[] = { "panrate", "pantime", "pansync", "pan16" }; return String (p[jlimit (0, 3, panRateMode())]); }, 740, 410, 34,
+                 [this] { static const char* n[] = { "RATE", "TIME", "SYNC", "16TH" }; return String (n[jlimit (0, 3, panRateMode())]); },
+                 [this] (float v) {
+                     switch (panRateMode())
+                     {
+                         case ModeTime: return fmtMs (v * 1000.0f);
+                         case ModeSync: return divNames()[jlimit (0, divNames().size() - 1, roundToInt (v))];
+                         case Mode16th: return String (roundToInt (v)) + " / 16";
+                         default: return String (v, v < 10 ? 2 : 1) + " Hz";
+                     }
+                 });
+        addKnob ("pandyn", 848, 410, 26, "DYN RATE", [] (float v) { return fmtSigned (v); }, true);
+        // STEREO
+        addPill (Kind::ChoiceValue, "panstereo", { 928, 484, 100, 20 }, "PHASE", 0);
+        addPill (Kind::ChoiceValue, "panstereo", { 1034, 484, 100, 20 }, "SPIN", 1);
+        addKnob ([this] { return panSpin() ? String ("panspin") : String ("panphase"); }, 1030, 410, 34, [this] { return panSpin() ? String ("SPIN") : String ("PHASE"); },
+                 [this] (float v) { return panSpin() ? fmtPct (v) : String (roundToInt (v)) + " DEG"; }, false,
+                 [this] { return (int) value ("panmode") == 1 && ! panSpin(); });
+        // TRANSIENTS
+        addKnob ("panatk", 112, 646, 24, "ATTACK", [] (float v) { return v < 0.5f ? String ("OFF") : fmtMs (v); });
+        // CHARACTER
+        addPill (Kind::BoolPill, "panharm", { 484, 590, 120, 20 }, "HARMONIC");
+        addPill (Kind::BoolPill, "panvint", { 484, 646, 120, 20 }, "VINTAGE");
+    }
+
+    // --- AUTO SHIFT (page 2) ---
+    bool shMidi() const { return value ("shmidi") > 0.5f; }
+    void buildShiftPage()
+    {
+        buildPage = 2;
+        auto pct = [] (float v) { return fmtPct (v); };
+        auto ms = [] (float v) { return v < 0.5f ? String ("OFF") : fmtMs (v); };
+        // QUANTIZER
+        addPill (Kind::BoolPill, "shon", { 380, 336, 60, 17 }, "ON");
+        {
+            addPill (Kind::MenuBox, "shroot", { 68, 420, 64, 20 }, "", 0, [this] { return (int) value ("shscale") == kCustomScale; });
+            ctls.back().choices = &noteNames();
+            addPill (Kind::MenuBox, "shscale", { 138, 420, 156, 20 }, "");
+            ctls.back().choices = &scaleNames();
+        }
+        addPill (Kind::BoolPill, "shsmooth", { 300, 420, 140, 20 }, "SMOOTH");
+        addKnob ("shstr", 100, 490, 22, "STRENGTH", pct, false, [this] { return shMidi(); });
+        addKnob ("shsmtime", 190, 490, 22, "RETUNE", [] (float v) { return fmtMs (v); }, false, [this] { return shMidi() || value ("shsmooth") < 0.5f; });
+        addKnob ("shdeg", 280, 490, 22, "DEGREES", [] (float v) { return (v > 0.5f ? "+" : "") + String (roundToInt (v)); }, true, [this] { return shMidi(); });
+        addKnob ("shin", 370, 490, 22, "INPUT", [] (float v) { return fmtDb (v); }, true);
+        // PITCH / FORMANT
+        addKnob ("shsemi", 516, 398, 26, "SEMI", [] (float v) { return (v > 0.5f ? "+" : "") + String (roundToInt (v)) + " ST"; }, true);
+        addKnob ("shfine", 600, 398, 26, "FINE", [] (float v) { return (v > 0.5f ? "+" : "") + String (roundToInt (v)) + " CT"; }, true);
+        addKnob ("shform", 684, 398, 26, "FORMANT", [] (float v) { return fmtSigned (v); }, true);
+        addKnob ("shfol", 768, 398, 26, "FOLLOW", pct);
+        addKnob ("shmix", 852, 398, 26, "MIX", pct);
+        for (int i = 0; i < 3; ++i)
+            addPill (Kind::ChoiceValue, "shrange", { 484 + 64.0f * (float) i, 480, 60, 20 }, rangeNames()[i], i);
+        addPill (Kind::BoolPill, "shlive", { 680, 480, 72, 20 }, "LIVE");
+        // VIBRATO
+        addKnob ("vibamt", 962, 398, 24, "AMOUNT", [] (float v) { return v < 0.5f ? String ("OFF") : String (roundToInt (v)) + " CT"; });
+        addKnob ("vibrate", 1032, 398, 24, "RATE", [] (float v) { return String (v, 1) + " HZ"; }, false, [this] { return value ("vibamt") < 0.5f; });
+        addKnob ("vibfade", 1102, 398, 24, "FADE IN", ms, false, [this] { return value ("vibamt") < 0.5f; });
+        addPill (Kind::BoolPill, "vibnat", { 928, 480, 110, 20 }, "NATURAL", 0, [this] { return value ("vibamt") < 0.5f; });
+        // MIDI
+        addPill (Kind::BoolPill, "shmidi", { 68, 590, 64, 20 }, "MIDI");
+        for (int i = 0; i < 2; ++i)
+            addPill (Kind::ChoiceValue, "shpoly", { 138 + 62.0f * (float) i, 590, 58, 20 }, polyNames()[i], i, [this] { return ! shMidi(); });
+        for (int i = 0; i < 3; ++i)
+            addPill (Kind::ChoiceValue, "shvoices", { 266 + 38.0f * (float) i, 590, 34, 20 }, voiceNames()[i], i,
+                     [this] { return ! shMidi() || (int) value ("shpoly") == 0; });
+        addPill (Kind::BoolPill, "shlatch", { 382, 590, 66, 20 }, "LATCH", 0, [this] { return ! shMidi(); });
+        addKnob ("shglide", 100, 652, 20, "GLIDE", ms, false, [this] { return ! shMidi() || (int) value ("shpoly") == 1; });
+        addKnob ("shmatk", 180, 652, 20, "ATTACK", [] (float v) { return fmtMs (v); }, false, [this] { return ! shMidi(); });
+        addKnob ("shmrel", 260, 652, 20, "RELEASE", [] (float v) { return fmtMs (v); }, false, [this] { return ! shMidi(); });
+        addKnob ("shbend", 340, 652, 20, "BEND", [] (float v) { return String (roundToInt (v)) + " ST"; }, false, [this] { return ! shMidi(); });
+        // SHIFT LFO
+        addPill (Kind::MenuBox, "shlwave", { 484, 590, 128, 20 }, "");
+        ctls.back().choices = &shLfoWaveNames();
+        addPill (Kind::BoolPill, "shlsync", { 618, 590, 68, 20 }, "SYNC");
+        addPill (Kind::BoolPill, "shlreset", { 692, 590, 86, 20 }, "RETRIG");
+        addKnob ([this] { return value ("shlsync") > 0.5f ? String ("shldiv") : String ("shlrate"); }, 502, 658, 18, fixed ("RATE"),
+                 [this] (float v) { return value ("shlsync") > 0.5f ? divNames()[jlimit (0, divNames().size() - 1, roundToInt (v))] : String (v, 2) + " HZ"; });
+        addKnob ("shldelay", 562, 658, 18, "DELAY", ms);
+        addKnob ("shlatk", 622, 658, 18, "ATTACK", ms);
+        addKnob ("shlpitch", 692, 658, 18, "PITCH", [] (float v) { return String (v, 1) + " ST"; }, true);
+        addKnob ("shlform", 752, 658, 18, "FORMANT", [] (float v) { return fmtSigned (v); }, true);
+        addKnob ("shlvol", 812, 658, 18, "VOLUME", pct);
+        addKnob ("shlpan", 872, 658, 18, "PAN", pct);
     }
 
     void resolve()
@@ -420,57 +546,159 @@ public:
             g.drawImage (m, Rectangle<float> (62, 23, w, h), RectanglePlacement::stretchToFit, true);
         }
         text (g, "MM-FILTER", 318, 30, 19, 600, col::silk, Justification::centredLeft, 0.14f);
-        text (g, "FIRMWARE V.1.0 / 2026", 1146, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
+        text (g, "FIRMWARE V.1.1 / 2026", 1146, 37, 7.0f, 700, col::faint, Justification::right, 0.18f);
 
-        sectionTitle (g, kFilter, "FILTER");
-        sectionTitle (g, kLfo, "LFO");
-        sectionTitle (g, kEnv, "ENVELOPE");
-        sectionTitle (g, kStereo, "LFO STEREO / QUANTIZE");
-        sectionTitle (g, kSc, "SIDECHAIN");
+        bgPage = page;
         sectionTitle (g, kOut, "OUTPUT");
-        caption (g, "CIRCUIT", 200, 465);
-        caption (g, "SLOPE", 200, 522);
-        caption (g, "QUANTIZE", 248, 580);
-        caption (g, "ENV", 928, 512);
+        if (page == 0)
+        {
+            sectionTitle (g, kFilter, "FILTER");
+            sectionTitle (g, kLfo, "LFO");
+            sectionTitle (g, kEnv, "ENVELOPE");
+            sectionTitle (g, kStereo, "LFO STEREO / QUANTIZE");
+            sectionTitle (g, kSc, "SIDECHAIN");
+            caption (g, "CIRCUIT", 200, 465);
+            caption (g, "SLOPE", 200, 522);
+            caption (g, "QUANTIZE", 248, 580);
+            caption (g, "ENV", 928, 512);
+        }
+        else if (page == 1)
+        {
+            sectionTitle (g, kFilter, "AUTO PAN");
+            sectionTitle (g, kLfo, "RATE");
+            sectionTitle (g, kEnv, "STEREO");
+            sectionTitle (g, kStereo, "TRANSIENTS");
+            sectionTitle (g, kSc, "CHARACTER");
+            caption (g, "MODE", 200, 484);
+            caption (g, "WAVE: ON THE SCREEN", 484, 455);
+            caption (g, "PHASE: R BEHIND L   SPIN: R FASTER", 928, 520);
+            text (g, "ATTACK: THE DEPTH RESTARTS FROM ZERO", 176, 620, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "AT EACH HIT AND COMES BACK IN THIS TIME", 176, 636, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "(DRUMS KEEP THEIR PUNCH)", 176, 652, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "LOWS AND HIGHS MOVE IN OPPOSITION", 616, 600, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "(SPLIT AT 600 HZ)", 616, 616, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "SOFTER CURVE, TUBE-LIKE GRAIN", 616, 656, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+        }
+        else
+        {
+            sectionTitle (g, kFilter, "QUANTIZER");
+            sectionTitle (g, kLfo, "PITCH / FORMANT");
+            sectionTitle (g, kEnv, "VIBRATO");
+            sectionTitle (g, kStereo, "MIDI");
+            sectionTitle (g, kSc, "SHIFT LFO");
+            caption (g, "RANGE", 484, 470);
+            text (g, "FOLLOW 100 %: THE FORMANTS STAY (NATURAL VOICE)", 484, 520, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "FOLLOW 0 %: THEY MOVE WITH THE PITCH", 484, 534, 7.5f, 700, col::dim, Justification::centredLeft, 0.12f);
+            text (g, "VOICES", 268, 580, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+            text (g, "VIBRATO FADES IN AFTER EACH NOTE", 928, 520, 7.0f, 700, col::dim, Justification::centredLeft, 0.12f);
+        }
 
-        // graduations autour des knobs
+        // graduations autour des knobs de la page
         for (auto& c : ctls)
-            if (c.kind == Kind::Knob)
+            if (c.kind == Kind::Knob && visible (c))
                 knobScale (g, c.c.x, c.c.y, c.r, c.centre, c.r >= 30 ? 10 : 8);
 
-        // l'aide sous l'ecran
-        float x = 62;
-        auto part = [&] (const String& s, Colour c) {
-            text (g, s, x, 316, 8.0f, 700, c, Justification::centredLeft, 0.14f);
-            x += textWidth (s, 8.0f, 700, 0.14f) + 4;
+        // l'aide sous l'ecran (a droite des onglets)
+        static const char* help[3][8] = {
+            { "DRAG THE DOT:", "FREQ + RES", "   WHEEL:", "RES", "   DOUBLE-CLICK:", "RESET", "   SHIFT + DRAG:", "FINE" },
+            { "ORDER:", "SHIFT > FILTER > PAN", "   DOUBLE-CLICK:", "RESET", "   SHIFT + DRAG:", "FINE", "", "" },
+            { "CLICK THE KEYS:", "YOUR OWN SCALE", "   MIDI:", "PLAY NOTES INTO MM-FILTER", "   LATENCY:", "SET BY RANGE", "", "" },
         };
-        part ("DRAG THE DOT:", col::dim);
-        part ("FREQ (SIDEWAYS), RES (UP / DOWN)", col::silk);
-        part ("   WHEEL ON THE SCREEN:", col::dim);
-        part ("RES", col::silk);
-        part ("   DOUBLE-CLICK A KNOB:", col::dim);
-        part ("RESET", col::silk);
-        part ("   SHIFT + DRAG:", col::dim);
-        part ("FINE", col::silk);
+        float w = 0;
+        for (int k = 0; k < 8; ++k) w += textWidth (help[page][k], 8.0f, 700, 0.14f) + (help[page][k][0] != 0 ? 4 : 0);
+        float x = 1140 - w;
+        for (int k = 0; k < 8; ++k)
+        {
+            if (help[page][k][0] == 0) continue;
+            text (g, help[page][k], x, 316, 8.0f, 700, k % 2 == 0 ? col::dim : col::silk, Justification::centredLeft, 0.14f);
+            x += textWidth (help[page][k], 8.0f, 700, 0.14f) + 4;
+        }
+    }
+
+    // Les onglets : la page ; la LED allume / coupe le module
+    void paintTabs (Graphics& g)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto r = kTabs[i];
+            const bool sel = page == i, on = value (kTabPids[i]) > 0.5f, hot = hoverTab == i, hotLed = hoverTab == i + 10;
+            g.setColour (Colour (0x55000000));
+            g.fillRoundedRectangle (r.translated (0, 1.5f), 4);
+            g.setGradientFill (ColourGradient (Colour (sel ? 0xff3a332b : hot ? 0xff2e2b27 : 0xff201e1b), r.getX(), r.getY(), Colour (0xff121110), r.getX(), r.getBottom(), false));
+            g.fillRoundedRectangle (r, 4);
+            g.setColour (sel ? col::amber : Colour (0x22ffffff));
+            g.drawRoundedRectangle (r.reduced (0.5f), 4, sel ? 1.2f : 0.8f);
+            const float lx = r.getX() + 11, ly = r.getCentreY();
+            if (on)
+            {
+                g.setColour (col::amber.withAlpha (hotLed ? 0.45f : 0.25f));
+                g.fillEllipse (lx - 6, ly - 6, 12, 12);
+                g.setColour (col::amber);
+                g.fillEllipse (lx - 3, ly - 3, 6, 6);
+            }
+            else
+            {
+                g.setColour (hotLed ? Colour (0xff4a4640) : Colour (0xff0d0c0b));
+                g.fillEllipse (lx - 3, ly - 3, 6, 6);
+                g.setColour (Colour (0x30ffffff));
+                g.drawEllipse (lx - 3, ly - 3, 6, 6, 0.8f);
+            }
+            text (g, kTabNames[i], r.getCentreX() + 8, r.getCentreY(), 9.0f, 700, sel ? col::amberHi : (hot ? col::silk : col::dim), Justification::horizontallyCentred, 0.16f);
+        }
+        drawnTabSig = tabSig();
+    }
+    String tabSig() const { return String (page) + String ((int) (value ("filon") > 0.5f)) + String ((int) (value ("panon") > 0.5f)) + String ((int) (value ("shon") > 0.5f)) + String (hoverTab); }
+    String drawnTabSig;
+    int hoverTab = -1, bgPage = -1;
+    int tabAt (Point<float> p) const
+    {
+        for (int i = 0; i < 3; ++i)
+            if (kTabs[i].contains (p)) return p.x < kTabs[i].getX() + 22 ? i + 10 : i;
+        return -1;
+    }
+    void setPage (int pg)
+    {
+        page = jlimit (0, 2, pg);
+        proc.page = page;
+        hover = -1;
+        resolve();
+        background = {};
+        repaint();
     }
 
     // ---------------------------------------------------------------------------------------------------------
     void paint (Graphics& g) override
     {
-        if (background.isNull() || std::abs (bgScale - currentScale()) > 0.001f)
+        if (background.isNull() || std::abs (bgScale - currentScale()) > 0.001f || bgPage != page)
             renderBackground();
         gS = bgScale;
         const auto clip = g.getClipBounds().toFloat();
         g.drawImage (background, getLocalBounds().toFloat());
 
         if (clip.intersects (kHeaderLive.getUnion (kPreset.expanded (4)))) paintHeader (g);
-        if (clip.intersects (kGraph)) paintGraph (g);
-        if (clip.intersects (kScope)) paintScope (g);
-        if (clip.intersects (kEnvMeter.expanded (4))) paintEnvMeter (g);
-        if (clip.intersects (kSc)) paintScHint (g);
+        if (clip.intersects (kTabRow)) paintTabs (g);
+        if (page == 0)
+        {
+            if (clip.intersects (kGraph)) paintGraph (g);
+            if (clip.intersects (kScope)) paintScope (g);
+            if (clip.intersects (kEnvMeter.expanded (4))) paintEnvMeter (g);
+            if (clip.intersects (kSc)) paintScHint (g);
+        }
+        else if (page == 1)
+        {
+            if (clip.intersects (kGraph)) paintPanScreen (g);
+            if (clip.intersects (kScope)) paintPanScope (g);
+            if (clip.intersects (kStereo)) paintTransient (g);
+        }
+        else
+        {
+            if (clip.intersects (kGraph)) paintShiftScreen (g);
+            if (clip.intersects (kKeys.expanded (4))) paintKeys (g);
+            if (clip.intersects (kLfo)) paintLatency (g);
+        }
         if (clip.intersects (kOut)) paintClipLed (g);
         for (int i = 0; i < (int) ctls.size(); ++i)
-            if (clip.intersects (ctls[(size_t) i].hit.expanded (14, 34))) paintCtl (g, i);
+            if (visible (ctls[(size_t) i]) && clip.intersects (ctls[(size_t) i].hit.expanded (14, 34))) paintCtl (g, i);
     }
 
     String drawnPreset;
@@ -819,6 +1047,396 @@ public:
         text (g, "CLIP", x + 10, y, 7.0f, 700, col::dim, Justification::centredLeft, 0.18f);
     }
 
+
+    // =========================================================================================================
+    // AUTO PAN : l'ecran (les gains L / R dans le temps, le champ stereo), la forme sur un cycle, la profondeur
+    void offOverlay (Graphics& g, const String& what)
+    {
+        g.setColour (Colour (0xb0030303));
+        g.fillRect (kGraph);
+        text (g, what + " IS OFF", kGraph.getCentreX(), kGraph.getCentreY() - 10, 13.0f, 700, col::silk, Justification::horizontallyCentred, 0.2f);
+        text (g, "CLICK ON (OR THE LED OF ITS TAB) TO SWITCH IT ON", kGraph.getCentreX(), kGraph.getCentreY() + 12, 8.0f, 700, col::dim,
+              Justification::horizontallyCentred, 0.16f);
+    }
+
+    void paintPanScreen (Graphics& g)
+    {
+        const auto s = snap();
+        auto& pan = proc.engine.pan;
+        Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (kGraph.toNearestInt());
+        const float x0 = kGraph.getX() + 40, x1 = kGraph.getRight() - 280, y0 = kGraph.getY() + 30, y1 = kGraph.getBottom() - 14;
+        for (int k = 0; k <= 4; ++k)
+        {
+            const float y = y0 + (y1 - y0) * (float) k / 4.0f;
+            g.setColour (Colour (k == 0 || k == 4 ? 0x1cffffff : 0x0bffffff));
+            g.fillRect (x0, y, x1 - x0, 1.0f);
+            text (g, String (100 - 25 * k), kGraph.getX() + 6, y, 7.0f, 700, col::faint.brighter (0.3f));
+        }
+        text (g, "GAIN %", kGraph.getX() + 6, kGraph.getY() + 14, 7.0f, 700, col::faint.brighter (0.3f));
+        // l'historique : 900 points de 64 echantillons
+        const int64_t w = pan.histW.load (std::memory_order_acquire);
+        constexpr int nP = 900;
+        for (int c = 1; c >= 0; --c)
+        {
+            Path p;
+            for (int k = 0; k < nP; ++k)
+            {
+                const int64_t idx = w - nP + k;
+                const float gv = idx < 0 ? 1.0f : (c == 0 ? pan.histL : pan.histR)[(size_t) (idx & (AutoPan::kHist - 1))].load (std::memory_order_relaxed);
+                const float x = x0 + (x1 - x0) * (float) k / (float) (nP - 1), y = y1 - (y1 - y0) * jlimit (0.0f, 1.0f, gv);
+                if (k == 0) p.startNewSubPath (x, y);
+                else p.lineTo (x, y);
+            }
+            g.setColour (c == 0 ? col::amber : Colour (0xff7cc4ff).withAlpha (0.8f));
+            g.strokePath (p, PathStrokeType (c == 0 ? 2.0f : 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        // le champ stereo : deux haut-parleurs, la balle va vers celui qui sonne
+        const float gl = pan.mGL.load(), gr = pan.mGR.load();
+        const float cx = kGraph.getRight() - 140, cy = kGraph.getCentreY() + 10, half = 96;
+        g.setColour (Colour (0x16ffffff));
+        g.fillRect (cx - half, cy, 2 * half, 1.0f);
+        for (int c = 0; c < 2; ++c)
+        {
+            const float gv = c == 0 ? gl : gr, sx = cx + (c == 0 ? -half : half);
+            const float r = 8 + 16 * gv;
+            g.setColour ((c == 0 ? col::amber : Colour (0xff7cc4ff)).withAlpha (0.12f + 0.35f * gv));
+            g.fillEllipse (sx - r, cy - r, 2 * r, 2 * r);
+            g.setColour (c == 0 ? col::amber : Colour (0xff7cc4ff));
+            g.drawEllipse (sx - 8, cy - 8, 16, 16, 1.4f);
+            text (g, c == 0 ? "L" : "R", sx, cy, 9.0f, 700, col::ink, Justification::horizontallyCentred);
+        }
+        const float bal = (gr - gl) / jmax (0.05f, gl + gr);
+        const float bx = cx + bal * (half - 26), br = 5 + 7 * jlimit (0.0f, 1.0f, 0.5f * (gl + gr));
+        g.setColour (Colours::white.withAlpha (0.18f));
+        g.fillEllipse (bx - br - 5, cy - br - 5, 2 * br + 10, 2 * br + 10);
+        g.setColour (col::silk);
+        g.fillEllipse (bx - br, cy - br, 2 * br, 2 * br);
+        text (g, (int) s.panmode == 1 ? "TREMOLO: BOTH SIDES TOGETHER" : "PANNING: THE BALL IS WHERE YOU HEAR IT", cx, kGraph.getBottom() - 22, 7.0f, 700, col::dim,
+              Justification::horizontallyCentred, 0.14f);
+        // les puces
+        const double hz = AutoPan::rateHz (s);
+        chipRow (g, x0, kGraph.getY() + 14,
+                 { { "", panModeNames()[jlimit (0, 1, (int) s.panmode)] }, { "", panWaveNames()[jlimit (0, 8, (int) s.panwave)] },
+                   { "", hz >= 1.0 ? String (hz, 2) + " HZ" : String (1.0 / jmax (1.0e-3, hz), 2) + " S" }, { "AMOUNT", fmtPct (s.panamt) } },
+                 col::amberHi);
+        float x = kGraph.getRight() - 12;
+        auto key = [&] (const String& n, Colour c) {
+            const float tw = textWidth (n, 7.5f, 700, 0.18f);
+            text (g, n, x, kGraph.getY() + 14, 7.5f, 700, col::dim, Justification::right, 0.18f);
+            x -= tw + 8;
+            g.setColour (c);
+            g.fillRect (x - 12, kGraph.getY() + 13.0f, 12.0f, 2.0f);
+            x -= 24;
+        };
+        key ("RIGHT", Colour (0xff7cc4ff));
+        key ("LEFT", col::amber);
+        if (s.panon < 0.5f) offOverlay (g, "AUTO PAN");
+    }
+
+    void paintPanScope (Graphics& g)
+    {
+        const auto s = snap();
+        auto& pan = proc.engine.pan;
+        Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (kScope.toNearestInt());
+        g.setColour (col::screen);
+        g.fillRoundedRectangle (kScope, 6);
+        const auto r = kScope.reduced (8, 14);
+        g.setColour (Colour (0x10ffffff));
+        g.fillRect (r.getX(), r.getCentreY(), r.getWidth(), 1.0f);
+        const int w = jlimit (0, 8, (int) s.panwave);
+        const float shp = s.panshape * 0.01f;
+        const bool inv = s.paninv > 0.5f;
+        static const float rnd[] = { 0.2f, -0.7f, 0.55f, 0.9f, -0.3f, -0.85f, 0.4f, 0.1f, -0.5f, 0.7f };
+        auto shaped = [&] (float v) {
+            if (inv) v = -v;
+            if (shp > 0.001f) v = (v < 0 ? -1.0f : 1.0f) * std::pow (std::abs (v), 1.0f / (1.0f + 4.0f * shp));
+            else if (shp < -0.001f) v = (v < 0 ? -1.0f : 1.0f) * std::pow (std::abs (v), 1.0f + 3.0f * -shp);
+            return v;
+        };
+        Path p;
+        const int nPts = 160;
+        for (int k = 0; k <= nPts; ++k)
+        {
+            const float ph = (float) k / (float) nPts;
+            float v;
+            if (w >= 6)
+            {
+                const float u = ph * (w == 6 ? 8.0f : 4.0f);
+                const int i = jmin (w == 6 ? 7 : 3, (int) u);
+                v = AutoPan::shape (w, u - (float) i, rnd[i], rnd[i + 1], u - (float) i);
+            }
+            else
+                v = AutoPan::shape (w, ph, 0, 0, 0);
+            v = shaped (v);
+            const float x = r.getX() + r.getWidth() * ph, y = r.getCentreY() - v * r.getHeight() * 0.5f;
+            if (k == 0) p.startNewSubPath (x, y);
+            else p.lineTo (x, y);
+        }
+        g.setColour (col::amber.withAlpha (s.panon > 0.5f ? 0.9f : 0.4f));
+        g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (w < 6)
+        {
+            auto dot = [&] (float ph, float v, Colour c) {
+                const float x = r.getX() + r.getWidth() * ph, y = r.getCentreY() - v * r.getHeight() * 0.5f;
+                g.setColour (c.withAlpha (0.3f));
+                g.fillEllipse (x - 6, y - 6, 12, 12);
+                g.setColour (c);
+                g.fillEllipse (x - 3, y - 3, 6, 6);
+            };
+            if ((int) s.panmode == 0) dot (pan.mPhR.load(), pan.mLfoR.load(), Colour (0xff7cc4ff));
+            dot (pan.mPhL.load(), pan.mLfoL.load(), col::silk);
+        }
+        text (g, panWaveNames()[w], kScope.getX() + 8, kScope.getY() + 8, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+        const float hz = pan.mHz.load();
+        text (g, hz >= 1.0f ? String (hz, 2) + " HZ" : String (1.0f / jmax (1.0e-3f, hz), 2) + " S", kScope.getRight() - 8, kScope.getY() + 8, 7.5f, 700, col::amberHi,
+              Justification::right, 0.14f);
+    }
+
+    void paintTransient (Graphics& g)
+    {
+        const Rectangle<float> r (176, 676, 264, 8);
+        const float d = proc.engine.pan.mDepth.load(), amt = value ("panamt") * 0.01f;
+        g.setColour (col::screen);
+        g.fillRoundedRectangle (r.expanded (2), 3);
+        g.setColour (Colours::white.withAlpha (0.14f));
+        g.fillRoundedRectangle (r.withWidth (r.getWidth() * amt), 2);
+        g.setColour (col::amber.withAlpha (value ("panon") > 0.5f ? 0.95f : 0.4f));
+        g.fillRoundedRectangle (r.withWidth (r.getWidth() * jlimit (0.0f, 1.0f, d)).reduced (0, 2), 1.5f);
+        text (g, "DEPTH NOW", r.getX(), r.getY() - 9, 7.0f, 700, col::dim, Justification::centredLeft, 0.18f);
+        shownDepth = d;
+    }
+    float shownDepth = -1;
+
+    // =========================================================================================================
+    // AUTO SHIFT : l'ecran (la hauteur entree / sortie sur une grille de notes), le clavier, la latence
+    static int allowedMask (const Snapshot& s)
+    {
+        const int scale = jlimit (0, 13, (int) s.shscale);
+        int m = 0;
+        if (scale == kCustomScale)
+        {
+            const float* k = &s.shk0;
+            for (int i = 0; i < 12; ++i)
+                if (k[i] > 0.5f) m |= 1 << i;
+            return m;
+        }
+        const int root = jlimit (0, 11, (int) s.shroot), sm = scaleMask (scale);
+        for (int i = 0; i < 12; ++i)
+            if (sm & (1 << i)) m |= 1 << ((i + root) % 12);
+        return m;
+    }
+    float centreNote = 57;
+    bool drawnShiftScreen = false;
+
+    void paintShiftScreen (Graphics& g)
+    {
+        const auto s = snap();
+        auto& sh = proc.engine.shift;
+        Graphics::ScopedSaveState ss (g);
+        const auto area = kMap.reduced (10, 8);
+        g.reduceClipRegion (area.toNearestInt());
+        g.setColour (col::screen);
+        g.fillRect (area);
+        const int mask = allowedMask (s);
+        const bool midi = s.shmidi > 0.5f;
+        // la note du centre suit la voix
+        const int64_t w = sh.histW.load (std::memory_order_acquire);
+        constexpr int nP = 420;
+        float sum = 0;
+        int cnt = 0;
+        for (int k = nP - 120; k < nP; ++k)
+        {
+            const int64_t idx = w - nP + k;
+            if (idx < 0) continue;
+            float v = sh.histOut[(size_t) (idx & (Shifter::kHist - 1))].load (std::memory_order_relaxed);
+            if (v < 0) v = sh.histIn[(size_t) (idx & (Shifter::kHist - 1))].load (std::memory_order_relaxed);
+            if (v > 0) { sum += v; ++cnt; }
+        }
+        if (cnt > 0) centreNote += (sum / (float) cnt - centreNote) * 0.08f;
+        const int hiN = roundToInt (centreNote) + 7, nRows = 15;
+        const float x0 = kGraph.getX() + 44, x1 = kGraph.getRight() - 60, y0 = kMap.getY() + 44, y1 = kGraph.getBottom() - 4;
+        const float rowH = (y1 - y0) / (float) nRows;
+        auto yOf = [&] (float m) { return y0 + ((float) hiN + 0.5f - m) * rowH; };
+        for (int r = 0; r < nRows; ++r)
+        {
+            const int n = hiN - r;
+            const int pc = ((n % 12) + 12) % 12;
+            const bool ok = (mask >> pc) & 1;
+            const float y = y0 + (float) r * rowH;
+            if (ok)
+            {
+                g.setColour (col::amber.withAlpha (pc == ((int) s.shroot % 12) && (int) s.shscale != kCustomScale ? 0.10f : 0.05f));
+                g.fillRect (x0, y + 0.5f, x1 - x0, rowH - 1.0f);
+            }
+            g.setColour (Colour (0x08ffffff));
+            g.fillRect (x0, y, x1 - x0, 1.0f);
+            if (ok || pc == 0)
+                text (g, midiName ((float) n), kGraph.getX() + 8, y + rowH * 0.5f, 7.0f, 700, ok ? col::amberHi.withAlpha (0.75f) : col::faint.brighter (0.3f));
+        }
+        // l'entree (fine) et la sortie (ambre)
+        for (int c = 0; c < 2; ++c)
+        {
+            Path p;
+            bool open = false;
+            for (int k = 0; k < nP; ++k)
+            {
+                const int64_t idx = w - nP + k;
+                const float v = idx < 0 ? -1.0f : (c == 0 ? sh.histIn : sh.histOut)[(size_t) (idx & (Shifter::kHist - 1))].load (std::memory_order_relaxed);
+                if (v <= 0) { open = false; continue; }
+                const float x = x0 + (x1 - x0) * (float) k / (float) (nP - 1), y = jlimit (y0 - 4, y1 + 4, yOf (v));
+                if (! open) { p.startNewSubPath (x, y); open = true; }
+                else p.lineTo (x, y);
+            }
+            g.setColour (c == 0 ? col::silk.withAlpha (0.45f) : col::amber);
+            g.strokePath (p, PathStrokeType (c == 0 ? 1.2f : 2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        // les notes MIDI tenues (a droite)
+        const uint64_t lo = sh.mNotesLo.load(), hi = sh.mNotesHi.load();
+        for (int n = hiN - nRows + 1; n <= hiN; ++n)
+        {
+            const bool on = n >= 0 && n < 128 && (n < 64 ? (lo >> n) & 1 : (hi >> (n - 64)) & 1);
+            if (! on) continue;
+            g.setColour (col::amber);
+            g.fillRoundedRectangle (x1 + 8, yOf ((float) n) - rowH * 0.4f, 40, rowH * 0.8f, 2);
+        }
+        if (midi && lo == 0 && hi == 0)
+            text (g, "MIDI: PLAY NOTES INTO MM-FILTER (NO NOTE = SILENCE)", (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 10.0f, 700, col::silk, Justification::horizontallyCentred, 0.16f);
+        if (midi) text (g, "MIDI", x1 + 28, kMap.getY() + 24, 7.0f, 700, col::dim, Justification::horizontallyCentred, 0.18f);
+        // les puces
+        const float in = sh.mIn.load(), out = sh.mOut.load();
+        auto withCents = [] (float m) {
+            const int n = roundToInt (m);
+            const int ct = roundToInt ((m - (float) n) * 100.0f);
+            return midiName ((float) n) + " " + (ct >= 0 ? "+" : "") + String (ct) + " CT";
+        };
+        const String mode = midi ? String ("MIDI ") + polyNames()[jlimit (0, 1, (int) s.shpoly)]
+                                 : ((int) s.shscale == kCustomScale ? String ("CUSTOM SCALE") : noteNames()[jlimit (0, 11, (int) s.shroot)] + " " + scaleNames()[jlimit (0, 13, (int) s.shscale)]);
+        chipRow (g, x0, kMap.getY() + 24,
+                 { { "IN", in > 0 ? withCents (in) : String ("NO PITCH") }, { "OUT", out > 0 ? withCents (out) : String ("--") },
+                   { "", mode }, { "CORRECTION", ! midi && in > 0 ? String (roundToInt (sh.mCorr.load())) + " CT" : String() } },
+                 col::amberHi);
+        float x = kGraph.getRight() - 12;
+        auto key = [&] (const String& n, Colour c) {
+            const float tw = textWidth (n, 7.5f, 700, 0.18f);
+            text (g, n, x, kMap.getY() + 24, 7.5f, 700, col::dim, Justification::right, 0.18f);
+            x -= tw + 8;
+            g.setColour (c);
+            g.fillRect (x - 12, kMap.getY() + 23.0f, 12.0f, 2.0f);
+            x -= 24;
+        };
+        if (! midi) key ("OUTPUT", col::amber), key ("INPUT", col::silk.withAlpha (0.6f));
+        if (s.shon < 0.5f) offOverlay (g, "AUTO SHIFT");
+        drawnShiftScreen = true;
+    }
+
+    int hoverKey = -1;
+    static bool isBlack (int pc) { return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; }
+    static Rectangle<float> keyRect (int pc)
+    {
+        static const int whiteIdx[] = { 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6 };
+        const float ww = kKeys.getWidth() / 7.0f;
+        if (! isBlack (pc)) return { kKeys.getX() + ww * (float) whiteIdx[pc], kKeys.getY(), ww - 2, kKeys.getHeight() };
+        const float cx = kKeys.getX() + ww * (float) (whiteIdx[pc] + 1) - 1;
+        return { cx - ww * 0.31f, kKeys.getY(), ww * 0.62f, kKeys.getHeight() * 0.58f };
+    }
+    int keyAt (Point<float> p) const
+    {
+        if (! kKeys.contains (p)) return -1;
+        for (int pc : { 1, 3, 6, 8, 10 })
+            if (keyRect (pc).contains (p)) return pc;
+        for (int pc : { 0, 2, 4, 5, 7, 9, 11 })
+            if (keyRect (pc).contains (p)) return pc;
+        return -1;
+    }
+    void toggleKey (int pc)
+    {
+        const auto s = snap();
+        const int mask = allowedMask (s);
+        if ((int) s.shscale != kCustomScale)
+        {
+            for (int k = 0; k < 12; ++k)
+            {
+                const String pid = "shk" + String (k);
+                begin (pid);
+                setParam (pid, (mask >> k) & 1 ? 1.0f : 0.0f);
+                end (pid);
+            }
+            begin ("shscale");
+            setParam ("shscale", (float) kCustomScale);
+            end ("shscale");
+        }
+        const String pid = "shk" + String (pc);
+        begin (pid);
+        setParam (pid, ((mask >> pc) & 1) ? 0.0f : 1.0f);
+        end (pid);
+        repaint (kFilter.toNearestInt());
+    }
+    void paintKeys (Graphics& g)
+    {
+        const auto s = snap();
+        const int mask = allowedMask (s);
+        auto& sh = proc.engine.shift;
+        const float in = sh.mIn.load(), out = sh.mOut.load();
+        const int inPc = in > 0 ? ((roundToInt (in) % 12) + 12) % 12 : -1, outPc = out > 0 ? ((roundToInt (out) % 12) + 12) % 12 : -1;
+        drawnKeySig = String (mask) + ":" + String (inPc) + ":" + String (outPc) + ":" + String (hoverKey);
+        for (int pass = 0; pass < 2; ++pass)
+            for (int pc = 0; pc < 12; ++pc)
+            {
+                if (isBlack (pc) != (pass == 1)) continue;
+                const auto r = keyRect (pc);
+                const bool ok = (mask >> pc) & 1;
+                Colour top, bot;
+                if (pass == 0)
+                {
+                    top = ok ? Colour (0xffe9dcc6) : Colour (0xff6f6a62);
+                    bot = ok ? Colour (0xffc9b89c) : Colour (0xff4c4843);
+                }
+                else
+                {
+                    top = ok ? Colour (0xff4a3a26) : Colour (0xff1c1a18);
+                    bot = ok ? Colour (0xff2a2016) : Colour (0xff0c0b0a);
+                }
+                g.setColour (Colour (0x60000000));
+                g.fillRoundedRectangle (r.translated (0, 1.5f), 3);
+                g.setGradientFill (ColourGradient (top, r.getX(), r.getY(), bot, r.getX(), r.getBottom(), false));
+                g.fillRoundedRectangle (r, 3);
+                if (pc == outPc)
+                {
+                    g.setColour (col::amber.withAlpha (0.55f));
+                    g.fillRoundedRectangle (r.reduced (2), 3);
+                }
+                if (pc == inPc)
+                {
+                    g.setColour (Colour (0xff7cc4ff));
+                    g.drawRoundedRectangle (r.reduced (1.5f), 3, 1.6f);
+                }
+                if (pc == hoverKey)
+                {
+                    g.setColour (col::amberHi);
+                    g.drawRoundedRectangle (r.reduced (0.5f), 3, 1.2f);
+                }
+                if (ok && pass == 1)
+                {
+                    g.setColour (col::amber);
+                    g.fillEllipse (r.getCentreX() - 2.5f, r.getBottom() - 9, 5, 5);
+                }
+                if (pass == 0)
+                    text (g, noteNames()[pc], r.getCentreX(), r.getBottom() - 8, 7.0f, 700, ok ? Colour (0xff3a2c1c) : Colour (0xff2a2724), Justification::horizontallyCentred);
+            }
+    }
+    String drawnKeySig;
+
+    void paintLatency (Graphics& g)
+    {
+        const auto s = snap();
+        const float ms = (float) proc.engine.shift.latencyFor (s) / (float) jmax (1000.0, proc.engine.meters.sampleRate.load()) * 1000.0f;
+        text (g, "LATENCY " + String (roundToInt (ms)) + " MS", 768, 490, 8.5f, 700, s.shon > 0.5f ? col::amberHi : col::dim, Justification::centredLeft, 0.14f);
+        drawnLatency = ms;
+    }
+    float drawnLatency = -1;
+
     // --- une commande ---
     void paintCtl (Graphics& g, int i)
     {
@@ -880,7 +1498,8 @@ public:
                 g.fillRoundedRectangle (c.hit, 4);
                 g.setColour (hot ? col::amber : Colour (0x30ffffff));
                 g.drawRoundedRectangle (c.hit.reduced (0.5f), 4, 0.8f);
-                const String s = divNames()[jlimit (0, divNames().size() - 1, roundToInt (v))];
+                const auto& list = c.choices != nullptr ? *c.choices : divNames();
+                const String s = list[jlimit (0, list.size() - 1, roundToInt (v))];
                 text (g, s, c.hit.getCentreX() - 4, c.hit.getCentreY(), 8.5f, 700, dimmed ? col::faint : col::amberHi, Justification::horizontallyCentred, 0.1f);
                 text (g, "v", c.hit.getRight() - 8, c.hit.getCentreY() - 1, 7.0f, 700, col::dim, Justification::horizontallyCentred);
                 break;
@@ -899,6 +1518,7 @@ public:
         for (int i = (int) ctls.size() - 1; i >= 0; --i)
         {
             const auto& c = ctls[(size_t) i];
+            if (! visible (c)) continue;
             if (c.kind == Kind::Knob)
             {
                 if (p.getDistanceFrom (c.c) <= c.r + 6) return i;
@@ -910,7 +1530,7 @@ public:
     }
     bool handleAt (Point<float> p) const
     {
-        if (! kGraph.contains (p)) return false;
+        if (page != 0 || ! kGraph.contains (p)) return false;
         return p.getDistanceFrom (handlePos (snap())) < 16;
     }
 
@@ -936,6 +1556,24 @@ public:
         else if (kPreset.withTrimmedLeft (kPreset.getWidth() - 30).contains (p)) z = 2;
         else if (kPreset.contains (p)) z = 3;
         const bool hh = handleAt (p);
+        const int tb = tabAt (p);
+        if (tb != hoverTab)
+        {
+            hoverTab = tb;
+            repaint (kTabRow.toNearestInt());
+        }
+        const int hk = page == 2 ? keyAt (p) : -1;
+        if (hk != hoverKey)
+        {
+            hoverKey = hk;
+            repaint (kKeys.expanded (4).toNearestInt());
+        }
+        if (tb >= 0 || hk >= 0)
+        {
+            setMouseCursor (MouseCursor::PointingHandCursor);
+            if (hover >= 0) { repaint (ctls[(size_t) hover].hit.expanded (14, 34).toNearestInt()); hover = -1; }
+            return;
+        }
         if (h != hover || z != hoverZone || hh != hoverHandle)
         {
             for (int k : { hover, h })
@@ -946,13 +1584,15 @@ public:
             hoverZone = z;
             hoverHandle = hh;
         }
-        setMouseCursor (h >= 0 || z > 0 || hh ? MouseCursor::PointingHandCursor : (kGraph.contains (p) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor));
+        setMouseCursor (h >= 0 || z > 0 || hh ? MouseCursor::PointingHandCursor : (page == 0 && kGraph.contains (p) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor));
     }
     void mouseExit (const MouseEvent&) override
     {
         hoverZone = 0;
         hoverHandle = false;
         hover = -1;
+        hoverTab = -1;
+        hoverKey = -1;
         repaint();
     }
 
@@ -969,13 +1609,14 @@ public:
             m.addItem (i + 1, bank[(size_t) i].name, true, proc.presetName == bank[(size_t) i].name);
         m.showMenuAsync (menuAt (kPreset), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); repaint(); } });
     }
-    void showDivMenu (const String& pid, Rectangle<float> r)
+    void showDivMenu (const String& pid, Rectangle<float> r, const StringArray* choices = nullptr)
     {
         PopupMenu m;
         m.setLookAndFeel (&look);
         const int cur = (int) value (pid);
-        for (int i = 0; i < divNames().size(); ++i)
-            m.addItem (i + 1, divNames()[i], true, i == cur);
+        const auto& list = choices != nullptr ? *choices : divNames();
+        for (int i = 0; i < list.size(); ++i)
+            m.addItem (i + 1, list[i], true, i == cur);
         m.showMenuAsync (menuAt (r), [this, pid] (int res) { if (res > 0) { begin (pid); setParam (pid, (float) (res - 1)); end (pid); } });
     }
     void stepPreset (int d)
@@ -1013,8 +1654,29 @@ public:
         if (hoverZone == 1) { stepPreset (-1); return; }
         if (hoverZone == 2) { stepPreset (1); return; }
         if (hoverZone == 3) { showPresetMenu(); return; }
+        if (const int tb = tabAt (p); tb >= 0)
+        {
+            if (tb >= 10)
+            {
+                const String pid = kTabPids[tb - 10];
+                begin (pid);
+                setParam (pid, value (pid) > 0.5f ? 0.0f : 1.0f);
+                end (pid);
+                if (page != tb - 10) setPage (tb - 10);
+            }
+            else if (tb != page)
+                setPage (tb);
+            repaint (kTabRow.toNearestInt());
+            return;
+        }
+        if (page == 2)
+            if (const int k = keyAt (p); k >= 0)
+            {
+                toggleKey (k);
+                return;
+            }
         const int h = hitTest (p);
-        if (h < 0 && kGraph.contains (p))
+        if (h < 0 && page == 0 && kGraph.contains (p))
         {
             // un clic dans l'ecran : la poignee vient au clic, puis suit la souris
             dragHandle = true;
@@ -1055,7 +1717,7 @@ public:
                 setParam (pid, (float) c.value);
                 end (pid);
                 break;
-            case Kind::MenuBox: showDivMenu (pid, c.hit); break;
+            case Kind::MenuBox: showDivMenu (pid, c.hit, c.choices); break;
             default:
                 dragging = h;
                 dragStart = prm->getValue();
@@ -1120,7 +1782,7 @@ public:
         const int h = hitTest (e.position);
         if (h < 0)
         {
-            if (kGraph.contains (e.position))
+            if (page == 0 && kGraph.contains (e.position))
             {
                 const String pid = type() == Vowel ? "morph" : type() == Resample ? "freq" : "res";
                 if (auto* prm = param (pid)) setNorm (pid, prm->getValue() + d * (e.mods.isShiftDown() ? 0.02f : 0.08f));
@@ -1174,7 +1836,9 @@ public:
         auto& m = proc.engine.meters;
         ++tickCount;
         // les knobs qui changent de reglage selon un autre (FREQ / DJ, RATE / TIME / SYNC / 16TH, PHASE / SPIN, STEPS / S&H)
-        const String sig = String (type()) + ":" + String (lfoMode()) + ":" + String ((int) spin()) + ":" + String (quant());
+        if (proc.page.load() != page) setPage (proc.page.load()); // un projet rouvert
+        const String sig = String (type()) + ":" + String (lfoMode()) + ":" + String ((int) spin()) + ":" + String (quant()) + ":" + String (panRateMode()) + ":"
+                           + String ((int) panSpin()) + ":" + String ((int) (value ("shlsync") > 0.5f)) + ":" + String (page);
         if (sig != ctlSig)
         {
             ctlSig = sig;
@@ -1182,17 +1846,25 @@ public:
             repaint();
         }
         // l'ecran : 30 images par seconde (le spectre et les courbes modulees bougent)
+        if (tabSig() != drawnTabSig) repaint (kTabRow.toNearestInt());
         if ((tickCount & 1) == 0)
         {
-            updateSpectrum();
-            repaint (kGraph.toNearestInt());
-            repaint (kScope.toNearestInt());
+            if (page == 0) updateSpectrum();
+            repaint ((page == 2 ? kMap : kGraph).toNearestInt());
+            if (page < 2) repaint (kScope.toNearestInt());
+            if (page == 1 && std::abs (proc.engine.pan.mDepth.load() - shownDepth) > 0.004f) repaint (Rectangle<int> (170, 662, 280, 28));
+            if (page == 2)
+            {
+                repaint (kKeys.expanded (4).toNearestInt());
+                if (std::abs ((float) proc.engine.shift.latencyFor (snap()) / (float) jmax (1000.0, proc.engine.meters.sampleRate.load()) * 1000.0f - drawnLatency) > 0.5f)
+                    repaint (Rectangle<int> (764, 480, 130, 20));
+            }
         }
-        if (std::abs (m.env.load() - shownEnv) > 0.004f || std::abs (m.det.load() - shownDet) > 0.004f)
+        if (page == 0 && (std::abs (m.env.load() - shownEnv) > 0.004f || std::abs (m.det.load() - shownDet) > 0.004f))
             repaint (kEnvMeter.expanded (3).toNearestInt());
         if (std::abs (m.clip.load() - shownClip) > 0.02f)
             repaint (Rectangle<int> (1000, 590, 40, 20));
-        if (drawnSc != m.scPresent.load())
+        if (page == 0 && drawnSc != m.scPresent.load())
             repaint (Rectangle<int> (480, 610, 200, 16));
         if (tickCount % 15 == 0)
         {

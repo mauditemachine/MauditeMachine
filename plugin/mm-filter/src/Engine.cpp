@@ -214,9 +214,17 @@ void Engine::Chan::clear()
     holdV = holdPh = 0;
 }
 
-void Engine::prepare (double sampleRate, int)
+void Engine::prepare (double sampleRate, int block)
 {
     fs = sampleRate;
+    maxBlock = jmax (16, block);
+    int ds = 1;
+    while (ds < (int) (fs * 0.6)) ds <<= 1;
+    dryMask = ds - 1;
+    dryL.assign ((size_t) ds, 0.0f);
+    dryR.assign ((size_t) ds, 0.0f);
+    pan.prepare (fs);
+    shift.prepare (fs);
     meters.sampleRate = fs;
     combSize = 1;
     while (combSize < (int) (fs / 18.0) + 8) combSize <<= 1;
@@ -243,6 +251,11 @@ void Engine::reset()
     fade = 1;
     fadeDir = 0;
     curType = curCircuit = curSlope = -1;
+    std::fill (dryL.begin(), dryL.end(), 0.0f);
+    std::fill (dryR.begin(), dryR.end(), 0.0f);
+    pan.reset();
+    shift.reset();
+    shWasOn = false;
 }
 
 void Engine::configureChan (Chan& c, const Snapshot& s, float fc, float djPos)
@@ -433,16 +446,13 @@ inline float Engine::tickChain (Chan& c, float x, int type, int circuit, int slo
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* sidechain, const Snapshot& s)
+void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* sidechain, const Snapshot& s, const MidiEv* ev, int nev)
 {
-    const auto t0 = Time::getHighResolutionTicks();
     const int n = buffer.getNumSamples();
     const int nc = jmin (2, buffer.getNumChannels());
     if (nc == 0 || ch[0].comb.empty()) return;
     float* L = buffer.getWritePointer (0);
     float* R = nc > 1 ? buffer.getWritePointer (1) : nullptr;
-    const float sr = (float) fs;
-
     const float* scL = nullptr;
     const float* scR = nullptr;
     if (sidechain != nullptr && sidechain->getNumChannels() > 0 && sidechain->getNumSamples() >= n)
@@ -451,6 +461,50 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
         scR = sidechain->getNumChannels() > 1 ? sidechain->getReadPointer (1) : scL;
     }
     meters.scPresent = scL != nullptr;
+    // un bloc plus grand que prevu : en morceaux (les tampons sont faits pour maxBlock)
+    int e0 = 0;
+    for (int o = 0; o < n; o += maxBlock)
+    {
+        const int len = jmin (maxBlock, n - o);
+        int e1 = e0;
+        while (e1 < nev && ev[e1].pos < o + len) ++e1;
+        MidiEv local[256];
+        int nl = 0;
+        for (int k = e0; k < e1 && nl < 256; ++k)
+        {
+            local[nl] = ev[k];
+            local[nl].pos -= o;
+            ++nl;
+        }
+        e0 = e1;
+        processChunk (L + o, R != nullptr ? R + o : nullptr, len, nc, scL != nullptr ? scL + o : nullptr, scR != nullptr ? scR + o : nullptr, s, local, nl);
+    }
+}
+
+void Engine::processChunk (float* L, float* R, int n, int nc, const float* scL, const float* scR, const Snapshot& s, const MidiEv* ev, int nev)
+{
+    const auto t0 = Time::getHighResolutionTicks();
+    const float sr = (float) fs;
+
+    // le signal d'origine (DRY/WET), retarde de la latence d'AUTO SHIFT
+    for (int i = 0; i < n; ++i)
+    {
+        const size_t k = (size_t) ((dryW + i) & dryMask);
+        dryL[k] = L[i];
+        dryR[k] = R != nullptr ? R[i] : L[i];
+    }
+    // AUTO SHIFT (en premier : le filtre et le pan travaillent sur la voix corrigee)
+    const bool shOn = s.shon > 0.5f;
+    if (shOn && ! shWasOn) shift.reset();
+    shWasOn = shOn;
+    if (shOn) shift.process (L, R, n, s, ev, nev);
+    else
+    {
+        shift.mIn = -1.0f;
+        shift.mOut = -1.0f;
+    }
+    const int lat = shOn ? shift.latencyFor (s) : 0;
+
     const bool useExt = s.scext > 0.5f && scL != nullptr;
     const float scMix = useExt ? s.scmix * 0.01f : 0.0f;
     const float scG = Decibels::decibelsToGain (s.scgain);
@@ -496,9 +550,10 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
     const float tRes = s.res * 0.01f, tMorph = s.morph * 0.01f, tDj = s.dj * 0.01f;
     const float tDriveDb = s.drive + (curCircuit == Scream ? 4.0f : 0.0f);
     const float tOut = Decibels::decibelsToGain (s.out), tMix = s.mix * 0.01f;
+    const float tFil = s.filon > 0.5f ? 1.0f : 0.0f;
     if (! primed)
     {
-        sFreq = tFreq; sRes = tRes; sMorph = tMorph; sDj = tDj; sDriveDb = tDriveDb; sOut = tOut; sMix = tMix;
+        sFreq = tFreq; sRes = tRes; sMorph = tMorph; sDj = tDj; sDriveDb = tDriveDb; sOut = tOut; sMix = tMix; sFil = tFil;
         primed = true;
     }
     const float aS = std::exp (-(float) kSub / (sr * 0.012f));
@@ -534,7 +589,6 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
 
     const bool clipOn = s.clip > 0.5f;
     float clipHit = 0;
-    float outPk = 0;
     int64_t wr = meters.written.load (std::memory_order_relaxed);
 
     for (int i0 = 0; i0 < n; i0 += kSub)
@@ -547,8 +601,8 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
         sMorph = tMorph + (sMorph - tMorph) * aS;
         sDj = tDj + (sDj - tDj) * aS;
         sDriveDb = tDriveDb + (sDriveDb - tDriveDb) * aS;
-        sOut = tOut + (sOut - tOut) * aS;
-        sMix = tMix + (sMix - tMix) * aS;
+        sFil = tFil + (sFil - tFil) * aS;
+        if (sFil < 1.0e-4f && tFil == 0.0f) sFil = 0.0f;
 
         // --- le LFO (une valeur par paquet) ---
         {
@@ -653,6 +707,8 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
             continue;
         }
 
+        if (sFil <= 0.0f && fadeDir == 0)
+            continue; // le filtre est coupe
         // --- la modulation, les coefficients ---
         const float uE = needEnv ? envAmt * envOut : 0.0f;
         for (int c = 0; c < 2; ++c)
@@ -693,21 +749,41 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* side
                 float x = dry;
                 if (driven) x = satT (x * dGain, curCircuit == Clean ? 1.0f : curCircuit == Warm ? 1.6f : 1.1f) * dComp;
                 float y = tickChain (ch[(size_t) c], x, curType, curCircuit, curSlope, sMorph);
-                y = (std::abs (y) < 1.0e-20f ? 0.0f : y) * fade * sOut;
+                y = (std::abs (y) < 1.0e-20f ? 0.0f : y) * fade;
+                d[i] = dry + (y - dry) * sFil;
+            }
+        }
+    }
+
+    if (! listen)
+    {
+        // AUTO PAN
+        pan.process (L, R, n, s);
+        // la sortie : OUTPUT, CLIP, DRY/WET (contre le signal d'origine, retarde de la latence)
+        const float aO = 1.0f - std::exp (-1.0f / (sr * 0.012f));
+        for (int i = 0; i < n; ++i)
+        {
+            sOut += (tOut - sOut) * aO;
+            sMix += (tMix - sMix) * aO;
+            const size_t k = (size_t) ((dryW + i - lat) & dryMask);
+            for (int c = 0; c < nc; ++c)
+            {
+                float* d = c == 0 ? L : R;
+                float y = d[i] * sOut;
                 if (clipOn)
                 {
-                    const float a = std::abs (y);
-                    if (a > 0.7f) clipHit = 1.0f;
+                    if (std::abs (y) > 0.7f) clipHit = 1.0f;
                     y = satT (y, 1.0f);
                 }
+                const float dry = c == 0 ? dryL[k] : dryR[k];
                 d[i] = dry + (y - dry) * sMix;
-                outPk = jmax (outPk, std::abs (d[i]));
             }
             const float m = R != nullptr ? 0.5f * (L[i] + R[i]) : L[i];
             meters.ring[(size_t) (wr & (Meters::kRing - 1))].store (m, std::memory_order_relaxed);
             ++wr;
         }
     }
+    dryW += n;
     meters.written.store (wr, std::memory_order_release);
     sampleCounter += n;
 

@@ -24,7 +24,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "MM-FILTER"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; } // AUTO SHIFT en mode MIDI
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.5; }
@@ -45,6 +45,7 @@ public:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostPlaying { false };
     juce::String presetName { "INIT" };
+    std::atomic<int> page { 0 }; // la page ouverte sur la face (FILTER, AUTO PAN, AUTO SHIFT), gardee avec le projet
 
     float get (const juce::String& pid) const;
     void fillSnapshot (Snapshot& s) const;
@@ -58,6 +59,8 @@ private:
 #undef MMF_PTR
     } rp;
     double lastPpq = 0;
+    std::vector<MidiEv> midiEv;
+    int reportedLatency = 0;
     int program = 0;
 };
 } // namespace mmfilter

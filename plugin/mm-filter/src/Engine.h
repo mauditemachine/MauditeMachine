@@ -12,6 +12,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include "Modules.h"
 #include "Params.h"
 
 namespace mmfilter
@@ -20,7 +21,13 @@ namespace mmfilter
 #define MMF_PARAMS(X)                                                                                                                                                        \
     X (type) X (circuit) X (slope) X (freq) X (res) X (morph) X (dj) X (drive) X (lfoamt) X (lfomode) X (lforate) X (lfotime) X (lfosync) X (lfo16) X (lfowave)            \
         X (lfomorph) X (lfostereo) X (lfophase) X (lfospin) X (lfooffset) X (lfoquant) X (lfosteps) X (lfoshdiv) X (envamt) X (envatk) X (envrel) X (envhold) X (envsh)     \
-            X (envshdiv) X (scext) X (scmix) X (scgain) X (sclisten) X (scfilt) X (sctype) X (scfreq) X (scq) X (scfgain) X (clip) X (out) X (mix)
+            X (envshdiv) X (scext) X (scmix) X (scgain) X (sclisten) X (scfilt) X (sctype) X (scfreq) X (scq) X (scfgain) X (clip) X (out) X (mix)            \
+                X (filon) X (panon) X (panmode) X (panamt) X (panratemode) X (panrate) X (pantime) X (pansync) X (pan16) X (panwave) X (panstereo) X (panphase)   \
+                    X (panspin) X (panoffset) X (paninv) X (panshape) X (panatk) X (pandyn) X (panharm) X (panvint) X (shon) X (shrange) X (shlive) X (shin)    \
+                        X (shstr) X (shsmooth) X (shsmtime) X (shroot) X (shscale) X (shk0) X (shk1) X (shk2) X (shk3) X (shk4) X (shk5) X (shk6) X (shk7)    \
+                            X (shk8) X (shk9) X (shk10) X (shk11) X (shdeg) X (shsemi) X (shfine) X (shform) X (shfol) X (vibamt) X (vibrate) X (vibfade)     \
+                                X (vibnat) X (shlwave) X (shlsync) X (shlrate) X (shldiv) X (shldelay) X (shlatk) X (shlreset) X (shlpitch) X (shlform)       \
+                                    X (shlvol) X (shlpan) X (shmidi) X (shpoly) X (shvoices) X (shglide) X (shmatk) X (shmrel) X (shlatch) X (shbend) X (shmix)
 
 struct Snapshot
 {
@@ -60,9 +67,13 @@ public:
 
     void prepare (double sampleRate, int maxBlock);
     void reset();
-    void process (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain, const Snapshot& s);
+    void process (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain, const Snapshot& s, const MidiEv* ev = nullptr, int nev = 0);
+    // la latence a annoncer a l'hote (AUTO SHIFT)
+    int latencySamples (const Snapshot& s) const { return s.shon > 0.5f ? shift.latencyFor (s) : 0; }
 
     Meters meters;
+    AutoPan pan;
+    Shifter shift;
 
     // --- ce que la face calcule avec les memes formules que le moteur ---
     // la reponse du filtre (gain complexe) a la frequence f, pour une frequence de coupure fc (ou une position DJ)
@@ -127,7 +138,15 @@ private:
     void configureChan (Chan& c, const Snapshot& s, float fc, float djPos);
     float nextRandom() { return rnd.nextFloat() * 2.0f - 1.0f; }
 
+    void processChunk (float* L, float* R, int n, int nc, const float* scL, const float* scR, const Snapshot& s, const MidiEv* ev, int nev);
+
     std::array<Chan, 2> ch;
+    int maxBlock = 512;
+    std::vector<float> dryL, dryR;
+    int dryMask = 0;
+    int64_t dryW = 0;
+    bool shWasOn = false;
+    float sFil = 1;
     double fs = 48000;
     int combSize = 1, combMask = 0;
     int curType = -1, curCircuit = -1, curSlope = -1;

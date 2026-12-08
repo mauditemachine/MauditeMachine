@@ -49,7 +49,11 @@ bool MMFilterProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void MMFilterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
-    setLatencySamples (0);
+    midiEv.reserve (1024);
+    Snapshot s;
+    fillSnapshot (s);
+    reportedLatency = engine.latencySamples (s);
+    setLatencySamples (reportedLatency);
 }
 
 void MMFilterProcessor::fillSnapshot (Snapshot& s) const
@@ -62,7 +66,7 @@ void MMFilterProcessor::fillSnapshot (Snapshot& s) const
     s.ppq = lastPpq;
 }
 
-void MMFilterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+void MMFilterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals nd;
     auto main = getBusBuffer (buffer, true, 0);
@@ -87,7 +91,28 @@ void MMFilterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         scBuf = getBusBuffer (buffer, true, 1);
         sc = &scBuf;
     }
-    engine.process (main, sc, s);
+    // AUTO SHIFT : la latence suit RANGE / LIVE / ON
+    const int lat = engine.latencySamples (s);
+    if (lat != reportedLatency)
+    {
+        reportedLatency = lat;
+        setLatencySamples (lat);
+    }
+    midiEv.clear();
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        MidiEv e;
+        e.pos = meta.samplePosition;
+        if (m.isNoteOn()) { e.type = 1; e.note = m.getNoteNumber(); }
+        else if (m.isNoteOff()) { e.type = 0; e.note = m.getNoteNumber(); }
+        else if (m.isPitchWheel()) { e.type = 2; e.val = (float) (m.getPitchWheelValue() - 8192) / 8192.0f; }
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) e.type = 3;
+        else continue;
+        if (midiEv.size() < 1024) midiEv.push_back (e);
+    }
+    engine.process (main, sc, s, midiEv.data(), (int) midiEv.size());
+    midi.clear();
 }
 
 AudioProcessorEditor* MMFilterProcessor::createEditor() { return new MMFilterEditor (*this); }
@@ -123,6 +148,7 @@ void MMFilterProcessor::getStateInformation (MemoryBlock& dest)
     xml->setAttribute ("winW", editorWidth.load());
     xml->setAttribute ("preset", presetName);
     xml->setAttribute ("program", program);
+    xml->setAttribute ("page", page.load());
     copyXmlToBinary (*xml, dest);
 }
 
@@ -134,6 +160,7 @@ void MMFilterProcessor::setStateInformation (const void* data, int size)
     editorWidth = xml->getIntAttribute ("winW", 0);
     presetName = xml->getStringAttribute ("preset", "INIT");
     program = xml->getIntAttribute ("program", 0);
+    page = jlimit (0, 2, xml->getIntAttribute ("page", 0));
     apvts.replaceState (ValueTree::fromXml (*xml));
 }
 } // namespace mmfilter

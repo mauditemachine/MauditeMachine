@@ -44,6 +44,20 @@ inline const std::vector<Preset>& factoryPresets()
         { "SCREAM DRIVE", { { "type", 0 }, { "circuit", 2 }, { "freq", 1800 }, { "res", 70 }, { "drive", 14 }, { "clip", 1 }, { "out", -6 } } },
         { "SUB CLEAN HP", { { "type", 1 }, { "slope", 3 }, { "freq", 35 } } },
         { "SLOW 8 BARS", { { "type", 0 }, { "circuit", 3 }, { "freq", 500 }, { "res", 35 }, { "lfoamt", 60 }, { "lfomode", 2 }, { "lfosync", 0 }, { "lfowave", 0 } } },
+        // 2026-12-08 : AUTO PAN et AUTO SHIFT
+        { "PAN 1/8 SYNC", { { "filon", 0 }, { "panon", 1 }, { "panamt", 70 }, { "panratemode", 2 }, { "pansync", 10 } } },
+        { "VINTAGE TREMOLO", { { "filon", 0 }, { "panon", 1 }, { "panmode", 1 }, { "panamt", 60 }, { "panrate", 5.5f }, { "panvint", 1 } } },
+        { "HARMONIC TREMOLO", { { "filon", 0 }, { "panon", 1 }, { "panmode", 1 }, { "panamt", 80 }, { "panratemode", 2 }, { "pansync", 11 }, { "panharm", 1 } } },
+        { "SHARK PAN + ATTACK", { { "filon", 0 }, { "panon", 1 }, { "panamt", 90 }, { "panwave", 2 }, { "panratemode", 2 }, { "pansync", 7 }, { "panatk", 180 } } },
+        { "WANDER SPACE", { { "filon", 0 }, { "panon", 1 }, { "panamt", 55 }, { "panwave", 7 }, { "panrate", 0.4f }, { "pandyn", 40 } } },
+        { "SWEEP + PAN", { { "type", 0 }, { "freq", 1200 }, { "res", 40 }, { "lfoamt", 45 }, { "lfomode", 2 }, { "lfosync", 3 }, { "panon", 1 }, { "panamt", 60 }, { "panratemode", 2 }, { "pansync", 7 } } },
+        { "TUNE F# MINOR", { { "filon", 0 }, { "shon", 1 }, { "shscale", 2 }, { "shroot", 6 }, { "shsmtime", 60 } } },
+        { "HARD TUNE", { { "filon", 0 }, { "shon", 1 }, { "shscale", 2 }, { "shroot", 6 }, { "shsmooth", 0 } } },
+        { "OCTAVE DOWN VOX", { { "filon", 0 }, { "shon", 1 }, { "shstr", 0 }, { "shsemi", -12 }, { "shform", 15 } } },
+        { "CHIPMUNK", { { "filon", 0 }, { "shon", 1 }, { "shstr", 0 }, { "shsemi", 12 }, { "shfol", 0 } } },
+        { "DARK FORMANT", { { "filon", 0 }, { "shon", 1 }, { "shstr", 0 }, { "shform", -60 } } },
+        { "MIDI VOCODER POLY", { { "filon", 0 }, { "shon", 1 }, { "shmidi", 1 }, { "shpoly", 1 }, { "shmatk", 10 }, { "shmrel", 250 } } },
+        { "WOBBLE PITCH", { { "filon", 0 }, { "shon", 1 }, { "shstr", 0 }, { "shlpitch", 1.5f }, { "shlsync", 1 }, { "shldiv", 10 } } },
     };
     return p;
 }
