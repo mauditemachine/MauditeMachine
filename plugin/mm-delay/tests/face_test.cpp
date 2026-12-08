@@ -472,6 +472,46 @@ int main (int argc, char** argv)
         shoot ("face-reverse-shimmer.png", [] (MMDelayProcessor& p) { p.setCurrentProgram (13); set (p, "reverse", 1); set (p, "mix", 50); }, -1, -1, 220);
     }
 
+    // --- 10) une animation de la face (images a 30 par seconde), seulement sur demande : face_test <dossier> anim ---
+    // quelques temps de musique puis le silence : les balles rebondissent sur les echos, les LED de tempo
+    // clignotent, les anneaux de WOW / FLUTTER / CHORUS bougent, le halo du FEEDBACK respire
+    if (argc > 2 && String (argv[2]) == "anim")
+    {
+        MMDelayProcessor p;
+        p.prepareToPlay (fs, 256);
+        p.setCurrentProgram (2); // PING-PONG 1/8
+        set (p, "mix", 50);
+        set (p, "fb", 62);
+        set (p, "wow", 30);
+        set (p, "flutter", 25);
+        set (p, "moddepth", 40);
+        std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+        auto* e = dynamic_cast<MMDelayEditor*> (ed.get());
+        ed->setSize (MMDelayEditor::kW, MMDelayEditor::kH);
+        faceSetCaptureScale (*e, 1.0f);
+        auto dir = File::getCurrentWorkingDirectory().getChildFile (outDir).getChildFile ("anim");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        AudioBuffer<float> b (2, 800);
+        MidiBuffer m;
+        int64 pos = 0;
+        for (int fr = 0; fr < 150; ++fr)
+        {
+            for (int k = 0; k < 2; ++k)
+            {
+                b.clear();
+                if (pos < (int64) (fs * 1.05)) fillShow (b, fs, pos);
+                p.processBlock (b, m);
+                pos += 800;
+                faceTick (*e, 1);
+            }
+            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            FileOutputStream os (dir.getChildFile ("f" + String (fr).paddedLeft ('0', 4) + ".png"));
+            PNGImageFormat().writeImageToStream (img, os);
+        }
+        std::printf ("animation : 150 images dans %s\n", dir.getFullPathName().toRawUTF8());
+    }
+
     std::printf (failures == 0 ? "BANC OK\n" : "BANC : %d echec(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

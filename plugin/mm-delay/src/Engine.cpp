@@ -408,7 +408,12 @@ void Engine::process (AudioBuffer<float>& buffer, const Snapshot& s)
         }
         else
             L[i] = (dl * dryG + 0.5f * (wl + wr) * wetG) * outG;
-        if (i == n - 1) meters.wowNow = wow;
+        if (i == n - 1)
+        {
+            meters.wowNow = wow;
+            meters.flutNow = flut;
+            meters.chorNow = chor;
+        }
     }
     sampleCounter += n;
 

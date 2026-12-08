@@ -663,14 +663,61 @@ public:
         return jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f) * (kPlot.getHeight() * 0.5f - 8.0f);
     }
 
-    // Le temps ecoule depuis le dernier coup de l'entree (en secondes), -1 s'il n'y en a pas eu
-    float playTime() const
+    // Les coups de l'entree encore visibles : chacun lance une balle qui touche chaque echo quand il sonne
+    // (Mika, 8 dec : "ya plus d'animation.. peut etre en remettre un peu quand meme pour que ce soit le fun")
+    struct Shot
+    {
+        int64_t at;      // l'echantillon du coup
+        float level;     // son niveau
+        float age = 0;   // le temps passe a l'ecran (si l'hote ne fait plus tourner l'audio)
+    };
+    std::vector<Shot> shots;
+    int seenOnset = -1;
+    float elapsed (const Shot& sh) const
     {
         const auto& m = proc.engine.meters;
-        if (m.onsetCount.load() <= 0) return -1.0f;
         const double fs = jmax (1000.0, m.sampleRate.load());
-        const int64_t now = m.envWritten.load (std::memory_order_acquire) * Meters::kEnvStep;
-        return jmax (0.0f, (float) ((double) (now - m.onsetAt.load()) / fs));
+        const double now = (double) m.envWritten.load (std::memory_order_acquire) * Meters::kEnvStep;
+        return (float) ((now - (double) sh.at) / fs);
+    }
+
+    // le bout d'une repetition (la ou la balle la touche)
+    float tipY (const Tap& tp) const { return kPlot.getCentreY() + (tp.side == 0 ? -1.0f : 1.0f) * ampH (tp.amp); }
+
+    // La balle d'un coup sur une chaine d'echos, au temps e apres le coup : elle part du coup (DRY) et touche chaque
+    // echo au moment ou il sonne ; entre deux, un saut vers l'exterieur (ou d'un cote a l'autre en PING-PONG)
+    bool ballAt (const std::vector<const Tap*>& ch, float e, Point<float>& p, float& amp) const
+    {
+        if (ch.empty() || e < 0) return false;
+        const float cy = kPlot.getCentreY();
+        float t0 = 0, y0 = cy, a0 = 1.0f;
+        auto sideOf = [cy] (float y) { return y < cy - 0.5f ? -1 : (y > cy + 0.5f ? 1 : 0); };
+        for (auto* tp : ch)
+        {
+            const float t1 = tp->t, y1 = tipY (*tp);
+            if (t1 <= t0 + 1.0e-4f) continue;
+            if (e <= t1)
+            {
+                const float s = (e - t0) / (t1 - t0), ease = s * s * (3 - 2 * s);
+                const int s0 = sideOf (y0), s1 = sideOf (y1);
+                const float dir = s1 != 0 && (s0 == 0 || s0 == s1) ? (float) s1 : 0.0f;
+                const float hop = jmin (26.0f, (xOfT (t1) - xOfT (t0)) * 0.3f);
+                p = { xOfT (e), jlimit (kPlot.getY() + 4, kPlot.getBottom() - 4, y0 + (y1 - y0) * ease + dir * hop * 4 * s * (1 - s)) };
+                amp = a0 + (tp->amp - a0) * s;
+                return true;
+            }
+            t0 = t1;
+            y0 = y1;
+            a0 = tp->amp;
+        }
+        // apres la derniere repetition, la balle s'eteint sur place
+        if (e < t0 + 0.2f)
+        {
+            p = { xOfT (t0), y0 };
+            amp = a0 * (1.0f - (e - t0) / 0.2f);
+            return true;
+        }
+        return false;
     }
 
     // la couleur d'une repetition : la boucle assombrit (HIGH CUT) et amincit (LOW CUT) un peu plus a chaque passage
@@ -764,11 +811,31 @@ public:
         }
 
         // le coup (DRY) au debut, puis les repetitions : chacune s'allume quand le vrai signal arrive a ce moment
-        const float playT = playTime();
-        auto flashAt = [&] (float t) { return playT >= t ? jlimit (0.0f, 1.0f, 1.0f - (playT - t) / 0.4f) : 0.0f; };
+        std::vector<float> el;
+        for (const auto& sh : shots)
+            el.push_back (elapsed (sh));
+        auto flashAt = [&] (float t) {
+            float f = 0;
+            for (float e : el)
+                if (e >= t) f = jmax (f, 1.0f - (e - t) / 0.4f);
+            return jlimit (0.0f, 1.0f, f);
+        };
+        // l'onde d'un echo touche : un cercle qui s'ouvre et s'efface
+        auto ripple = [&] (float x, float y, float t, Colour c) {
+            for (float e : el)
+            {
+                const float d = e - t;
+                if (d < 0 || d > 0.38f) continue;
+                const float k = d / 0.38f;
+                const float rr = 4.0f + 20.0f * k;
+                g.setColour (c.withAlpha (0.55f * (1.0f - k)));
+                g.drawEllipse (x - rr, y - rr, 2 * rr, 2 * rr, 1.6f * (1.0f - k) + 0.4f);
+            }
+        };
         {
             const float x = xOfT (0), h = ampH (1.0f);
             const float fl = flashAt (0);
+            ripple (x, cy, 0, col::silk);
             g.setColour (col::silk.withAlpha (0.10f + 0.25f * fl));
             g.fillRoundedRectangle (x - 6, cy - h - 2, 12, 2 * h + 4, 5);
             g.setColour (col::silk.withAlpha (0.55f + 0.45f * fl));
@@ -816,6 +883,51 @@ public:
             // le chapeau
             g.setColour (flash > 0.05f ? Colours::white.withAlpha (0.95f) : c.brighter (0.3f));
             g.fillEllipse (x - 2.6f, cy + dir * h - 2.6f, 5.2f, 5.2f);
+            ripple (x, cy + dir * h, tp.t, c.brighter (0.4f));
+        }
+        // les balles : une par coup (la plus recente la plus vive), une par cote, ou une seule qui rebondit d'un
+        // cote a l'autre en PING-PONG ; une petite trainee derriere
+        if (! shots.empty())
+        {
+            std::vector<const Tap*> all, side[2];
+            for (const auto& tp : taps)
+                if (ampH (tp.amp) >= 1.0f && xOfT (tp.t) <= kPlot.getRight() + 4)
+                {
+                    all.push_back (&tp);
+                    side[tp.side].push_back (&tp);
+                }
+            auto byTime = [] (const Tap* a, const Tap* b) { return a->t < b->t; };
+            std::sort (all.begin(), all.end(), byTime);
+            std::sort (side[0].begin(), side[0].end(), byTime);
+            std::sort (side[1].begin(), side[1].end(), byTime);
+            std::vector<const std::vector<const Tap*>*> chains;
+            if (mode == 1) chains.push_back (&all);
+            else { chains.push_back (&side[0]); chains.push_back (&side[1]); }
+            for (size_t i = 0; i < shots.size(); ++i)
+            {
+                const float alpha = jlimit (0.35f, 1.0f, shots[i].level * 4.0f) * std::pow (0.78f, (float) (shots.size() - 1 - i));
+                for (auto* ch : chains)
+                {
+                    for (int k = 6; k >= 0; --k)
+                    {
+                        Point<float> bp;
+                        float amp = 0;
+                        if (! ballAt (*ch, el[i] - 0.018f * (float) k, bp, amp)) continue;
+                        const float lv = jlimit (0.0f, 1.0f, std::sqrt (jmax (0.0f, amp)));
+                        const float a = alpha * (k == 0 ? 1.0f : 0.45f * (1.0f - (float) k / 7.0f)) * (0.35f + 0.65f * lv);
+                        const float br = (2.6f + 2.8f * lv) * (k == 0 ? 1.0f : 0.8f);
+                        if (k == 0)
+                        {
+                            g.setColour (col::amberHi.withAlpha (0.28f * a));
+                            g.fillEllipse (bp.x - br * 2.6f, bp.y - br * 2.6f, br * 5.2f, br * 5.2f);
+                            g.setColour (Colours::white.withAlpha (0.95f * a));
+                        }
+                        else
+                            g.setColour (col::amberHi.withAlpha (a));
+                        g.fillEllipse (bp.x - br, bp.y - br, 2 * br, 2 * br);
+                    }
+                }
+            }
         }
         // la poignee du premier echo (glisser = le temps)
         for (int sd = 0; sd < 2; ++sd)
@@ -837,6 +949,12 @@ public:
         {
             g.setColour (Colour (0xff5fb4ff).withAlpha (0.08f * frz));
             g.fillRect (kPlot);
+            const float loopT = jmax (0.02f, m.delayMs[0].load() * 0.001f);
+            const float sx = xOfT (std::fmod (clock, loopT));
+            g.setGradientFill (ColourGradient (Colour (0x007cc4ff), sx - 40, 0, Colour (0xff7cc4ff).withAlpha (0.22f * frz), sx, 0, false));
+            g.fillRect (Rectangle<float> (sx - 40, kPlot.getY(), 40, kPlot.getHeight()));
+            g.setColour (Colour (0xffbfe3ff).withAlpha (0.6f * frz));
+            g.fillRect (sx - 0.5f, kPlot.getY(), 1.0f, kPlot.getHeight());
             text (g, "FREEZE", kPlot.getRight() - 8, kPlot.getY() + 12, 10.0f, 700, Colour (0xff8cc8ff).withAlpha (frz), Justification::right, 0.3f);
         }
         // le retour au-dela de 100 %
@@ -858,6 +976,22 @@ public:
             g.setColour (col::screen);
             g.fillRoundedRectangle (r, 4);
             text (g, dimR ? "= L" : timeText (sd), r.getCentreX(), r.getCentreY(), 12.0f, 700, dimR ? col::faint : col::amberHi, Justification::horizontallyCentred, 0.1f);
+            // la LED de tempo : elle clignote a chaque repetition (calee sur les temps de l'hote en SYNC)
+            if (! dimR)
+            {
+                const bool on = tapLed (sd);
+                drawnLed[sd] = on;
+                const float lx = r.getX() + 12, ly = r.getCentreY();
+                if (on)
+                {
+                    g.setColour (col::amber.withAlpha (0.3f));
+                    g.fillEllipse (lx - 6, ly - 6, 12, 12);
+                    g.setColour (col::amberHi);
+                }
+                else
+                    g.setColour (Colour (0xff2a1a10));
+                g.fillEllipse (lx - 3, ly - 3, 6, 6);
+            }
             const float ms = proc.engine.meters.delayMs[sd].load();
             drawnMs[sd] = ms;
             if (synced() && ! dimR)
@@ -865,6 +999,28 @@ public:
         }
         text (g, synced() ? "NOTE VALUES" : "FREE TIME", 404, 480, 8.0f, 700, col::dim, Justification::horizontallyCentred, 0.16f);
         text (g, synced() ? "ON THE HOST TEMPO" : "IN MILLISECONDS", 404, 494, 7.5f, 700, col::faint.brighter (0.3f), Justification::horizontallyCentred, 0.14f);
+    }
+
+    bool drawnLed[2] { false, false };
+    // la LED de tempo d'un cote : allumee un court instant a chaque repetition
+    bool tapLed (int sd) const
+    {
+        const auto& m = proc.engine.meters;
+        const float f = sd == 0 ? headFactor() : 1.0f;
+        const float period = jmax (0.005f, m.delayMs[sd].load() * 0.001f * f);
+        const float onTime = jmin (0.07f, period * 0.4f);
+        if (synced() && proc.hostPlaying.load())
+        {
+            const double bpm = jlimit (20.0, 400.0, proc.hostBpm.load());
+            const double beats = divBeats ((int) value (sd == 1 && ! linked() ? "divr" : "divl")) * f;
+            if (beats > 1.0e-3)
+            {
+                double ph = std::fmod (proc.hostPpq.load(), beats);
+                if (ph < 0) ph += beats;
+                return ph * 60.0 / bpm < onTime;
+            }
+        }
+        return std::fmod (clock, period) < onTime;
     }
 
     // --- le moteur : les noms autour du selecteur et ce qu'il fait -----------------------------------------
@@ -904,7 +1060,29 @@ public:
         {
             case Kind::Knob:
             {
+                const auto& m = proc.engine.meters;
+                // FEEDBACK : un halo qui respire avec les echos dans la boucle (rouge au-dela de 100 %)
+                if (c.name == "FEEDBACK")
+                {
+                    fbShown = jlimit (0.0f, 1.0f, std::sqrt (m.wetPeak.load()) * 1.5f);
+                    if (fbShown > 0.02f)
+                    {
+                        const Colour hc = v > 100.0f ? col::red : col::amber;
+                        const float R = c.r + 15.0f;
+                        ColourGradient grad (hc.withAlpha (0.0f), c.c.x, c.c.y, hc.withAlpha (0.0f), c.c.x + R, c.c.y, true);
+                        grad.addColour ((c.r - 2.0f) / R, hc.withAlpha (0.0f));
+                        grad.addColour ((c.r + 4.0f) / R, hc.withAlpha (0.5f * fbShown));
+                        g.setGradientFill (grad);
+                        g.fillEllipse (c.c.x - R, c.c.y - R, 2 * R, 2 * R);
+                    }
+                }
                 knobBig (g, c.c.x, c.c.y, c.r, nv);
+                // WOW, FLUTTER, CHORUS : l'anneau suit la modulation du moment
+                if (! dimmed && nv > 0.004f && (c.name == "WOW" || c.name == "FLUTTER" || c.name == "CHORUS"))
+                {
+                    const float sig = c.name == "WOW" ? m.wowNow.load() : c.name == "FLUTTER" ? m.flutNow.load() : m.chorNow.load();
+                    modRing (g, c.c.x, c.c.y, c.r, nv, jlimit (0.0f, 1.0f, nv + (0.05f + 0.12f * nv) * sig));
+                }
                 if (dimmed)
                 {
                     g.setColour (Colour (0xa8121110));
@@ -951,8 +1129,9 @@ public:
                 g.fillRoundedRectangle (r.translated (0, 3), 7);
                 if (on)
                 {
-                    g.setColour (ice.withAlpha (0.25f));
-                    g.fillRoundedRectangle (r.expanded (6), 11);
+                    const float breath = 0.5f + 0.5f * std::sin (MathConstants<float>::twoPi * 0.7f * clock);
+                    g.setColour (ice.withAlpha (0.14f + 0.2f * breath));
+                    g.fillRoundedRectangle (r.expanded (4 + 4 * breath), 10 + 3 * breath);
                     g.setGradientFill (ColourGradient (Colour (0xffbfe3ff), r.getX(), r.getY(), Colour (0xff3d86c8), r.getX(), r.getBottom(), false));
                 }
                 else
@@ -1277,6 +1456,8 @@ public:
     bool drawnPlaying = false;
     float mapSig = -1;
     bool flashing = false;
+    float clock = 0;     // l'horloge de la face (secondes)
+    float fbShown = 0;
 
     void tick (float dt = 1.0f / 60.0f)
     {
@@ -1297,9 +1478,22 @@ public:
         float sig = span * 7.0f + m.delayMs[0].load() * 0.013f + m.delayMs[1].load() * 0.017f + m.freeze.load() * 3.0f;
         for (const char* k : { "fb", "mode", "engine", "highcut", "lowcut", "diffuse", "pitch", "reverse", "head1", "head2", "head3", "sync", "link" })
             sig += value (k) * (float) (k[0] + 3 * k[1]);
+        clock += dt;
+        if (clock > 3600.0f) clock -= 3600.0f;
+        // les coups : chacun lance une balle, gardee tant qu'elle a des echos a toucher (5 au plus)
         const int on = m.onsetCount.load();
-        const float playT = playTime();
-        const bool lit = playT >= 0 && playT < span + 0.5f;
+        if (on != seenOnset)
+        {
+            if (on > 0) shots.push_back ({ m.onsetAt.load(), m.onsetLevel.load() });
+            seenOnset = on;
+            if (shots.size() > 5) shots.erase (shots.begin());
+        }
+        for (auto& sh : shots)
+            sh.age += dt;
+        shots.erase (std::remove_if (shots.begin(), shots.end(),
+                                     [this] (const Shot& sh) { const float e = elapsed (sh); return e < -0.05f || e > span + 0.6f || sh.age > span + 1.5f; }),
+                     shots.end());
+        const bool lit = ! shots.empty() || m.freeze.load() > 0.01f;
         if (std::abs (sig - mapSig) > 1.0e-4f || on != lastOnset || lit || flashing)
         {
             mapSig = sig;
@@ -1307,6 +1501,19 @@ public:
             repaint (kMap.toNearestInt());
         }
         flashing = lit;
+        // les LED de tempo
+        for (int sd = 0; sd < 2; ++sd)
+            if (tapLed (sd) != drawnLed[sd])
+                repaint (Rectangle<int> (roundToInt (ctls[(size_t) sd].c.x) - 50, 462, 30, 34));
+        // les knobs vivants : modulations, halo du retour, FREEZE
+        for (auto& c : ctls)
+        {
+            bool live = false;
+            if (c.name == "WOW" || c.name == "FLUTTER" || c.name == "CHORUS") live = c.prm != nullptr && c.prm->getValue() > 0.004f;
+            else if (c.name == "FEEDBACK") live = std::abs (jlimit (0.0f, 1.0f, std::sqrt (m.wetPeak.load()) * 1.5f) - fbShown) > 0.01f;
+            else if (c.kind == Kind::Key) live = value ("freeze") > 0.5f;
+            if (live) repaint (c.hit.expanded (16).toNearestInt());
+        }
         // les temps reels (ils glissent) sous les knobs de temps
         if (std::abs (m.delayMs[0].load() - drawnMs[0]) > 0.5f || std::abs (m.delayMs[1].load() - drawnMs[1]) > 0.5f)
             repaint (Rectangle<int> (60, 456, 300, 56));

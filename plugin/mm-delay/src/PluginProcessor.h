@@ -44,6 +44,7 @@ public:
     std::atomic<int> editorWidth { 0 };
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostPlaying { false };
+    std::atomic<double> hostPpq { 0.0 }; // la position de l'hote en temps, a la fin du dernier bloc
     juce::String presetName { "INIT" };
 
     float get (const juce::String& pid) const;

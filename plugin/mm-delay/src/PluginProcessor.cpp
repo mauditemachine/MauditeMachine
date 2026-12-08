@@ -99,6 +99,8 @@ void MMDelayProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         {
             hostPlaying = pos->getIsPlaying();
             if (auto bpm = pos->getBpm()) hostBpm = *bpm;
+            if (auto ppq = pos->getPpqPosition())
+                hostPpq = *ppq + (double) buffer.getNumSamples() / jmax (1000.0, getSampleRate()) * hostBpm.load() / 60.0;
         }
     Snapshot s;
     fillSnapshot (s);

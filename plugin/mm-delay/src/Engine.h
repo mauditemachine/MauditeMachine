@@ -37,7 +37,7 @@ struct Meters
     std::atomic<float> freeze { 0 };                    // 0..1 (fondu)
     std::atomic<float> duckGr { 0 };                    // 0..1 : la part du wet retiree par le ducking
     std::atomic<float> inPeak { 0 }, wetPeak { 0 };
-    std::atomic<float> wowNow { 0 };                    // l'ecart instantane de vitesse (pour les bobines)
+    std::atomic<float> wowNow { 0 }, flutNow { 0 }, chorNow { 0 }; // les modulations du moment (-1..1), pour la face
     // le dernier transitoire de l'entree : son numero, son niveau, le compteur d'echantillons ou il est arrive
     std::atomic<int> onsetCount { 0 };
     std::atomic<float> onsetLevel { 0 };
