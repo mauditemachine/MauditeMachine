@@ -33,6 +33,7 @@ struct Biquad
     void setLP (double f, double q, double fs);
     void setHP (double f, double q, double fs);
     void setPeak (double f, double q, double gainDb, double fs);
+    void setBP (double f, double q, double fs); // passe-bande a crete 0 dB
     // la reponse en dB a la frequence f (pour l'ecran du detecteur)
     float magDb (double f, double fs) const;
 };
@@ -46,6 +47,9 @@ struct Snapshot
     float detect = 0, link = 100, schpf = 20, sclpf = 20000, focusf = 3000, focusg = 0, look = 0;
     int chmode = 0;
     bool extSc = false, listen = false;
+    // DRUM
+    bool drumOn = true;
+    float trans = 0, crunch = 0, damp = 20000, boom = 0, boomf = 50, boomd = 50;
 };
 
 // Un point de l'historique (l'ecran) : un toutes les 64 echantillons
@@ -62,6 +66,8 @@ struct Meters
     std::atomic<float> detDb { -100 }; // le niveau vu par le detecteur (dB), pour le point de la courbe
     std::atomic<float> cpu { 0 };      // part du temps du bloc (0..1)
     std::atomic<bool> scPresent { false };
+    std::atomic<float> transDb { 0 }; // DRUM : le gain de TRANSIENTS (dB), le plus grand ecart du bloc
+    std::atomic<float> boomLvl { 0 }; // DRUM : la crete du BOOM ajoute (lineaire)
 };
 
 class Engine
@@ -78,6 +84,8 @@ public:
     static float staticGainDb (float inDb, const Snapshot& s);
     // Le gain du MAKEUP automatique (dB)
     static float autoMakeupDb (const Snapshot& s);
+    // DRUM : la resonance du BOOM selon DECAY (0..100) ; Q 1,5 a 60, soit une queue de ~10 a ~400 ms a 50 Hz
+    static double boomQ (float decay) { const double d = juce::jlimit (0.0, 1.0, decay * 0.01); return 1.5 + 58.5 * d * d; }
 
     Meters meters;
     static constexpr int kHist = 4096;
@@ -118,6 +126,15 @@ private:
 
     // la couleur
     float dcX[2] {}, dcY[2] {}, dcR = 0.999f;
+
+    // DRUM : separations a un pole (120 Hz pour TRANSIENTS, 600 Hz pour CRUNCH), DAMPING, BOOM (mono)
+    float spLo[2] {}, spMid[2] {}, cSpLo = 0, cSpMid = 0;
+    float trF = 0, trS = 0, cTrAF = 0, cTrAS = 0, cTrR = 0, cTrRF = 0;
+    Biquad damp, boomBp;
+    bool dampOn = false;
+    float lastDamp = -1, lastBf = -1, lastBd = -1;
+    float gBoom = 0;
+    void drumSetup (const Snapshot& s);
 
     // les gains lisses (rampes par bloc)
     float gIn = 1, gOut = 1, gMakeup = 1, gMix = 1;

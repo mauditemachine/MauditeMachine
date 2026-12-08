@@ -27,6 +27,12 @@ void Biquad::setPeak (double f, double q, double gainDb, double fs)
     b0 = (float) ((1 + al * A) / a0); b1 = (float) (-2 * c / a0); b2 = (float) ((1 - al * A) / a0);
     a1 = (float) (-2 * c / a0); a2 = (float) ((1 - al / A) / a0);
 }
+void Biquad::setBP (double f, double q, double fs)
+{
+    const double w = MathConstants<double>::twoPi * jlimit (10.0, fs * 0.45, f) / fs, c = std::cos (w), al = std::sin (w) / (2 * q), a0 = 1 + al;
+    b0 = (float) (al / a0); b1 = 0; b2 = (float) (-al / a0);
+    a1 = (float) (-2 * c / a0); a2 = (float) ((1 - al) / a0);
+}
 float Biquad::magDb (double f, double fs) const
 {
     const std::complex<double> z = std::polar (1.0, -MathConstants<double>::twoPi * f / fs);
@@ -123,6 +129,14 @@ void Engine::prepare (double sampleRate, int mb)
     lastFg = -99;
     dcR = (float) std::exp (-MathConstants<double>::twoPi * 5.0 / fs);
     rmsCoef = coef (12.0f, fs);
+    // DRUM : les separations a un pole et les suiveurs de TRANSIENTS
+    cSpLo = (float) (1.0 - std::exp (-MathConstants<double>::twoPi * 120.0 / fs));
+    cSpMid = (float) (1.0 - std::exp (-MathConstants<double>::twoPi * 600.0 / fs));
+    cTrAF = coef (0.3f, fs);
+    cTrAS = coef (20.0f, fs);
+    cTrR = coef (60.0f, fs);
+    cTrRF = coef (15.0f, fs);
+    lastDamp = lastBf = lastBd = -1;
     reset();
 }
 
@@ -136,6 +150,26 @@ void Engine::reset()
     lookPos = 0;
     rmsState[0] = rmsState[1] = 0;
     dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0;
+    spLo[0] = spLo[1] = spMid[0] = spMid[1] = 0;
+    trF = trS = 0;
+    damp.reset();
+    boomBp.reset();
+}
+
+void Engine::drumSetup (const Snapshot& s)
+{
+    if (std::abs (s.damp - lastDamp) > 0.01f)
+    {
+        lastDamp = s.damp;
+        dampOn = s.damp < 19900.0f;
+        damp.setLP (s.damp, 0.7071, fs);
+    }
+    if (std::abs (s.boomf - lastBf) > 0.001f || std::abs (s.boomd - lastBd) > 0.001f)
+    {
+        lastBf = s.boomf;
+        lastBd = s.boomd;
+        boomBp.setBP (s.boomf, boomQ (s.boomd), fs);
+    }
 }
 
 void Engine::control (const Snapshot& s)
@@ -204,6 +238,17 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* sc, 
     const float tIn = toLin (s.in), tOut = toLin (s.out), tMix = s.mix * 0.01f;
     const float tMk = toLin (s.makeup + (s.autoGain ? autoMakeupDb (s) : 0.0f));
     const float kIn = (tIn - gIn) / (float) n, kOut = (tOut - gOut) / (float) n, kMk = (tMk - gMakeup) / (float) n, kMix = (tMix - gMix) / (float) n;
+
+    // DRUM
+    drumSetup (s);
+    const bool drum = s.drumOn && ! s.listen
+                      && (std::abs (s.trans) > 0.5f || s.crunch > 0.5f || s.damp < 19900.0f || s.boom > 0.5f);
+    const float transAmt = std::abs (s.trans) > 0.5f ? s.trans * 0.01f : 0.0f;
+    const bool crunchOn = s.crunch > 0.5f;
+    const float crAmt = s.crunch * 0.01f, crDrive = 1.0f + 12.0f * crAmt, crNorm = 1.0f / (0.35f * crDrive + 0.65f);
+    const bool boomOn = s.boom > 0.5f || gBoom > 1.0e-4f;
+    const float tBoom = 4.0f * s.boom * 0.01f, kBoom = (tBoom - gBoom) / (float) n;
+    float trMax = 0, boomPk = 0;
 
     float* ch[2] = { buffer.getWritePointer (0), nc > 1 ? buffer.getWritePointer (1) : nullptr };
     const float* scp[2] = { ext ? sc->getReadPointer (0) : nullptr, ext ? sc->getReadPointer (scN > 1 ? 1 : 0) : nullptr };
@@ -345,6 +390,54 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* sc, 
             const float l = o[0] + o[1], r = o[0] - o[1];
             o[0] = l; o[1] = r;
         }
+        gBoom += kBoom;
+        if (drum)
+        {
+            // TRANSIENTS : au-dessus de 120 Hz, l'ecart entre un suiveur rapide et un lent (lies en stereo)
+            float lo[2], hi[2], a = 0;
+            for (int c = 0; c < nc; ++c)
+            {
+                spLo[c] += cSpLo * (o[c] - spLo[c]);
+                lo[c] = spLo[c];
+                hi[c] = o[c] - lo[c];
+                a = jmax (a, std::abs (hi[c]));
+            }
+            float gT = 1.0f;
+            if (transAmt != 0.0f)
+            {
+                trF = a > trF ? a + cTrAF * (trF - a) : a + cTrRF * (trF - a);
+                trS = a > trS ? a + cTrAS * (trS - a) : a + cTrR * (trS - a);
+                const float lvl = toDb (trS + 1.0e-7f);
+                const float w = jlimit (0.0f, 1.0f, (lvl + 60.0f) * (1.0f / 12.0f));
+                const float diff = jlimit (-12.0f, 24.0f, toDb (trF + 1.0e-7f) - lvl);
+                const float gDb = jlimit (-18.0f, 15.0f, transAmt * w * (diff > 0.0f ? (transAmt > 0.0f ? 0.9f : 1.4f) * diff : 0.7f * diff));
+                trMax = std::abs (gDb) > std::abs (trMax) ? gDb : trMax;
+                gT = toLin (gDb);
+            }
+            for (int c = 0; c < nc; ++c)
+            {
+                float v = lo[c] + hi[c] * gT;
+                // CRUNCH : la saturation seulement au-dessus de 600 Hz
+                if (crunchOn)
+                {
+                    spMid[c] += cSpMid * (v - spMid[c]);
+                    const float top = v - spMid[c];
+                    const float sat = softTanh (crDrive * top) * crNorm;
+                    v = spMid[c] + top + crAmt * (sat - top);
+                }
+                if (dampOn) v = damp.process (v, c);
+                o[c] = v;
+            }
+            // BOOM : un passe-bande resonant accorde, en mono, ajoute au centre
+            if (boomOn)
+            {
+                const float m = nc > 1 ? 0.5f * (o[0] + o[1]) : o[0];
+                const float b = boomBp.process (m, 0) * gBoom;
+                const float bs = 0.9f * softTanh (b * (1.0f / 0.9f));
+                boomPk = jmax (boomPk, std::abs (bs));
+                for (int c = 0; c < nc; ++c) o[c] += bs;
+            }
+        }
         for (int c = 0; c < nc; ++c)
         {
             float v = o[c] * gOut;
@@ -381,7 +474,11 @@ void Engine::process (AudioBuffer<float>& buffer, const AudioBuffer<float>* sc, 
         if (e.slow < 1.0e-6f) e.slow = 0;
         if (e.opto < 1.0e-6f) e.opto = 0;
     }
-    gIn = tIn; gOut = tOut; gMakeup = tMk; gMix = tMix;
+    gIn = tIn; gOut = tOut; gMakeup = tMk; gMix = tMix; gBoom = tBoom;
+    if (trF < 1.0e-9f) trF = 0;
+    if (trS < 1.0e-9f) trS = 0;
+    meters.transDb.store (trMax, std::memory_order_relaxed);
+    meters.boomLvl.store (boomPk, std::memory_order_relaxed);
 
     const float k = (float) (n * nc);
     meters.inRms.store ((float) std::sqrt (sIn / k), std::memory_order_relaxed);

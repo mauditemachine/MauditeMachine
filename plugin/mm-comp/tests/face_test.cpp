@@ -1,7 +1,7 @@
 // MM-COMP : le banc (2026-12-07). Sans hote : 1) chaque caractere, detecteur et mode de canaux : pas de NaN, pas
 // d'explosion ; 2) la courbe statique (seuil, ratio, NUKE) ; 3) la latence reelle (0 sans LOOKAHEAD) et l'alignement du
 // mix parallele ; 4) le MIDI LEARN (CC -> reglage, garde avec le projet) ; 5) la sidechain externe ; 6) les presets ;
-// 7) la charge du processeur ; 8) la taille de la fenetre ; 9) les captures de la face (PNG).
+// 6b) la page DRUM ; 7) la charge du processeur ; 8) la taille de la fenetre ; 9) les captures de la face (PNG).
 #include <cmath>
 #include <cstdio>
 
@@ -315,6 +315,135 @@ int main (int argc, char** argv)
         }
     }
 
+    // --- 6b) la page DRUM : neutre par defaut, BOOM accorde qui sonne, TRANSIENTS, CRUNCH au-dessus de 600 Hz,
+    // DAMPING, toujours 0 de latence ---
+    {
+        // un signal mono (les deux canaux) traite par blocs de 256 ; rend le canal gauche
+        auto proc1 = [&] (MMCompProcessor& p, const std::vector<float>& x) {
+            p.prepareToPlay (fs, 256);
+            std::vector<float> y (x.size());
+            AudioBuffer<float> b (nch (p), 256);
+            MidiBuffer m;
+            for (size_t o = 0; o < x.size(); o += 256)
+            {
+                const int n = (int) jmin ((size_t) 256, x.size() - o);
+                b.clear();
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) b.setSample (c, i, x[o + (size_t) i]);
+                AudioBuffer<float> v (b.getArrayOfWritePointers(), b.getNumChannels(), n);
+                p.processBlock (v, m);
+                for (int i = 0; i < n; ++i) y[o + (size_t) i] = b.getSample (0, i);
+            }
+            return y;
+        };
+        auto neutral = [&] (MMCompProcessor& p) { resetAll (p); set (p, "thresh", 0); set (p, "ratio", 1); set (p, "color", 0); };
+        auto rms = [] (const std::vector<float>& v, size_t a, size_t b) { double e = 0; for (size_t i = a; i < b; ++i) e += (double) v[i] * v[i]; return std::sqrt (e / (double) (b - a)); };
+        auto goertzel = [&] (const std::vector<float>& v, size_t a, size_t b, double f) {
+            const double w = 2 * MathConstants<double>::pi * f / fs, k = 2 * std::cos (w);
+            double s1 = 0, s2 = 0;
+            for (size_t i = a; i < b; ++i) { const double s0 = v[i] + k * s1 - s2; s2 = s1; s1 = s0; }
+            return std::sqrt (s1 * s1 + s2 * s2 - k * s1 * s2) / (double) (b - a) * 2;
+        };
+        auto sine = [&] (double f, float a, int n) { std::vector<float> v ((size_t) n); for (int i = 0; i < n; ++i) v[(size_t) i] = a * (float) std::sin (2 * MathConstants<double>::pi * f * i / fs); return v; };
+        MMCompProcessor p;
+
+        // neutre : les reglages DRUM par defaut ne changent rien (au bit pres) face a DRUM OFF
+        {
+            resetAll (p);
+            const auto x = sine (440, 0.3f, 24000);
+            proc1 (p, x); // les gains lisses partent de leur valeur
+            const auto a1 = proc1 (p, x);
+            set (p, "drumon", 0);
+            const auto a2 = proc1 (p, x);
+            CHECK (a1 == a2, "DRUM par defaut : le son a change");
+        }
+        // BOOM : un coup de grosse caisse (100 ms puis silence) fait sonner le passe-bande a sa frequence, avec une
+        // queue selon DECAY
+        {
+            std::vector<float> kick (48000, 0.0f);
+            for (int i = 0; i < 4800; ++i)
+            {
+                const double t = i / fs;
+                kick[(size_t) i] = (float) (std::sin (2 * MathConstants<double>::pi * (50 + 120 * std::exp (-t * 30)) * t) * std::exp (-t * 30) * 0.6);
+            }
+            for (float bf : { 40.0f, 60.0f, 90.0f })
+            {
+                neutral (p);
+                set (p, "boom", 100); set (p, "boomf", bf); set (p, "boomd", 80);
+                const auto y = proc1 (p, kick);
+                // la frequence par les passages a zero entre 150 et 350 ms
+                int zc = 0;
+                for (size_t i = 7200; i < 16800; ++i) if ((y[i - 1] < 0) != (y[i] < 0)) ++zc;
+                const float f = (float) zc / 2.0f / 0.2f;
+                const float tail = db (rms (y, 7200, 16800));
+                CHECK (std::abs (f - bf) < bf * 0.08f, "BOOM %.0f Hz : sonne a %.1f Hz", bf, f);
+                CHECK (tail > -40.0f, "BOOM %.0f Hz : queue trop faible %.1f dB", bf, tail);
+                set (p, "boomd", 0);
+                const float tail0 = db (rms (proc1 (p, kick), 7200, 16800));
+                CHECK (tail0 < tail - 20.0f, "BOOM : DECAY 0 (%.1f dB) devrait etre bien plus court que DECAY 80 (%.1f dB)", tail0, tail);
+                std::printf ("  BOOM %.0f Hz : sonne a %.1f Hz, queue 150-350 ms %.1f dB (DECAY 0 : %.1f dB)\n", bf, f, tail, tail0);
+            }
+            // un kick sinus a la frequence : BOOM 100 % ne sort jamais au-dela des bornes
+            neutral (p);
+            set (p, "boom", 100); set (p, "boomf", 50); set (p, "boomd", 100);
+            const auto y = proc1 (p, sine (50, 0.9f, 48000));
+            float pk = 0;
+            for (auto v : y) pk = jmax (pk, std::abs (v));
+            CHECK (pk < 2.0f, "BOOM sur une basse a sa frequence : crete %.2f", pk);
+        }
+        // TRANSIENTS : + monte le facteur de crete, - le baisse
+        {
+            // des coups de caisse claire (bruit qui retombe), 4 par seconde : la ou TRANSIENTS travaille (> 120 Hz)
+            std::vector<float> x (96000);
+            Random rnd (42);
+            for (int i = 0; i < 96000; ++i)
+                x[(size_t) i] = (rnd.nextFloat() * 2 - 1) * 0.4f * (float) std::exp (-std::fmod (i / fs, 0.25) * 14);
+            auto crest = [&] (float t) {
+                neutral (p);
+                set (p, "trans", t);
+                const auto y = proc1 (p, x);
+                float pk = 0;
+                for (size_t i = 48000; i < y.size(); ++i) pk = jmax (pk, std::abs (y[i]));
+                return db (pk) - db (rms (y, 48000, y.size()));
+            };
+            const float c0 = crest (0), cp = crest (100), cm = crest (-100);
+            CHECK (cp > c0 + 1.0f, "TRANSIENTS +100 : crete/RMS %.1f dB contre %.1f", cp, c0);
+            CHECK (cm < c0 - 1.0f, "TRANSIENTS -100 : crete/RMS %.1f dB contre %.1f", cm, c0);
+            std::printf ("  TRANSIENTS : crete/RMS %.1f dB a 0, %.1f dB a +100, %.1f dB a -100\n", c0, cp, cm);
+        }
+        // CRUNCH : un 2 kHz prend des harmoniques, un 60 Hz reste propre
+        {
+            neutral (p);
+            set (p, "crunch", 100);
+            const auto hi = proc1 (p, sine (2000, 0.5f, 48000));
+            const double h1 = goertzel (hi, 24000, 48000, 2000), h3 = goertzel (hi, 24000, 48000, 6000);
+            CHECK (h3 / h1 > 0.03, "CRUNCH : 3e harmonique du 2 kHz a %.1f dB seulement", db (h3 / h1));
+            const auto lo = proc1 (p, sine (60, 0.5f, 48000));
+            const double l1 = goertzel (lo, 24000, 48000, 60), l3 = goertzel (lo, 24000, 48000, 180);
+            CHECK (l3 / l1 < 0.01 && std::abs (db (l1 / 0.5)) < 1.0f, "CRUNCH : le 60 Hz est touche (H3 %.1f dB, niveau %.1f dB)", db (l3 / l1), db (l1 / 0.5));
+            std::printf ("  CRUNCH 100 : H3 du 2 kHz %.1f dB, H3 du 60 Hz %.1f dB\n", db (h3 / h1), db (l3 / l1));
+        }
+        // DAMPING 2 kHz : un 8 kHz baisse d'au moins 20 dB, un 200 Hz ne bouge pas
+        {
+            neutral (p);
+            set (p, "damp", 2000);
+            const float a8 = db (goertzel (proc1 (p, sine (8000, 0.5f, 48000)), 24000, 48000, 8000) / 0.5);
+            const float a2 = db (goertzel (proc1 (p, sine (200, 0.5f, 48000)), 24000, 48000, 200) / 0.5);
+            CHECK (a8 < -20.0f && std::abs (a2) < 0.5f, "DAMPING : 8 kHz %.1f dB, 200 Hz %.1f dB", a8, a2);
+        }
+        // la latence : 0 echantillon, l'impulsion ressort a sa place avec TRANSIENTS et CRUNCH
+        {
+            neutral (p);
+            set (p, "trans", 60); set (p, "crunch", 60); set (p, "boom", 50);
+            std::vector<float> imp (4800, 0.0f);
+            imp[1000] = 0.5f;
+            const auto y = proc1 (p, imp);
+            size_t at = 0;
+            for (size_t i = 0; i < y.size(); ++i) if (std::abs (y[i]) > std::abs (y[at])) at = i;
+            CHECK (p.getLatencySamples() == 0 && at == 1000, "DRUM : latence %d, impulsion a %d", p.getLatencySamples(), (int) at);
+        }
+        std::printf ("DRUM : ok\n");
+    }
+
     // --- 7) la charge du processeur ---
     {
         MMCompProcessor p;
@@ -327,6 +456,14 @@ int main (int argc, char** argv)
             const auto t0 = Time::getMillisecondCounterHiRes();
             run (p, 4.0);
             const double ms = Time::getMillisecondCounterHiRes() - t0;
+            if (c == CBus)
+            {
+                set (p, "trans", 50); set (p, "crunch", 40); set (p, "damp", 9000); set (p, "boom", 50);
+                const auto t1 = Time::getMillisecondCounterHiRes();
+                run (p, 4.0);
+                const double ms2 = Time::getMillisecondCounterHiRes() - t1;
+                std::printf ("charge BUS + DRUM complet : %.2f %% d'un coeur\n", ms2 / 40.0);
+            }
             std::printf ("charge %-6s : %.2f %% d'un coeur (%.0f ms pour 4 s de stereo)\n", charNames()[c].toRawUTF8(), ms / 40.0, ms);
         }
     }
@@ -422,7 +559,7 @@ int main (int argc, char** argv)
         shoot ("5-sidechain-kick-duck.png", [] (MMCompProcessor& p) { p.setCurrentProgram (13); p.uiPage = 1; });
         shoot ("6-midi-map.png", [] (MMCompProcessor& p) {
             p.setCurrentProgram (1);
-            p.uiPage = 2;
+            p.uiPage = 3;
             MidiBuffer m;
             AudioBuffer<float> b (nch (p), 64);
             b.clear();
@@ -449,6 +586,9 @@ int main (int argc, char** argv)
             p.learn (p.indexOf ("ratio"));
         }, [] (MMCompEditor& e) { faceLearnMode (e, true); });
         shoot ("8-comp-master.png", [] (MMCompProcessor& p) { p.setCurrentProgram (18); });
+        shoot ("9-drum-bus-boom.png", [] (MMCompProcessor& p) { p.setCurrentProgram (22); p.uiPage = 2; });
+        shoot ("10-drum-kick-boom.png", [] (MMCompProcessor& p) { p.setCurrentProgram (23); p.uiPage = 2; });
+        shoot ("11-drum-breaks-crunch.png", [] (MMCompProcessor& p) { p.setCurrentProgram (24); p.uiPage = 2; });
     }
 
     std::printf (failures == 0 ? "BANC OK\n" : "BANC : %d echec(s)\n", failures);

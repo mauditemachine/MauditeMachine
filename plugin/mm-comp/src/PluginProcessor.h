@@ -76,6 +76,7 @@ private:
     {
         P in, thresh, ratio, attack, release, autorel, knee, range, hold, makeup, autogain, mix, out, chr, color, clip;
         P detect, link, chmode, schpf, sclpf, focusf, focusg, extsc, listen, look;
+        P drumon, trans, crunch, damp, boom, boomf, boomd;
     } rp {};
     std::array<std::atomic<int>, 16 * 128> ccMap;
     std::atomic<int> learn_ { -1 };

@@ -60,6 +60,13 @@ inline juce::String db (float d) { return (d > 0.05f ? "+" : "") + juce::String 
 inline juce::String ms (float m) { return m < 1.0f ? juce::String (juce::roundToInt (m * 1000.0f)) + " us" : m < 10.0f ? juce::String (m, 2) + " ms" : m < 1000.0f ? juce::String (m, m < 100.0f ? 1 : 0) + " ms" : juce::String (m / 1000.0f, 2) + " s"; }
 inline juce::String ratio (float r) { return r >= kRatioInf - 0.05f ? juce::String ("INF : 1") : juce::String (r, r < 10.0f ? 1 : 0) + " : 1"; }
 inline juce::String pct (float p) { return juce::String (juce::roundToInt (p)) + " %"; }
+// la note la plus proche (C3 = 60, comme Ableton)
+inline juce::String note (float f)
+{
+    static const char* n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int m = juce::roundToInt (69.0f + 12.0f * std::log2 (juce::jmax (1.0f, f) / 440.0f));
+    return juce::String (n[((m % 12) + 12) % 12]) + juce::String (m / 12 - 2);
+}
 } // namespace fmt
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -107,6 +114,15 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     pb ("extsc", "External Sidechain", false);
     pb ("listen", "Sidechain Listen", false);
     pf ("look", "Lookahead", { 0.0f, 10.0f, 0.01f }, 0.0f, [] (float x, int) { return x < 0.005f ? String ("OFF") : String (x, 2) + " ms"; });
+
+    // --- la page DRUM (2026-12-08, Mika : "vasy oui") : apres le MIX, avant OUTPUT ; tout neutre par defaut ---
+    pb ("drumon", "Drum On", true);
+    pf ("trans", "Transients", { -100.0f, 100.0f, 0.01f }, 0.0f, [] (float x, int) { return std::abs (x) < 0.5f ? String ("0") : (x > 0 ? "+" : "") + fmt::pct (x); });
+    pf ("crunch", "Crunch", { 0.0f, 100.0f, 0.01f }, 0.0f, [] (float x, int) { return x < 0.5f ? String ("OFF") : fmt::pct (x); });
+    pf ("damp", "Damping", skewRange (1000.0f, 20000.0f, 6000.0f), 20000.0f, [] (float x, int) { return x >= 19900.0f ? String ("OFF") : fmt::freq (x); });
+    pf ("boom", "Boom Amount", { 0.0f, 100.0f, 0.01f }, 0.0f, [] (float x, int) { return x < 0.5f ? String ("OFF") : fmt::pct (x); });
+    pf ("boomf", "Boom Freq", skewRange (30.0f, 120.0f, 55.0f), 50.0f, [] (float x, int) { return juce::String (juce::roundToInt (x)) + " Hz  " + fmt::note (x); });
+    pf ("boomd", "Boom Decay", { 0.0f, 100.0f, 0.01f }, 50.0f, fPct);
     return L;
 }
 } // namespace mmcomp

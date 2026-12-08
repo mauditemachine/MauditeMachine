@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <complex>
+
 #include "Art.h"
 #include "FontData.h"
 #include "Presets.h"
@@ -21,13 +23,18 @@ const Rectangle<float> kDeck { 60, 304, 1160, 500 };
 const Rectangle<float> kHist { 362, 104, 366, 168 };
 const Rectangle<float> kCurve { 752, 96, 166, 176 };
 // les onglets des pages
-Rectangle<float> tabRect (int i) { return { 784.0f + 90.0f * (float) i, 19, 86, 20 }; }
+Rectangle<float> tabRect (int i) { return { 718.0f + 82.0f * (float) i, 19, 78, 20 }; }
 // la page SIDECHAIN : l'ecran du filtre du detecteur
 const Rectangle<float> kScEq { 84, 344, 532, 214 };
 // la page MIDI : la liste des reglages
 const Rectangle<float> kMidiList { 84, 344, 720, 436 };
 const Rectangle<float> kLearnKey { 880, 360, 280, 58 };
 const Rectangle<float> kClearAll { 960, 700, 120, 22 };
+// la page DRUM : la jauge de TRANSIENTS
+const Rectangle<float> kDrumMeter { 700, 572, 500, 14 };
+const Rectangle<float> kDrumZone { 690, 548, 530, 66 };
+const Point<float> kBoomLamp { 590, 656 };
+const Rectangle<float> kBoomLampZone { 556, 622, 68, 76 };
 // le choix entree / sortie sous le VU de droite
 const Rectangle<float> kVuIn { 1040, 258, 40, 16 }, kVuOut { 1088, 258, 44, 16 };
 
@@ -329,6 +336,15 @@ public:
         }
         addToggle (1, "extsc", { 713, 650, 44, 20 }, "EXTERNAL");
         addToggle (1, "listen", { 908, 650, 44, 20 }, "LISTEN");
+
+        // --- page DRUM ---
+        addKnob (2, "boom", 165, 662, 34, "BOOM");
+        addKnob (2, "boomf", 335, 662, 34, "FREQUENCY");
+        addKnob (2, "boomd", 505, 662, 34, "DECAY");
+        addKnob (2, "trans", 765, 420, 44, "TRANSIENTS", true);
+        addKnob (2, "crunch", 950, 420, 40, "CRUNCH");
+        addKnob (2, "damp", 1125, 420, 40, "DAMPING");
+        addToggle (2, "drumon", { 908, 672, 44, 20 }, "DRUM ON");
     }
 
     void resolve()
@@ -433,6 +449,16 @@ public:
             helpLine (g, { { "THE FILTER ONLY SHAPES WHAT THE DETECTOR HEARS, NEVER THE AUDIO.", false }, { "  LISTEN :", false }, { "HEAR IT", true },
                            { "  EXTERNAL :", false }, { "USE THE SIDECHAIN INPUT", true } });
         }
+        else if (pg == 2)
+        {
+            groove (g, 640, 322, 786);
+            label (g, "BOOM", 340, 322, col::silk, 9.5f);
+            label (g, "SHAPE", 930, 322, col::silk, 9.5f);
+            darkBox (g, kScEq);
+            darkBox (g, kDrumMeter.expanded (6, 6), 5);
+            helpLine (g, { { "AFTER MIX, BEFORE OUTPUT.", false }, { "  BOOM :", false }, { "TUNED LOW END THAT RINGS", true }, { "  TRANSIENTS :", false },
+                           { "ATTACK + / SUSTAIN -", true }, { "  CRUNCH :", false }, { "GRIT ABOVE 600 HZ", true }, { "  DAMPING :", false }, { "SOFTER TOP", true } });
+        }
         else
         {
             groove (g, 828, 322, 786);
@@ -476,7 +502,13 @@ public:
             if (clip.intersects (kScEq)) paintScEq (g);
             if (clip.intersects (Rectangle<float> (1000, 630, 210, 50))) paintScStatus (g);
         }
-        if (pg == 2) paintMidi (g, clip);
+        if (pg == 2)
+        {
+            if (clip.intersects (kScEq)) paintDrumEq (g);
+            if (clip.intersects (kDrumZone)) paintDrumMeter (g);
+            if (clip.intersects (kBoomLampZone)) paintBoomLamp (g);
+        }
+        if (pg == 3) paintMidi (g, clip);
         for (int i = 0; i < (int) ctls.size(); ++i)
             if (ctls[(size_t) i].page == pg && clip.intersects (ctls[(size_t) i].hit.expanded (16, 12))) paintCtl (g, i);
     }
@@ -486,15 +518,15 @@ public:
     void paintHeader (Graphics& g)
     {
         // le preset : < NOM >
-        const Rectangle<float> pr (476, 17, 300, 24);
+        const Rectangle<float> pr (476, 17, 232, 24);
         darkBox (g, pr, 5);
         text (g, "<", pr.getX() + 14, pr.getCentreY(), 12, 700, hoverZone == 1 ? col::amberHi : col::dim, Justification::horizontallyCentred);
         text (g, ">", pr.getRight() - 14, pr.getCentreY(), 12, 700, hoverZone == 2 ? col::amberHi : col::dim, Justification::horizontallyCentred);
         drawnPreset = proc.presetName;
         text (g, drawnPreset, pr.getCentreX(), pr.getCentreY(), 11, 700, hoverZone == 3 ? col::amberHi : col::amber, Justification::horizontallyCentred, 0.12f);
         // les pages
-        static const char* names[] = { "COMP", "SIDECHAIN", "MIDI" };
-        for (int i = 0; i < 3; ++i)
+        static const char* names[] = { "COMP", "SIDECHAIN", "DRUM", "MIDI" };
+        for (int i = 0; i < 4; ++i)
             pillKey (g, tabRect (i), names[i], page() == i, col::amber, 8.0f, hoverZone == 10 + i);
         // la charge et la latence reelle
         const float cpu = proc.engine.meters.cpu.load();
@@ -765,12 +797,107 @@ public:
               Justification::horizontallyCentred, 0.14f);
     }
 
+    // --- la page DRUM ---
+    void paintDrumEq (Graphics& g)
+    {
+        const auto s = proc.snapshot();
+        const auto r = kScEq.reduced (14, 22).withTrimmedBottom (8);
+        auto xOf = [&] (float f) { return r.getX() + r.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
+        auto yOf = [&] (float db) { return r.getCentreY() - r.getHeight() * 0.5f * jlimit (-1.0f, 1.0f, db / 18.0f); };
+        text (g, "WHAT DRUM DOES TO THE SOUND", kScEq.getX() + 14, kScEq.getY() + 12, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+        g.setColour (Colour (0x10ffffff));
+        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+            g.fillRect (xOf (f), r.getY(), 1.0f, r.getHeight());
+        for (float d : { -12.0f, 0.0f, 12.0f })
+        {
+            g.fillRect (r.getX(), yOf (d), r.getWidth(), 1.0f);
+            text (g, (d > 0 ? "+" : "") + String ((int) d), r.getX() - 2, yOf (d), 6.5f, 700, col::faint, Justification::right, 0.1f);
+        }
+        for (auto [f, t] : { std::pair<float, const char*> { 50, "50" }, { 100, "100" }, { 200, "200" }, { 500, "500" }, { 1000, "1K" }, { 2000, "2K" }, { 5000, "5K" }, { 10000, "10K" } })
+            text (g, t, xOf (f), r.getBottom() + 10, 6.5f, 700, col::faint, Justification::horizontallyCentred, 0.1f);
+        const bool on = s.drumOn;
+        // CRUNCH : la zone saturee, d'autant plus chaude que CRUNCH monte
+        if (s.crunch > 0.5f)
+        {
+            const float x0 = xOf (600.0f);
+            g.setGradientFill (ColourGradient (col::red.withAlpha (0.0f), x0 - 30, 0, col::red.withAlpha ((on ? 0.28f : 0.1f) * s.crunch * 0.01f), x0 + 60, 0, false));
+            g.fillRect (Rectangle<float> (x0 - 30, r.getY(), r.getRight() - x0 + 30, r.getHeight()));
+            text (g, "CRUNCH", r.getRight() - 4, r.getY() + 10, 7.0f, 700, col::red.withAlpha (on ? 0.9f : 0.4f), Justification::right, 0.18f);
+        }
+        // la reponse : BOOM (le passe-bande ajoute) et DAMPING (memes filtres que le moteur)
+        const double fs = 48000.0;
+        Biquad bp, lp;
+        bp.setBP (s.boomf, Engine::boomQ (s.boomd), fs);
+        lp.setLP (s.damp, 0.7071, fs);
+        const float gB = 4.0f * s.boom * 0.01f;
+        Path p, fill;
+        for (int i = 0; i <= 240; ++i)
+        {
+            const float f = 20.0f * std::pow (1000.0f, (float) i / 240.0f);
+            const auto z = std::polar (1.0, -MathConstants<double>::twoPi * f / fs);
+            const auto h = ((double) bp.b0 + (double) bp.b2 * z * z) / (1.0 + (double) bp.a1 * z + (double) bp.a2 * z * z);
+            float db = s.boom > 0.5f ? (float) (20.0 * std::log10 (jmax (1.0e-6, std::abs (1.0 + (double) gB * h)))) : 0.0f;
+            if (s.damp < 19900.0f) db += lp.magDb (f, fs);
+            const float x = xOf (f), y = yOf (db);
+            if (i == 0) { p.startNewSubPath (x, y); fill.startNewSubPath (x, yOf (0)); }
+            else p.lineTo (x, y);
+            fill.lineTo (x, y);
+        }
+        fill.lineTo (r.getRight(), yOf (0));
+        fill.closeSubPath();
+        g.setColour (col::amber.withAlpha (on ? 0.16f : 0.06f));
+        g.fillPath (fill);
+        g.setColour (on ? col::amberHi : col::faint);
+        g.strokePath (p, PathStrokeType (1.6f));
+        if (s.boom > 0.5f)
+        {
+            const float x = xOf (s.boomf);
+            text (g, String (roundToInt (s.boomf)) + " HZ  " + fmt::note (s.boomf), x + 8, yOf (20.0f * std::log10 (1.0f + gB)) + 4, 8.0f, 700,
+                  on ? col::amberHi : col::faint, Justification::centredLeft, 0.12f);
+        }
+        if (! on) text (g, "DRUM OFF", r.getRight() - 4, kScEq.getY() + 12, 8.0f, 700, col::red, Justification::right, 0.2f);
+    }
+    float trDrawn = 0, trShown = 0, boomShown = 0, boomDrawn = 0;
+    void paintDrumMeter (Graphics& g)
+    {
+        trDrawn = trShown;
+        const auto r = kDrumMeter;
+        text (g, "TRANSIENT GAIN", r.getX(), r.getY() - 14, 7.5f, 700, col::dim, Justification::centredLeft, 0.18f);
+        text (g, (trShown > 0.05f ? "+" : "") + String (trShown, 1) + " dB", r.getRight(), r.getY() - 14, 8.0f, 700, col::amber, Justification::right, 0.12f);
+        g.setColour (Colour (0xff060606));
+        g.fillRoundedRectangle (r, 3);
+        const float cx = r.getCentreX(), w = r.getWidth() * 0.5f * jlimit (-1.0f, 1.0f, trShown / 15.0f);
+        g.setColour (trShown >= 0 ? col::amber : Colour (0xff4fa3ff));
+        g.fillRoundedRectangle (Rectangle<float> (jmin (cx, cx + w), r.getY() + 2, std::abs (w), r.getHeight() - 4), 2);
+        g.setColour (Colour (0x30ffffff));
+        g.fillRect (cx - 0.5f, r.getY() - 2, 1.0f, r.getHeight() + 4);
+        text (g, "SUSTAIN", r.getX() + 6, r.getBottom() + 11, 7.0f, 700, col::faint, Justification::centredLeft, 0.18f);
+        text (g, "ATTACK", r.getRight() - 6, r.getBottom() + 11, 7.0f, 700, col::faint, Justification::right, 0.18f);
+    }
+    void paintBoomLamp (Graphics& g)
+    {
+        // la lampe du BOOM : s'allume quand le BOOM sonne
+        boomDrawn = boomShown;
+        const float b = jlimit (0.0f, 1.0f, boomShown * 4.0f);
+        const Point<float> lamp = kBoomLamp;
+        g.setColour (Colour (0xff1a0d05));
+        g.fillEllipse (lamp.x - 9, lamp.y - 9, 18, 18);
+        if (b > 0.01f)
+        {
+            g.setGradientFill (ColourGradient (col::amberHi.withAlpha (b), lamp.x, lamp.y, col::amber.withAlpha (0.0f), lamp.x + 22 * b + 6, lamp.y, true));
+            g.fillEllipse (lamp.x - 30, lamp.y - 30, 60, 60);
+        }
+        g.setColour (Colour (0x40ffffff));
+        g.drawEllipse (lamp.x - 9, lamp.y - 9, 18, 18, 1.0f);
+        text (g, "RING", lamp.x, lamp.y + 24, 8.0f, 700, b > 0.05f ? col::amberHi : col::dim, Justification::horizontallyCentred, 0.18f);
+    }
+
     // --- la page MIDI ---
     Rectangle<float> midiRow (int i) const
     {
-        const int perCol = 13;
+        const int perCol = 17;
         const float cw = (kMidiList.getWidth() - 36) / 2.0f;
-        return { kMidiList.getX() + 12 + (float) (i / perCol) * (cw + 12), kMidiList.getY() + 34 + 30.0f * (float) (i % perCol), cw, 26 };
+        return { kMidiList.getX() + 12 + (float) (i / perCol) * (cw + 12), kMidiList.getY() + 34 + 23.5f * (float) (i % perCol), cw, 21 };
     }
     int drawnMap = -1, drawnLast = -2, drawnLearning = -2;
     void paintMidi (Graphics& g, Rectangle<float> clip)
@@ -781,7 +908,7 @@ public:
         if (clip.intersects (kMidiList))
         {
             text (g, "CONTROL", kMidiList.getX() + 22, kMidiList.getY() + 17, 7.0f, 700, col::faint, Justification::centredLeft, 0.18f);
-            text (g, "CONTROL", midiRow (13).getX() + 10, kMidiList.getY() + 17, 7.0f, 700, col::faint, Justification::centredLeft, 0.18f);
+            text (g, "CONTROL", midiRow (17).getX() + 10, kMidiList.getY() + 17, 7.0f, 700, col::faint, Justification::centredLeft, 0.18f);
             for (int i = 0; i < (int) ps.size(); ++i)
             {
                 const auto r = midiRow (i);
@@ -927,7 +1054,7 @@ public:
     }
     int midiRowAt (Point<float> p) const
     {
-        if (page() != 2) return -1;
+        if (page() != 3) return -1;
         for (int i = 0; i < (int) proc.params().size(); ++i)
             if (midiRow (i).contains (p)) return i;
         return -1;
@@ -935,14 +1062,14 @@ public:
     int zoneAt (Point<float> p) const
     {
         if (Rectangle<float> (476, 17, 30, 24).contains (p)) return 1;
-        if (Rectangle<float> (746, 17, 30, 24).contains (p)) return 2;
-        if (Rectangle<float> (506, 17, 240, 24).contains (p)) return 3;
-        for (int i = 0; i < 3; ++i)
+        if (Rectangle<float> (678, 17, 30, 24).contains (p)) return 2;
+        if (Rectangle<float> (506, 17, 172, 24).contains (p)) return 3;
+        for (int i = 0; i < 4; ++i)
             if (tabRect (i).contains (p)) return 10 + i;
         if (kVuIn.expanded (2).contains (p)) return 20;
         if (kVuOut.expanded (2).contains (p)) return 21;
-        if (page() == 2 && kLearnKey.contains (p)) return 30;
-        if (page() == 2 && kClearAll.contains (p)) return 31;
+        if (page() == 3 && kLearnKey.contains (p)) return 30;
+        if (page() == 3 && kClearAll.contains (p)) return 31;
         return 0;
     }
 
@@ -961,7 +1088,7 @@ public:
 
     void setPage (int pg)
     {
-        proc.uiPage = jlimit (0, 2, pg);
+        proc.uiPage = jlimit (0, 3, pg);
         hover = -1;
         repaint();
     }
@@ -1008,7 +1135,7 @@ public:
         const auto& bank = factoryPresets();
         for (int i = 0; i < (int) bank.size(); ++i)
             m.addItem (i + 1, bank[(size_t) i].name, true, proc.presetName == bank[(size_t) i].name);
-        m.showMenuAsync (menuAt ({ 506, 17, 240, 24 }), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); repaint(); } });
+        m.showMenuAsync (menuAt ({ 506, 17, 172, 24 }), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); repaint(); } });
     }
     void stepPreset (int d)
     {
@@ -1044,7 +1171,7 @@ public:
         if (z == 1) { stepPreset (-1); return; }
         if (z == 2) { stepPreset (1); return; }
         if (z == 3) { showPresetMenu(); return; }
-        if (z >= 10 && z <= 12) { setPage (z - 10); return; }
+        if (z >= 10 && z <= 13) { setPage (z - 10); return; }
         if (z == 20 || z == 21) { proc.vuMode = z - 20; repaint (kVu[1].withHeight (204).toNearestInt()); return; }
         if (z == 30) { learnMode = ! learnMode; if (! learnMode) proc.learn (-1); repaint(); return; }
         if (z == 31) { proc.unmapAll(); repaint(); return; }
@@ -1233,6 +1360,14 @@ public:
             const float nd = d > detDb ? d : detDb + 0.3f * (d - detDb);
             if (std::abs (nd - detDb) > 0.05f) moved = true;
             detDb = nd;
+            if (page() == 2)
+            {
+                const float t = m.transDb.load(), b = m.boomLvl.load();
+                trShown = std::abs (t) > std::abs (trShown) ? t : trShown * 0.82f;
+                boomShown = b > boomShown ? b : boomShown * 0.85f;
+                if (std::abs (trShown - trDrawn) > 0.05f) repaint (kDrumZone.toNearestInt());
+                if (std::abs (boomShown - boomDrawn) > 0.004f) repaint (kBoomLampZone.toNearestInt());
+            }
             if (moved && (tickCount & 1) == 0) repaint (kScreen.toNearestInt());
         }
         // la charge et la latence, quatre fois par seconde
@@ -1258,9 +1393,10 @@ public:
             repaint (kScreen.toNearestInt());
             if (pg == 0) repaint (Rectangle<int> (64, 330, 262, 270));
             if (pg == 1) { repaint (kScEq.toNearestInt()); repaint (Rectangle<int> (1000, 630, 210, 50)); }
+            if (pg == 2) repaint (kScEq.toNearestInt());
             if (pg == 0) repaint (Rectangle<int> (240, 620, 50, 100)); // COLOR suit le caractere
         }
-        if (proc.presetName != drawnPreset) repaint (476, 14, 302, 30);
+        if (proc.presetName != drawnPreset) repaint (476, 14, 234, 30);
         // MIDI LEARN : le reglage arme pulse, la carte change, le dernier CC
         const int lr = proc.learning();
         if (lr >= 0 || proc.mapVersion.load() != drawnMap || lr != drawnLearning)
@@ -1268,14 +1404,14 @@ public:
             if (lr != drawnLearning || proc.mapVersion.load() != drawnMap) repaint();
             else
             {
-                if (pg == 2) repaint (kMidiList.toNearestInt());
+                if (pg == 3) repaint (kMidiList.toNearestInt());
                 for (auto& c : ctls)
                     if (c.page == pg && c.index == lr) repaint (c.hit.expanded (16, 20).toNearestInt());
             }
             drawnMap = proc.mapVersion.load();
             drawnLearning = lr;
         }
-        if (pg == 2 && proc.lastCc.load() != drawnLast) repaint (Rectangle<int> (900, 630, 240, 40));
+        if (pg == 3 && proc.lastCc.load() != drawnLast) repaint (Rectangle<int> (900, 630, 240, 40));
     }
     float lastGrText = -1;
     static bool same (const Snapshot& a, const Snapshot& b)
@@ -1284,7 +1420,8 @@ public:
                && a.range == b.range && a.hold == b.hold && a.makeup == b.makeup && a.mix == b.mix && a.out == b.out && a.color == b.color
                && a.autoRel == b.autoRel && a.autoGain == b.autoGain && a.clip == b.clip && a.character == b.character && a.detect == b.detect
                && a.link == b.link && a.schpf == b.schpf && a.sclpf == b.sclpf && a.focusf == b.focusf && a.focusg == b.focusg && a.look == b.look
-               && a.chmode == b.chmode && a.extSc == b.extSc && a.listen == b.listen;
+               && a.chmode == b.chmode && a.extSc == b.extSc && a.listen == b.listen && a.drumOn == b.drumOn && a.trans == b.trans
+               && a.crunch == b.crunch && a.damp == b.damp && a.boom == b.boom && a.boomf == b.boomf && a.boomd == b.boomd;
     }
 
     Image background;

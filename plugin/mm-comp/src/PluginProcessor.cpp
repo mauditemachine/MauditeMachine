@@ -32,6 +32,8 @@ MMCompProcessor::MMCompProcessor()
     rp.autogain = P_ ("autogain"); rp.mix = P_ ("mix"); rp.out = P_ ("out"); rp.chr = P_ ("char"); rp.color = P_ ("color"); rp.clip = P_ ("clip");
     rp.detect = P_ ("detect"); rp.link = P_ ("link"); rp.chmode = P_ ("chmode"); rp.schpf = P_ ("schpf"); rp.sclpf = P_ ("sclpf");
     rp.focusf = P_ ("focusf"); rp.focusg = P_ ("focusg"); rp.extsc = P_ ("extsc"); rp.listen = P_ ("listen"); rp.look = P_ ("look");
+    rp.drumon = P_ ("drumon"); rp.trans = P_ ("trans"); rp.crunch = P_ ("crunch"); rp.damp = P_ ("damp"); rp.boom = P_ ("boom");
+    rp.boomf = P_ ("boomf"); rp.boomd = P_ ("boomd");
 }
 
 float MMCompProcessor::get (const String& pid) const
@@ -80,6 +82,8 @@ void MMCompProcessor::fillSnapshot (Snapshot& s) const
     s.clip = on (rp.clip); s.detect = v (rp.detect); s.link = v (rp.link); s.chmode = (int) v (rp.chmode); s.schpf = v (rp.schpf);
     s.sclpf = v (rp.sclpf); s.focusf = v (rp.focusf); s.focusg = v (rp.focusg); s.extSc = on (rp.extsc); s.listen = on (rp.listen);
     s.look = v (rp.look);
+    s.drumOn = on (rp.drumon); s.trans = v (rp.trans); s.crunch = v (rp.crunch); s.damp = v (rp.damp); s.boom = v (rp.boom);
+    s.boomf = v (rp.boomf); s.boomd = v (rp.boomd);
 }
 Snapshot MMCompProcessor::snapshot() const
 {
@@ -235,7 +239,7 @@ void MMCompProcessor::setStateInformation (const void* data, int size)
     std::unique_ptr<XmlElement> xml (getXmlFromBinary (data, size));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
-    uiPage = jlimit (0, 2, xml->getIntAttribute ("uiPage", 0));
+    uiPage = jlimit (0, 3, xml->getIntAttribute ("uiPage", 0));
     editorWidth = xml->getIntAttribute ("winW", 0);
     vuMode = xml->getIntAttribute ("vuMode", 1);
     presetName = xml->getStringAttribute ("preset", "INIT");

@@ -46,6 +46,14 @@ inline const std::vector<Preset>& factoryPresets()
                                    { "autogain", 0 }, { "makeup", 5 }, { "clip", 1 } } },
         { "SIDE CONTROL", { { "char", 0 }, { "chmode", 3 }, { "thresh", -26 }, { "ratio", 3 }, { "attack", 15 }, { "release", 200 }, { "autogain", 0 } } },
         { "ROOM NUKE", { { "char", 7 }, { "thresh", -36 }, { "attack", 0.05f }, { "release", 300 }, { "color", 70 }, { "mix", 45 } } },
+        // la page DRUM (2026-12-08)
+        { "DRUM BUS PUNCH + BOOM", { { "char", 4 }, { "thresh", -18 }, { "ratio", 3 }, { "attack", 10 }, { "release", 100 }, { "autorel", 1 }, { "trans", 35 },
+                                     { "crunch", 15 }, { "boom", 30 }, { "boomf", 52 }, { "boomd", 45 }, { "damp", 14000 } } },
+        { "KICK BOOM", { { "char", 5 }, { "thresh", -14 }, { "ratio", 4 }, { "attack", 15 }, { "release", 80 }, { "trans", 25 }, { "boom", 55 }, { "boomf", 45 },
+                         { "boomd", 70 } } },
+        { "BREAKS CRUNCH", { { "char", 3 }, { "thresh", -20 }, { "ratio", 4 }, { "attack", 3 }, { "release", 60 }, { "color", 30 }, { "trans", 30 }, { "crunch", 55 },
+                             { "damp", 9000 } } },
+        { "SOFT HITS (SUSTAIN)", { { "char", 1 }, { "thresh", -20 }, { "ratio", 2 }, { "release", 200 }, { "trans", -50 }, { "damp", 8000 } } },
     };
     return p;
 }
