@@ -20,6 +20,26 @@
     "availability": "InStock"
   },
   {
+    "date": "2026-12-31",
+    "title": "Cirque de Boudoir · Carnavalesque NYE",
+    "venue": "Théâtre Paradoxe",
+    "city": "Montréal",
+    "region": "QC",
+    "country": "CA",
+    "street": "5959 Boulevard Monk",
+    "location": "Théâtre Paradoxe - Mtl",
+    "startTime": "20:45-05:00",
+    "endDate": "2027-01-01T03:00-05:00",
+    "price": "73.50",
+    "currency": "CAD",
+    "color": "#ff2fa8",
+    "image": "events/carnavalesque2027.webp",
+    "url": "https://www.facebook.com/events/1150523780963164",
+    "ticketUrl": "https://www.eventbrite.ca/e/cirque-de-boudoir-carnavalesque-nye-2027-tickets-2004077506771",
+    "organizer": "Cirque De Boudoir",
+    "availability": "InStock"
+  },
+  {
     "date": "2026-12-19",
     "title": "PRISM",
     "venue": "PRISM",
