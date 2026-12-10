@@ -2,13 +2,16 @@
  * API du panneau /admin de mauditemachine.com (2026-12-10).
  *
  * Le site est statique (GitHub Pages) : cette fonction est le seul chemin d'ecriture en ligne.
- * - POST /login : courriel + mot de passe. Seul le courriel du secret MM_ADMIN_EMAIL est accepte (un seul compte),
- *   le mot de passe est le secret MM_ADMIN_PASSWORD (comparaisons a temps constant), 8 echecs par IP et par
- *   15 min au plus (table mm_admin_login_attempts). Renvoie un jeton signe (HMAC-SHA256) valable 24 h.
+ * - Reglages (un seul compte) : table mm_admin_config (service role seulement), remplie une fois par POST /setup
+ *   depuis l'ecran d'activation de /admin avec le code d'activation a usage unique (cle setup_code) : courriel
+ *   autorise, empreinte PBKDF2 du mot de passe, jeton GitHub. Les secrets MM_ADMIN_EMAIL / MM_ADMIN_PASSWORD /
+ *   MM_GITHUB_TOKEN, s'ils existent, passent avant la table.
+ * - POST /login : courriel + mot de passe (comparaisons a temps constant), 8 echecs par IP et par 15 min au plus
+ *   (table mm_admin_login_attempts). Renvoie un jeton signe (HMAC-SHA256) valable 24 h.
  * - Tout le reste exige ce jeton : lecture et ecriture des fichiers de donnees du depot (liste blanche),
  *   televersement d'images (dossiers en liste blanche, type verifie par les octets), etat du deploiement.
  * Les ecritures sont des commits sur main par l'API GitHub (secret MM_GITHUB_TOKEN) ; GitHub Actions
- * republie le site en 1 a 2 minutes. Changer MM_ADMIN_PASSWORD invalide toutes les sessions.
+ * republie le site en 1 a 2 minutes. Changer le mot de passe invalide toutes les sessions.
  *
  * Deployee sur le projet Supabase massive-medias (fonction mm-admin, verify_jwt false : l'auth est ici).
  */
@@ -22,7 +25,24 @@ const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const ORIGINS = ['https://mauditemachine.com', 'https://www.mauditemachine.com', 'http://localhost:5173', 'http://127.0.0.1:5173'];
 
 const env = (k: string) => Deno.env.get(k) ?? '';
-const ownerEmail = () => env('MM_ADMIN_EMAIL').trim().toLowerCase();
+
+interface Config { email: string; pwHash: string; token: string; setupCode: string }
+let CFG: Config = { email: '', pwHash: '', token: '', setupCode: '' };
+
+async function loadConfig() {
+  const rows: Record<string, string> = {};
+  try {
+    const { data } = await db().from('mm_admin_config').select('key, value');
+    for (const r of data ?? []) rows[r.key] = r.value;
+  } catch { /* table absente */ }
+  CFG = {
+    email: (env('MM_ADMIN_EMAIL') || rows.email || '').trim().toLowerCase(),
+    pwHash: env('MM_ADMIN_PASSWORD') ? `plain:${env('MM_ADMIN_PASSWORD')}` : rows.pw_hash || '',
+    token: env('MM_GITHUB_TOKEN') || rows.github_token || '',
+    setupCode: rows.setup_code || '',
+  };
+}
+const ownerEmail = () => CFG.email;
 
 type Check = (d: unknown) => string | null;
 const isObj = (d: unknown): d is Record<string, unknown> => !!d && typeof d === 'object' && !Array.isArray(d);
@@ -151,7 +171,7 @@ async function sha256(s: string) {
 }
 
 async function hmacKey() {
-  const raw = await sha256(`mm-admin|${env('MM_ADMIN_EMAIL')}|${env('MM_ADMIN_PASSWORD')}|${env('MM_GITHUB_TOKEN')}`);
+  const raw = await sha256(`mm-admin|${CFG.email}|${CFG.pwHash}|${CFG.token}`);
   return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
@@ -195,7 +215,7 @@ function gh(path: string, init: RequestInit = {}, accept = 'application/vnd.gith
     ...init,
     headers: {
       Accept: accept,
-      Authorization: `Bearer ${env('MM_GITHUB_TOKEN')}`,
+      Authorization: `Bearer ${CFG.token}`,
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'mm-admin',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
@@ -236,15 +256,99 @@ function clientIp(req: Request) {
   return (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'inconnue';
 }
 
-const configured = () => env('MM_ADMIN_PASSWORD').length >= 10 && !!env('MM_GITHUB_TOKEN') && ownerEmail().includes('@');
+const configured = () => !!CFG.pwHash && !!CFG.token && ownerEmail().includes('@');
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
+
+async function pbkdf2(password: string, salt: Uint8Array, iter: number) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+
+async function hashPassword(password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iter = 210000;
+  return `pbkdf2$${iter}$${hex(salt)}$${hex(await pbkdf2(password, salt, iter))}`;
+}
+
+async function checkPassword(given: string): Promise<boolean> {
+  const h = CFG.pwHash;
+  if (h.startsWith('plain:')) return timingSafeEqual(await sha256(given), await sha256(h.slice(6)));
+  const [kind, iter, salt, want] = h.split('$');
+  if (kind !== 'pbkdf2') {
+    await sha256(given);
+    return false;
+  }
+  return timingSafeEqual(await pbkdf2(given, unhex(salt), Number(iter)), unhex(want));
+}
+
+async function tooManyFails(ip: string) {
+  const since = new Date(Date.now() - FAIL_WINDOW_MS).toISOString();
+  const { count } = await db().from('mm_admin_login_attempts').select('id', { count: 'exact', head: true }).eq('ip', ip).eq('ok', false).gte('created_at', since);
+  return (count ?? 0) >= MAX_FAILS;
+}
+
+/** Premiere configuration depuis /admin, avec le code d'activation a usage unique. */
+async function setup(req: Request) {
+  if (configured()) return json(req, 409, { error: "L'admin est deja configure." });
+  const ip = clientIp(req);
+  if (await tooManyFails(ip)) return json(req, 429, { error: 'Trop de tentatives. Reessaie dans 15 minutes.' });
+  let body: { code?: string; email?: string; password?: string; token?: string } = {};
+  try {
+    body = await req.json();
+  } catch { /* corps vide */ }
+  const code = String(body.code ?? '').trim().toUpperCase();
+  const okCode = !!CFG.setupCode && timingSafeEqual(await sha256(code), await sha256(CFG.setupCode));
+  if (!okCode) {
+    await db().from('mm_admin_login_attempts').insert({ ip, ok: false });
+    await new Promise((r) => setTimeout(r, 600));
+    return json(req, 401, { error: "Code d'activation incorrect." });
+  }
+  const email = String(body.email ?? '').trim().toLowerCase();
+  const password = String(body.password ?? '');
+  const token = String(body.token ?? '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(req, 400, { error: 'Courriel invalide.' });
+  if (password.length < 10) return json(req, 400, { error: 'Mot de passe trop court : 10 caracteres minimum.' });
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(token)) return json(req, 400, { error: 'La cle GitHub doit commencer par github_pat_.' });
+  // La cle doit pouvoir ecrire dans le depot
+  const r = await fetch(`https://api.github.com/repos/${REPO}`, {
+    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'User-Agent': 'mm-admin', 'X-GitHub-Api-Version': '2022-11-28' },
+  });
+  if (!r.ok) return json(req, 400, { error: `GitHub refuse cette cle (${r.status}). Verifie qu'elle donne acces au depot MauditeMachine.` });
+  const repo = await r.json();
+  if (!repo.permissions?.push) return json(req, 400, { error: "Cette cle ne peut pas ecrire dans MauditeMachine : mets Contents sur Read and write." });
+  const rows = [
+    { key: 'email', value: email },
+    { key: 'pw_hash', value: await hashPassword(password) },
+    { key: 'github_token', value: token },
+  ];
+  const { error } = await db().from('mm_admin_config').upsert(rows.map((x) => ({ ...x, updated_at: new Date().toISOString() })));
+  if (error) return json(req, 500, { error: 'Enregistrement impossible : ' + error.message });
+  await db().from('mm_admin_config').delete().eq('key', 'setup_code');
+  await db().from('mm_admin_login_attempts').insert({ ip, ok: true });
+  await loadConfig();
+  return json(req, 200, { ...(await signToken()), email: ownerEmail() });
+}
+
+/** Changer le mot de passe (session + ancien mot de passe). Toutes les autres sessions tombent. */
+async function changePassword(req: Request) {
+  const body = await req.json().catch(() => ({}));
+  if (!(await checkPassword(String(body.current ?? '')))) return json(req, 401, { error: 'Mot de passe actuel incorrect.' });
+  const next = String(body.next ?? '');
+  if (next.length < 10) return json(req, 400, { error: 'Nouveau mot de passe trop court : 10 caracteres minimum.' });
+  if (env('MM_ADMIN_PASSWORD')) return json(req, 409, { error: 'Le mot de passe est fixe par un secret Supabase : change-le la-bas.' });
+  const { error } = await db().from('mm_admin_config').upsert({ key: 'pw_hash', value: await hashPassword(next), updated_at: new Date().toISOString() });
+  if (error) return json(req, 500, { error: error.message });
+  await loadConfig();
+  return json(req, 200, { ...(await signToken()), email: ownerEmail() });
+}
 
 async function login(req: Request) {
-  if (!configured()) return json(req, 503, { error: "L'admin n'est pas encore configure (courriel, mot de passe ou jeton GitHub manquant)." });
+  if (!configured()) return json(req, 503, { error: "L'admin n'est pas encore active.", setup: true });
   const ip = clientIp(req);
   const sb = db();
-  const since = new Date(Date.now() - FAIL_WINDOW_MS).toISOString();
-  const { count } = await sb.from('mm_admin_login_attempts').select('id', { count: 'exact', head: true }).eq('ip', ip).eq('ok', false).gte('created_at', since);
-  if ((count ?? 0) >= MAX_FAILS) return json(req, 429, { error: 'Trop de tentatives. Reessaie dans 15 minutes.' });
+  if (await tooManyFails(ip)) return json(req, 429, { error: 'Trop de tentatives. Reessaie dans 15 minutes.' });
 
   let body: { email?: string; password?: string } = {};
   try {
@@ -253,7 +357,7 @@ async function login(req: Request) {
   const email = String(body.email ?? '').trim().toLowerCase();
   const given = String(body.password ?? '');
   // Les deux comparaisons sont toujours faites, a temps constant
-  const okPw = timingSafeEqual(await sha256(given), await sha256(env('MM_ADMIN_PASSWORD')));
+  const okPw = await checkPassword(given);
   const okEmail = timingSafeEqual(await sha256(email), await sha256(ownerEmail()));
   const ok = okPw && okEmail;
   await sb.from('mm_admin_login_attempts').insert({ ip, ok });
@@ -278,12 +382,15 @@ Deno.serve(async (req) => {
   const route = url.pathname.replace(/^.*\/mm-admin/, '') || '/';
 
   try {
+    await loadConfig();
     if (route === '/login' && req.method === 'POST') return await login(req);
+    if (route === '/setup' && req.method === 'POST') return await setup(req);
     if (route === '/health') return json(req, 200, { ok: true, configured: configured() });
 
     if (!(await verifyToken(req))) return json(req, 401, { error: 'Session expiree, reconnecte-toi.' });
 
     if (route === '/session') return json(req, 200, { email: ownerEmail() });
+    if (route === '/password' && req.method === 'POST') return await changePassword(req);
 
     const m = route.match(/^\/data\/([a-z]+)$/);
     if (m) {

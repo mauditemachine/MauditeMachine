@@ -56,7 +56,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     /* corps vide */
   }
-  if (res.status === 401 && path !== '/login') {
+  if (res.status === 401 && path !== '/login' && path !== '/setup') {
     clearSession();
     window.dispatchEvent(new CustomEvent(UNAUTHORIZED));
   }
@@ -69,6 +69,15 @@ export async function login(email: string, password: string): Promise<Session> {
   localStorage.setItem(KEY, JSON.stringify(r));
   return r;
 }
+
+/** Premiere activation de l'admin (code a usage unique). */
+export async function setup(code: string, email: string, password: string, token: string): Promise<Session> {
+  const r = await call<Session>('/setup', { method: 'POST', body: JSON.stringify({ code, email, password, token }) });
+  localStorage.setItem(KEY, JSON.stringify(r));
+  return r;
+}
+
+export const health = () => call<{ ok: boolean; configured: boolean }>('/health');
 
 export const checkSession = () => call<{ email: string }>('/session');
 

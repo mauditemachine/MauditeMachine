@@ -10,7 +10,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import './panel.css';
-import { checkSession, clearSession, getSession, login, UNAUTHORIZED } from './api';
+import { checkSession, clearSession, getSession, health, login, setup, UNAUTHORIZED } from './api';
 import { PanelProvider, usePanel } from './ctx';
 import Dashboard from './Dashboard';
 
@@ -89,15 +89,74 @@ const Login: React.FC<{ onDone: () => void; expired?: boolean }> = ({ onDone, ex
   );
 };
 
+/* ---------------- Activation (premiere fois) ---------------- */
+
+const Setup: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('code') || '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== password2) return setError('Les deux mots de passe ne sont pas pareils.');
+    setBusy(true);
+    setError('');
+    try {
+      await setup(code.trim(), email.trim(), password, token.trim());
+      localStorage.setItem('mm.admin.lastEmail', email.trim());
+      window.history.replaceState(null, '', '/admin');
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mma-login">
+      <div className="mma-login-glow" aria-hidden="true" />
+      <form className="mma-login-card" onSubmit={submit}>
+        <img src={LOGO} alt="Maudite Machine" className="mma-login-logo" />
+        <h1>Activer l'admin</h1>
+        <p className="mma-login-sub">Une seule fois. Ensuite, seul ce courriel pourra se connecter.</p>
+        <label className="mma-label" htmlFor="mma-code">Code d'activation</label>
+        <input id="mma-code" className="mma-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX" autoComplete="off" required />
+        <label className="mma-label" htmlFor="mma-semail">Ton courriel</label>
+        <input id="mma-semail" className="mma-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <label className="mma-label" htmlFor="mma-spass">Choisis ton mot de passe (10 caractères minimum)</label>
+        <input id="mma-spass" className="mma-input" type="password" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <label className="mma-label" htmlFor="mma-spass2">Le même, encore une fois</label>
+        <input id="mma-spass2" className="mma-input" type="password" autoComplete="new-password" minLength={10} value={password2} onChange={(e) => setPassword2(e.target.value)} required />
+        <label className="mma-label" htmlFor="mma-token">Clé GitHub (github_pat_...)</label>
+        <input id="mma-token" className="mma-input" value={token} onChange={(e) => setToken(e.target.value)} placeholder="github_pat_..." autoComplete="off" spellCheck={false} required />
+        {error && <p className="mma-err" role="alert">{error}</p>}
+        <button type="submit" className="mma-btn primary block" disabled={busy}>{busy ? 'Activation…' : 'Activer'}</button>
+      </form>
+    </div>
+  );
+};
+
 /** Ouvre ses enfants seulement avec une session valide, confirmee par le serveur. */
 export const PanelGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<'checking' | 'in' | 'out' | 'expired'>(() => (getSession() ? 'checking' : 'out'));
+  const [state, setState] = useState<'checking' | 'in' | 'out' | 'expired' | 'setup'>('checking');
 
   useEffect(() => {
     if (state !== 'checking') return;
-    checkSession().then(
-      () => setState('in'),
-      (e) => setState(e.status === 401 ? 'expired' : 'in')
+    health().then(
+      (h) => {
+        if (!h.configured) return setState('setup');
+        if (!getSession()) return setState('out');
+        checkSession().then(
+          () => setState('in'),
+          (e) => setState(e.status === 401 ? 'expired' : 'in')
+        );
+      },
+      () => setState(getSession() ? 'in' : 'out')
     );
   }, [state]);
 
@@ -108,6 +167,7 @@ export const PanelGate: React.FC<{ children: React.ReactNode }> = ({ children })
   }, []);
 
   if (state === 'checking') return <div className="mma-login"><div className="mma-spinner" aria-label="Chargement" /></div>;
+  if (state === 'setup') return <Setup onDone={() => setState('in')} />;
   if (state === 'out' || state === 'expired') return <Login expired={state === 'expired'} onDone={() => setState('in')} />;
   return <>{children}</>;
 };
