@@ -7,7 +7,6 @@ import NotFoundPage from './pages/NotFoundPage';
 const Layout = React.lazy(() => import('./components/Layout'));
 const HomePage = React.lazy(() => import('./pages/HomePage'));
 const AdminGate = React.lazy(() => import('./components/ui/AdminGate'));
-const AdminStatsPage = React.lazy(() => import('./pages/AdminStatsPage'));
 
 // Pages v1 (archivees sous /v1) : lazy load pour code-splitting
 const AboutPage = React.lazy(() => import('./pages/AboutPage'));
@@ -27,6 +26,9 @@ const V3App = React.lazy(() => import('./v3/V3App'));
 const V4App = React.lazy(() => import('./v4/index'));
 // Panneau admin local (shell sidebar : dashboard, contenu, medias, publier)
 const AdminApp = React.lazy(() => import('./admin/AdminApp'));
+// 2026-12-10 : le panneau /admin (connexion obligatoire, un seul compte, ecriture par la fonction Supabase mm-admin)
+const AdminPanel = React.lazy(() => import('./admin/panel/Panel'));
+const isLocalHost = () => typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 // Page cachee : inventaire complet des plugins et synthes studio de Mika (chunk lazy)
 const PluginsPage = React.lazy(() => import('./pages/PluginsPage'));
 // Le plugin MM-RYTM en entier dans le navigateur (2026-11-25, /mm-rytm/play/, desktop) : la face du VST3, le moteur du VST3 en WebAssembly
@@ -146,10 +148,10 @@ export default function App() {
               </AdminGate>
             )}
           />
-          <Route path="/mm-admin/stats" element={lazyEl(<AdminStatsPage />)} />
-          {/* Shell admin : la route statique stats ci-dessus gagne sur le
-              splat (ranking React Router). */}
-          <Route path="/mm-admin/*" element={lazyEl(<AdminApp />)} />
+          <Route path="/admin/*" element={lazyEl(<AdminPanel />)} />
+          <Route path="/mm-admin/stats" element={<Navigate to="/admin/stats" replace />} />
+          {/* L'ancien panneau ne sert plus que sur le Mac (npm run admin : samples du MM-RYTM, SEO) ; en ligne, /admin */}
+          <Route path="/mm-admin/*" element={isLocalHost() ? lazyEl(<AdminApp />) : <Navigate to="/admin" replace />} />
 
           {/* 2026-10-11 (referencement) : toute autre adresse, la page 404 (src/pages/NotFoundPage.tsx) ;
               404.html reste en noindex (scripts/prerender-seo.mjs) */}

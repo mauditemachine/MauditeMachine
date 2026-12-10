@@ -71,6 +71,7 @@ Le depot vit sur **iCloud Drive** (`~/Library/Mobile Documents/com~apple~CloudDo
   2. `scripts/press-pages.mjs` : synchronise la section Bio depuis `src/data/pressBio.json` et genere `/fr/press/` et `/es/press/`.
   3. `scripts/generate-sitemap.mjs` : genere `sitemap.xml` (avec `lastmod` par empreinte SHA-256 face a `seo-lastmod.json`), `public/llms.txt` et `indexnow-urls.txt`.
 - **Archives hors sitemap (`noindex` via `404.html` ou robots)** : `/v1`, `/v2`, `/v3`, `/mm-admin`, `/ms-admin`.
+- **Panneau `/admin`** (`src/admin/panel/`, connexion obligatoire, un seul compte) : ecrit dans le depot par la fonction Supabase `mm-admin` (commits `admin(...)` sur `main`). Penser a `git pull --rebase` avant de pousser : Mika peut publier depuis l'admin a tout moment. Voir `ADMIN_README.md`.
 
 ---
 
