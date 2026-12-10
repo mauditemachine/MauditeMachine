@@ -16,7 +16,7 @@ import Dashboard from './Dashboard';
 
 const CollectionPage = React.lazy(() => import('./CollectionPage'));
 const BioPage = React.lazy(() => import('./BioPage'));
-const AdminStatsPage = React.lazy(() => import('../../pages/AdminStatsPage'));
+const StatsPage = React.lazy(() => import('./StatsPage'));
 
 const LOGO = '/logo/mauditemachine-logo-gold.svg';
 
@@ -272,6 +272,7 @@ const Shell: React.FC = () => {
             <Routes>
               <Route index element={<Dashboard />} />
               <Route path="bio" element={<BioPage />} />
+              <Route path="stats" element={<StatsPage />} />
               <Route path=":section" element={<CollectionPage />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
@@ -284,20 +285,6 @@ const Shell: React.FC = () => {
 
 const Panel: React.FC = () => {
   useAdminDocument();
-  const location = useLocation();
-  // Les stats gardent leur page pleine largeur, derriere la meme connexion
-  if (location.pathname.replace(/\/$/, '') === '/admin/stats') {
-    return (
-      <PanelGate>
-        <Suspense fallback={null}>
-          <div className="mma-stats-wrap">
-            <a href="/admin" className="mma-btn ghost sm mma-stats-back">← Admin</a>
-            <AdminStatsPage />
-          </div>
-        </Suspense>
-      </PanelGate>
-    );
-  }
   return (
     <PanelProvider>
       <PanelGate>
