@@ -41,12 +41,21 @@
   },
   {
     "date": "2026-12-19",
-    "title": "PRISM",
-    "venue": "PRISM",
+    "title": "PRISM · Édition 23",
+    "venue": "Le Centre: Hub Créatif",
     "city": "Québec",
+    "region": "QC",
     "country": "CA",
-    "location": "Québec, QC",
-    "color": "#00d4ff"
+    "street": "729 Côte d'Abraham",
+    "location": "Le Centre - Québec",
+    "startTime": "21:00-05:00",
+    "endDate": "2026-12-20T03:00-05:00",
+    "color": "#c21cff",
+    "image": "events/prism2026.webp",
+    "url": "https://www.facebook.com/events/2961413977552143/",
+    "ticketUrl": "https://lepointdevente.com/billets/prism23",
+    "organizer": "PRISM",
+    "availability": "InStock"
   },
   {
     "date": "2026-10-31",
