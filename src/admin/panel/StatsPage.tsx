@@ -175,7 +175,7 @@ const Tile: React.FC<{ label: string; value: number | null; delta?: number | nul
 const SOURCES: { key: keyof Snap; label: string; how: string }[] = [
   { key: 'youtube', label: 'YouTube', how: 'Clé API YouTube' },
   { key: 'soundcloud', label: 'SoundCloud', how: 'Profil public, sans clé' },
-  { key: 'spotify', label: 'Spotify', how: 'Page publique de l\'artiste (auditeurs mensuels)' },
+  { key: 'spotify', label: 'Spotify', how: "Spotify refuse ses chiffres aux applis (erreur 403) : regarde Spotify for Artists" },
   { key: 'vst3', label: 'Téléchargements VST3', how: 'Releases GitHub publiques' },
   { key: 'instagram', label: 'Instagram', how: 'Compte pro + jeton Meta à créer' },
   { key: 'facebook', label: 'Facebook', how: 'Page + jeton Meta à créer' },
@@ -315,7 +315,7 @@ const StatsPage: React.FC = () => {
         <Tile label="Abonnés YouTube" value={t('yt-subs').now} delta={t('yt-subs').delta} />
         <Tile label="Vues YouTube" value={t('yt-views').now} delta={t('yt-views').delta} />
         <Tile label="Abonnés SoundCloud" value={t('sc').now} delta={t('sc').delta} off="en attente du relevé" />
-        <Tile label="Auditeurs Spotify / mois" value={t('sp').now} delta={t('sp').delta} off="en attente du relevé" />
+        <Tile label="Auditeurs Spotify / mois" value={t('sp').now} delta={t('sp').delta} off="Spotify ne les partage pas" />
         <Tile label="Téléchargements VST3" value={t('vst').now} delta={t('vst').delta} off="en attente du relevé" />
         <Tile label="Shows joués" value={career.total || null} sub={career.first ? `depuis ${career.first}` : undefined} />
       </div>
