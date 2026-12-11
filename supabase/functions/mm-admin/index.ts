@@ -368,6 +368,348 @@ async function login(req: Request) {
   return json(req, 200, { ...(await signToken()), email: ownerEmail() });
 }
 
+/* ============================ Connexions Google et Instagram ============================
+ * Mika colle dans /admin/connexions l'identifiant et le secret de SON appli Google (OAuth) et de SON appli Meta
+ * (Instagram API with Instagram Login), puis clique Connecter : le consentement revient ici (/oauth/<p>/callback),
+ * le jeton est garde dans mm_admin_config (service role seulement) et ne quitte jamais le serveur.
+ * GET /stats/live lit Google Analytics 4, YouTube Analytics (pays) et Instagram, garde un releve par jour
+ * dans mm_stats_daily (historique des courbes) et sert le cache de moins de 3 h.
+ */
+const FN_URL = 'https://jmpznduhnbcqyyznsyhe.supabase.co/functions/v1/mm-admin';
+const ADMIN_URL = 'https://mauditemachine.com/admin/connexions';
+const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/analytics.readonly',
+  'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/youtube.readonly',
+  'openid',
+  'email',
+];
+const IG_SCOPES = ['instagram_business_basic', 'instagram_business_manage_insights'];
+const redirectUri = (p: string) => `${FN_URL}/oauth/${p}/callback`;
+
+let RAW: Record<string, string> = {};
+async function loadRaw() {
+  const { data } = await db().from('mm_admin_config').select('key, value');
+  RAW = {};
+  for (const r of data ?? []) RAW[r.key] = r.value;
+}
+async function setRaw(rows: Record<string, string | null>) {
+  const sb = db();
+  const up = Object.entries(rows).filter(([, v]) => v != null).map(([key, value]) => ({ key, value: String(value), updated_at: new Date().toISOString() }));
+  const del = Object.entries(rows).filter(([, v]) => v == null).map(([k]) => k);
+  if (up.length) {
+    const { error } = await sb.from('mm_admin_config').upsert(up);
+    if (error) throw new Error(error.message);
+  }
+  if (del.length) await sb.from('mm_admin_config').delete().in('key', del);
+  await loadRaw();
+}
+
+async function signState(p: string) {
+  const payload = b64url(enc.encode(JSON.stringify({ p, exp: Date.now() + 15 * 60000, n: hex(crypto.getRandomValues(new Uint8Array(8))) })));
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(), enc.encode(payload)));
+  return `${payload}.${b64url(sig)}`;
+}
+async function checkState(state: string, p: string) {
+  const [payload, sig] = state.split('.');
+  if (!payload || !sig) return false;
+  try {
+    if (!(await crypto.subtle.verify('HMAC', await hmacKey(), fromB64url(sig), enc.encode(payload)))) return false;
+    const j = JSON.parse(new TextDecoder().decode(fromB64url(payload)));
+    return j.p === p && j.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+const back = (q: string) => new Response(null, { status: 302, headers: { Location: `${ADMIN_URL}?${q}` } });
+
+async function connectionsInfo(req: Request) {
+  await loadRaw();
+  return json(req, 200, {
+    google: {
+      app: !!(RAW.google_client_id && RAW.google_client_secret),
+      clientId: RAW.google_client_id || '',
+      connected: !!RAW.google_refresh,
+      account: RAW.google_account || '',
+      property: RAW.ga4_property || '',
+      properties: RAW.ga4_properties ? JSON.parse(RAW.ga4_properties) : [],
+      redirect: redirectUri('google'),
+    },
+    instagram: {
+      app: !!(RAW.ig_app_id && RAW.ig_app_secret),
+      appId: RAW.ig_app_id || '',
+      connected: !!RAW.ig_token,
+      username: RAW.ig_username || '',
+      expires: RAW.ig_token_exp ? Number(RAW.ig_token_exp) : null,
+      redirect: redirectUri('instagram'),
+    },
+  });
+}
+
+async function saveApp(req: Request, p: string) {
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.id ?? '').trim();
+  const secret = String(b.secret ?? '').trim();
+  if (p === 'google') {
+    if (!/\.apps\.googleusercontent\.com$/.test(id)) return json(req, 400, { error: "L'ID client Google finit par .apps.googleusercontent.com." });
+    if (secret.length < 10) return json(req, 400, { error: 'Code secret du client manquant.' });
+    await setRaw({ google_client_id: id, google_client_secret: secret });
+  } else {
+    if (!/^\d{6,}$/.test(id)) return json(req, 400, { error: "L'ID de l'appli Instagram est une suite de chiffres." });
+    if (secret.length < 10) return json(req, 400, { error: "Clé secrète de l'appli Instagram manquante." });
+    await setRaw({ ig_app_id: id, ig_app_secret: secret });
+  }
+  return connectionsInfo(req);
+}
+
+async function oauthStart(req: Request, p: string) {
+  await loadRaw();
+  const state = await signState(p);
+  if (p === 'google') {
+    if (!RAW.google_client_id) return json(req, 400, { error: "Colle d'abord l'ID client Google." });
+    const q = new URLSearchParams({
+      client_id: RAW.google_client_id, redirect_uri: redirectUri('google'), response_type: 'code',
+      scope: GOOGLE_SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+    });
+    return json(req, 200, { url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` });
+  }
+  if (!RAW.ig_app_id) return json(req, 400, { error: "Colle d'abord l'ID de l'appli Instagram." });
+  const q = new URLSearchParams({ client_id: RAW.ig_app_id, redirect_uri: redirectUri('instagram'), response_type: 'code', scope: IG_SCOPES.join(','), state });
+  return json(req, 200, { url: `https://www.instagram.com/oauth/authorize?${q}` });
+}
+
+async function googleAccess(): Promise<string> {
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: RAW.google_client_id, client_secret: RAW.google_client_secret, refresh_token: RAW.google_refresh, grant_type: 'refresh_token' }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`Google ${r.status} ${j.error ?? ''} ${j.error_description ?? ''}`.trim());
+  return j.access_token;
+}
+
+async function googleProperties(token: string) {
+  const r = await fetch('https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200', { headers: { Authorization: `Bearer ${token}` } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`Analytics Admin ${r.status} ${j.error?.message ?? ''}`);
+  const out: { id: string; name: string; account: string }[] = [];
+  for (const a of j.accountSummaries ?? []) for (const p of a.propertySummaries ?? []) out.push({ id: String(p.property).replace('properties/', ''), name: p.displayName, account: a.displayName });
+  return out;
+}
+
+async function oauthCallback(req: Request, p: string, url: URL) {
+  await loadRaw();
+  const err = url.searchParams.get('error');
+  if (err) return back(`err=${encodeURIComponent(p + ': ' + (url.searchParams.get('error_description') || err))}`);
+  if (!(await checkState(url.searchParams.get('state') ?? '', p))) return back(`err=${encodeURIComponent('Lien expire, recommence.')}`);
+  const code = url.searchParams.get('code') ?? '';
+  try {
+    if (p === 'google') {
+      const r = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ code, client_id: RAW.google_client_id, client_secret: RAW.google_client_secret, redirect_uri: redirectUri('google'), grant_type: 'authorization_code' }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.refresh_token) throw new Error(j.error_description || j.error || 'pas de jeton longue duree');
+      let account = '';
+      try {
+        const id = JSON.parse(new TextDecoder().decode(fromB64url(String(j.id_token ?? '').split('.')[1] ?? '')));
+        account = id.email ?? '';
+      } catch { /* pas d'id_token */ }
+      let props: { id: string; name: string; account: string }[] = [];
+      try { props = await googleProperties(j.access_token); } catch { /* API Admin pas activee */ }
+      const pick = props.find((x) => /maudite/i.test(x.name + x.account)) ?? props[0];
+      await setRaw({ google_refresh: j.refresh_token, google_account: account || null, ga4_properties: JSON.stringify(props), ga4_property: pick?.id ?? null });
+      await db().from('mm_stats_daily').delete().eq('source', 'google').eq('day', new Date().toISOString().slice(0, 10));
+      return back('ok=google');
+    }
+    const form = new FormData();
+    form.set('client_id', RAW.ig_app_id);
+    form.set('client_secret', RAW.ig_app_secret);
+    form.set('grant_type', 'authorization_code');
+    form.set('redirect_uri', redirectUri('instagram'));
+    form.set('code', code.replace(/#_$/, ''));
+    const r = await fetch('https://api.instagram.com/oauth/access_token', { method: 'POST', body: form });
+    const j = await r.json();
+    if (!r.ok || !j.access_token) throw new Error(j.error_message || j.error?.message || 'echange refuse');
+    const ll = await fetch(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(RAW.ig_app_secret)}&access_token=${encodeURIComponent(j.access_token)}`).then((x) => x.json());
+    if (!ll.access_token) throw new Error(ll.error?.message || 'jeton longue duree refuse');
+    const me = await fetch(`https://graph.instagram.com/me?fields=user_id,username&access_token=${encodeURIComponent(ll.access_token)}`).then((x) => x.json());
+    await setRaw({ ig_token: ll.access_token, ig_token_exp: String(Date.now() + Number(ll.expires_in ?? 5184000) * 1000), ig_username: me.username ?? null, ig_user: String(me.user_id ?? j.user_id ?? '') });
+    await db().from('mm_stats_daily').delete().eq('source', 'instagram').eq('day', new Date().toISOString().slice(0, 10));
+    return back('ok=instagram');
+  } catch (e) {
+    return back(`err=${encodeURIComponent(p + ': ' + String((e as Error).message).slice(0, 160))}`);
+  }
+}
+
+async function disconnect(req: Request, p: string) {
+  if (p === 'google') await setRaw({ google_refresh: null, google_account: null, ga4_property: null, ga4_properties: null });
+  else await setRaw({ ig_token: null, ig_token_exp: null, ig_username: null, ig_user: null });
+  return connectionsInfo(req);
+}
+
+async function setProperty(req: Request) {
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.property ?? '');
+  if (!/^\d+$/.test(id)) return json(req, 400, { error: 'Propriete invalide' });
+  await setRaw({ ga4_property: id });
+  await db().from('mm_stats_daily').delete().eq('source', 'google').eq('day', new Date().toISOString().slice(0, 10));
+  return connectionsInfo(req);
+}
+
+async function fetchGoogleStats() {
+  const token = await googleAccess();
+  const out: Record<string, unknown> = { status: 'ok' };
+  const soft = async <T>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { return { error: String((e as Error).message).slice(0, 160) } as unknown as T; } };
+  if (RAW.ga4_property) {
+    const run = async (dimensions: string[], metrics: string[], limit = 12, days = 90) => {
+      const r = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${RAW.ga4_property}:runReport`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dateRanges: [{ startDate: `${days}daysAgo`, endDate: 'today' }],
+          dimensions: dimensions.map((name) => ({ name })), metrics: metrics.map((name) => ({ name })), limit,
+          ...(dimensions[0] === 'date' ? { orderBys: [{ dimension: { dimensionName: 'date' } }] } : {}),
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(`GA4 ${r.status} ${j.error?.message ?? ''}`);
+      return j;
+    };
+    const rows = (j: { rows?: { dimensionValues: { value: string }[]; metricValues: { value: string }[] }[] }) =>
+      (j?.rows ?? []).map((x) => ({ key: x.dimensionValues.map((d) => d.value).join(' · '), value: Number(x.metricValues[0].value) }));
+    const [tot, tot30, daily, countries, cities, channels, pages, sources, devices, events] = await Promise.all([
+      run([], ['activeUsers', 'sessions', 'screenPageViews', 'averageSessionDuration', 'engagementRate', 'newUsers'], 1),
+      run([], ['activeUsers', 'sessions', 'screenPageViews'], 1, 30),
+      run(['date'], ['activeUsers'], 120),
+      soft(() => run(['country'], ['activeUsers'], 12)),
+      soft(() => run(['city'], ['activeUsers'], 12)),
+      soft(() => run(['sessionDefaultChannelGroup'], ['sessions'], 10)),
+      soft(() => run(['pagePath'], ['screenPageViews'], 12)),
+      soft(() => run(['sessionSource'], ['sessions'], 10)),
+      soft(() => run(['deviceCategory'], ['activeUsers'], 5)),
+      soft(() => run(['eventName'], ['eventCount'], 15)),
+    ]);
+    const t = tot?.rows?.[0]?.metricValues ?? [];
+    const t30 = tot30?.rows?.[0]?.metricValues ?? [];
+    out.ga4 = {
+      property: RAW.ga4_property,
+      users: Number(t[0]?.value ?? 0), sessions: Number(t[1]?.value ?? 0), pageViews: Number(t[2]?.value ?? 0),
+      avgSession: Number(t[3]?.value ?? 0), engagement: Number(t[4]?.value ?? 0), newUsers: Number(t[5]?.value ?? 0),
+      users30: Number(t30[0]?.value ?? 0), sessions30: Number(t30[1]?.value ?? 0), pageViews30: Number(t30[2]?.value ?? 0),
+      daily: rows(daily).map((r) => ({ date: `${r.key.slice(0, 4)}-${r.key.slice(4, 6)}-${r.key.slice(6, 8)}`, value: r.value })),
+      countries: rows(countries), cities: rows(cities), channels: rows(channels), pages: rows(pages), sources: rows(sources),
+      devices: rows(devices), events: rows(events),
+    };
+  } else {
+    out.ga4 = { error: 'Aucune propriete Google Analytics trouvee sur ce compte Google.' };
+  }
+  out.youtube = await soft(async () => {
+    const q = (extra: Record<string, string>) =>
+      fetch(`https://youtubeanalytics.googleapis.com/v2/reports?${new URLSearchParams({ ids: 'channel==MINE', startDate: new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10), endDate: new Date().toISOString().slice(0, 10), ...extra })}`, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) throw new Error(`YouTube Analytics ${r.status} ${j.error?.message ?? ''}`);
+        return j;
+      });
+    const [geo, age, totals] = await Promise.all([
+      q({ dimensions: 'country', metrics: 'views,estimatedMinutesWatched', sort: '-views', maxResults: '15' }),
+      soft(() => q({ dimensions: 'ageGroup,gender', metrics: 'viewerPercentage' })),
+      q({ metrics: 'views,estimatedMinutesWatched,subscribersGained,subscribersLost,averageViewDuration' }),
+    ]);
+    const tr = totals.rows?.[0] ?? [];
+    return {
+      countries: (geo.rows ?? []).map((r: [string, number, number]) => ({ key: r[0], value: r[1], minutes: r[2] })),
+      demographics: ((age as { rows?: [string, string, number][] })?.rows ?? []).map((r) => ({ key: `${r[0].replace('age', '')} ${r[1] === 'female' ? 'F' : r[1] === 'male' ? 'H' : ''}`.trim(), value: r[2] })),
+      views365: tr[0] ?? 0, minutes365: tr[1] ?? 0, subsGained365: tr[2] ?? 0, subsLost365: tr[3] ?? 0, avgViewSec: tr[4] ?? 0,
+    };
+  });
+  return out;
+}
+
+async function fetchInstagramStats() {
+  // Le jeton dure 60 jours : on le prolonge des qu'il a plus de 24 h et qu'il reste moins de 30 jours
+  const exp = Number(RAW.ig_token_exp ?? 0);
+  if (exp && exp - Date.now() < 30 * 86400000) {
+    const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(RAW.ig_token)}`).then((x) => x.json()).catch(() => ({}));
+    if (r.access_token) await setRaw({ ig_token: r.access_token, ig_token_exp: String(Date.now() + Number(r.expires_in ?? 5184000) * 1000) });
+  }
+  const tok = encodeURIComponent(RAW.ig_token);
+  const G = 'https://graph.instagram.com/v21.0';
+  const get = async (path: string) => {
+    const r = await fetch(`${G}${path}${path.includes('?') ? '&' : '?'}access_token=${tok}`);
+    const j = await r.json();
+    if (!r.ok) throw new Error(`Instagram ${r.status} ${j.error?.message ?? ''}`);
+    return j;
+  };
+  const soft = async <T>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { return { error: String((e as Error).message).slice(0, 160) } as unknown as T; } };
+  const me = await get('/me?fields=user_id,username,name,followers_count,follows_count,media_count,profile_picture_url');
+  const media = await soft(() => get('/me/media?fields=id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp,like_count,comments_count&limit=30'));
+  const since = Math.floor(Date.now() / 1000) - 28 * 86400;
+  const until = Math.floor(Date.now() / 1000);
+  const insights = await soft(() => get(`/me/insights?metric=reach,views,profile_views,accounts_engaged,total_interactions,likes,comments,shares,saves,follows_and_unfollows,website_clicks&period=day&metric_type=total_value&since=${since}&until=${until}`));
+  const demo = async (breakdown: string) =>
+    soft(() => get(`/me/insights?metric=follower_demographics&period=lifetime&metric_type=total_value&timeframe=this_month&breakdown=${breakdown}`));
+  const [byCountry, byCity, byAge] = await Promise.all([demo('country'), demo('city'), demo('age')]);
+  const flat = (j: { data?: { total_value?: { breakdowns?: { results?: { dimension_values: string[]; value: number }[] }[] } }[] }) =>
+    (j?.data?.[0]?.total_value?.breakdowns?.[0]?.results ?? []).map((r) => ({ key: r.dimension_values.join(' '), value: r.value })).sort((a, b) => b.value - a.value);
+  const ins: Record<string, number> = {};
+  for (const d of (insights as { data?: { name: string; total_value?: { value: number } }[] })?.data ?? []) ins[d.name] = d.total_value?.value ?? 0;
+  // Media : on garde l'essentiel, plus les vues de chaque reel/post (soft)
+  const list = ((media as { data?: Record<string, unknown>[] })?.data ?? []).map((m) => ({
+    id: m.id, caption: String(m.caption ?? '').slice(0, 120), type: m.media_product_type ?? m.media_type, thumb: m.thumbnail_url ?? m.media_url,
+    url: m.permalink, date: m.timestamp, likes: Number(m.like_count ?? 0), comments: Number(m.comments_count ?? 0),
+  }));
+  return {
+    status: 'ok',
+    username: me.username, name: me.name, picture: me.profile_picture_url,
+    followers: Number(me.followers_count ?? 0), follows: Number(me.follows_count ?? 0), mediaCount: Number(me.media_count ?? 0),
+    last28: ins, insightsError: (insights as { error?: string })?.error,
+    countries: flat(byCountry as never), cities: flat(byCity as never), ages: flat(byAge as never),
+    demoError: (byCountry as { error?: string })?.error,
+    media: list,
+  };
+}
+
+async function statsLive(req: Request, force: boolean) {
+  await loadRaw();
+  const day = new Date().toISOString().slice(0, 10);
+  const sb = db();
+  const { data: cached } = await sb.from('mm_stats_daily').select('source, data, updated_at').eq('day', day);
+  const fresh = (s: string) => {
+    const c = cached?.find((x) => x.source === s);
+    return c && !force && Date.now() - new Date(c.updated_at).getTime() < 3 * 3600000 ? c.data : null;
+  };
+  const out: Record<string, unknown> = {};
+  const jobs: [string, boolean, () => Promise<unknown>][] = [
+    ['google', !!RAW.google_refresh, fetchGoogleStats],
+    ['instagram', !!RAW.ig_token, fetchInstagramStats],
+  ];
+  await Promise.all(jobs.map(async ([s, on, fn]) => {
+    if (!on) { out[s] = { status: 'off' }; return; }
+    const c = fresh(s);
+    if (c) { out[s] = c; return; }
+    try {
+      const d = await fn();
+      out[s] = d;
+      await sb.from('mm_stats_daily').upsert({ day, source: s, data: d, updated_at: new Date().toISOString() });
+    } catch (e) {
+      const prev = cached?.find((x) => x.source === s)?.data;
+      out[s] = prev ?? { status: 'error', error: String((e as Error).message).slice(0, 200) };
+    }
+  }));
+  // Historique : un point par jour
+  const { data: hist } = await sb.from('mm_stats_daily').select('day, source, data').order('day').limit(1000);
+  out.history = (hist ?? []).map((h) => ({
+    day: h.day, source: h.source,
+    followers: h.source === 'instagram' ? (h.data as { followers?: number })?.followers ?? null : null,
+    users30: h.source === 'google' ? (h.data as { ga4?: { users30?: number } })?.ga4?.users30 ?? null : null,
+  }));
+  return json(req, 200, out);
+}
+
 function sniffImage(b: Uint8Array): string | null {
   if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'webp';
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
@@ -386,11 +728,20 @@ Deno.serve(async (req) => {
     if (route === '/login' && req.method === 'POST') return await login(req);
     if (route === '/setup' && req.method === 'POST') return await setup(req);
     if (route === '/health') return json(req, 200, { ok: true, configured: configured() });
+    const cb = route.match(/^\/oauth\/(google|instagram)\/callback$/);
+    if (cb && req.method === 'GET') return await oauthCallback(req, cb[1], url);
 
     if (!(await verifyToken(req))) return json(req, 401, { error: 'Session expiree, reconnecte-toi.' });
 
     if (route === '/session') return json(req, 200, { email: ownerEmail() });
     if (route === '/password' && req.method === 'POST') return await changePassword(req);
+    if (route === '/connections' && req.method === 'GET') return await connectionsInfo(req);
+    const ca = route.match(/^\/connections\/(google|instagram)(\/disconnect)?$/);
+    if (ca && req.method === 'POST') return ca[2] ? await disconnect(req, ca[1]) : await saveApp(req, ca[1]);
+    if (route === '/connections/google/property' && req.method === 'POST') return await setProperty(req);
+    const os = route.match(/^\/oauth\/(google|instagram)\/start$/);
+    if (os && req.method === 'GET') return await oauthStart(req, os[1]);
+    if (route === '/stats/live' && req.method === 'GET') return await statsLive(req, url.searchParams.has('force'));
 
     const m = route.match(/^\/data\/([a-z]+)$/);
     if (m) {

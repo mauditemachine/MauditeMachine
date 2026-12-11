@@ -9,6 +9,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { loadLiveStats } from './api';
 import discography from '../../v2/data/discography.json';
 import mixtapes from '../../v2/data/mixtapes.json';
 
@@ -177,14 +179,32 @@ const SOURCES: { key: keyof Snap; label: string; how: string }[] = [
   { key: 'soundcloud', label: 'SoundCloud', how: 'Profil public, sans clé' },
   { key: 'spotify', label: 'Spotify', how: "Spotify refuse ses chiffres aux applis (erreur 403) : regarde Spotify for Artists" },
   { key: 'vst3', label: 'Téléchargements VST3', how: 'Releases GitHub publiques' },
-  { key: 'instagram', label: 'Instagram', how: 'Compte pro + jeton Meta à créer' },
-  { key: 'facebook', label: 'Facebook', how: 'Page + jeton Meta à créer' },
-  { key: 'ga4', label: 'Visiteurs du site (Google Analytics)', how: 'Accès Google Analytics à autoriser' },
-  { key: 'youtubeGeo', label: 'Pays des spectateurs YouTube', how: 'Accès YouTube Analytics à autoriser' },
+  { key: 'instagram', label: 'Instagram', how: 'Page Connexions' },
+  { key: 'ga4', label: 'Visiteurs du site (Google Analytics)', how: 'Page Connexions' },
+  { key: 'youtubeGeo', label: 'Audience YouTube (pays, âges)', how: 'Page Connexions (même connexion Google)' },
 ];
+
+/* Noms de pays (codes ISO de YouTube Analytics) */
+const regionName = (() => {
+  try {
+    const dn = new Intl.DisplayNames(['fr'], { type: 'region' });
+    return (c: string) => (/^[A-Z]{2}$/.test(c) ? dn.of(c) ?? c : c);
+  } catch {
+    return (c: string) => c;
+  }
+})();
+const kvRows = (a?: KV[], n = 10) => (Array.isArray(a) ? a.slice(0, n).map((r) => ({ label: r.key, value: r.value })) : []);
+const IG_LABELS: Record<string, string> = {
+  reach: 'comptes touchés', views: 'vues', profile_views: 'visites du profil', accounts_engaged: 'comptes engagés',
+  total_interactions: 'interactions', likes: "j'aime", comments: 'commentaires', shares: 'partages', saves: 'enregistrements',
+  follows_and_unfollows: 'abonnements nets', website_clicks: 'clics vers le site',
+};
 
 const StatsPage: React.FC = () => {
   const [snaps, setSnaps] = useState<Snap[] | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [live, setLive] = useState<Record<string, any> | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
   const [events, setEvents] = useState<Record<string, unknown>[]>([]);
   const [past, setPast] = useState<{ year: number; shows: Show[] }[]>([]);
   const [metric, setMetric] = useState('yt-views');
@@ -195,7 +215,12 @@ const StatsPage: React.FC = () => {
     fetch(`/data/stats-public.json${bust}`).then((r) => r.json()).then((j) => setSnaps(j.snapshots ?? []), () => { setSnaps([]); setErr('Relevés illisibles.'); });
     fetch(`/events.json${bust}`).then((r) => r.json()).then(setEvents, () => {});
     fetch(`/past-events.json${bust}`).then((r) => r.json()).then((j) => setPast(j.events ?? []), () => {});
+    loadLiveStats().then(setLive, () => setLive({}));
   }, []);
+  const refreshLive = () => {
+    setLiveBusy(true);
+    loadLiveStats(true).then(setLive, () => {}).finally(() => setLiveBusy(false));
+  };
 
   const days = useMemo(() => daily(snaps ?? []), [snaps]);
   const last = days[days.length - 1];
@@ -277,7 +302,6 @@ const StatsPage: React.FC = () => {
   const ytViewsListed = vids.reduce((n, v) => n + v.views, 0);
   const vst = last && ok(last.vst3) ? last.vst3! : null;
   const sc = last && ok(last.soundcloud) ? last.soundcloud! : null;
-  const ga = last && ok(last.ga4) ? last.ga4! : null;
 
   const vstByPlugin = useMemo(() => {
     const m = new Map<string, { mac: number; windows: number; zip: number }>();
@@ -289,9 +313,33 @@ const StatsPage: React.FC = () => {
     return [...m.entries()];
   }, [vst]);
 
-  const cur = METRICS.find((m) => m.id === metric)!;
-  const curTrend = trend(days, cur, 30);
-  const available = METRICS.filter((m) => trend(days, m, 30).pts.length > 0);
+  /* Courbes venues du serveur (un point par jour) : Instagram et visiteurs du site */
+  const liveSeries = useMemo(() => {
+    const h: { day: string; source: string; followers: number | null; users30: number | null }[] = live?.history ?? [];
+    const mk = (src: string, k: 'followers' | 'users30') =>
+      h.filter((x) => x.source === src && typeof x[k] === 'number').map((x) => ({ t: `${x.day}T12:00:00Z`, v: x[k] as number }));
+    return { ig: mk('instagram', 'followers'), ga: mk('google', 'users30') };
+  }, [live]);
+  const seriesTrend = (pts: { t: string; v: number }[], span = 30) => {
+    if (!pts.length) return { now: null as number | null, delta: null as number | null, pts };
+    const now = pts[pts.length - 1];
+    const limit = new Date(new Date(now.t).getTime() - span * 86400000).toISOString();
+    const before = [...pts].reverse().find((p) => p.t <= limit) ?? (pts.length > 1 ? pts[0] : null);
+    return { now: now.v, delta: before ? now.v - before.v : null, pts };
+  };
+  const ALL: { id: string; label: string; tr: (span: number) => ReturnType<typeof seriesTrend> }[] = [
+    ...METRICS.filter((m) => m.id !== 'ig').map((m) => ({ id: m.id, label: m.label, tr: (span: number) => trend(days, m, span) })),
+    { id: 'ig', label: 'Abonnés Instagram', tr: (span: number) => (liveSeries.ig.length ? seriesTrend(liveSeries.ig, span) : trend(days, METRICS.find((m) => m.id === 'ig')!, span)) },
+    { id: 'ga', label: 'Visiteurs du site (30 j)', tr: (span: number) => seriesTrend(liveSeries.ga, span) },
+  ];
+  const cur = ALL.find((m) => m.id === metric) ?? ALL[0];
+  const curTrend = cur.tr(30);
+  const available = ALL.filter((m) => m.tr(30).pts.length > 0);
+  const gl = live?.google;
+  const ga4 = gl?.status === 'ok' && gl.ga4 && !gl.ga4.error ? gl.ga4 : null;
+  const ytA = gl?.status === 'ok' && gl.youtube && !gl.youtube.error ? gl.youtube : null;
+  const igL = live?.instagram?.status === 'ok' ? live.instagram : null;
+  const liveErr = [gl?.status === 'error' && `Google : ${gl.error}`, gl?.ga4?.error && `Google Analytics : ${gl.ga4.error}`, gl?.youtube?.error && `YouTube Analytics : ${gl.youtube.error}`, live?.instagram?.status === 'error' && `Instagram : ${live.instagram.error}`].filter(Boolean) as string[];
 
   if (!snaps) return <div className="mma-skel"><i /><i /><i /></div>;
 
@@ -302,12 +350,17 @@ const StatsPage: React.FC = () => {
           <p className="mma-card-kicker">Outils</p>
           <h1>Statistiques</h1>
         </div>
-        {last && (
-          <span className="mma-hint">
-            Dernier relevé : {new Date(last.generatedAt).toLocaleString('fr-CA', { dateStyle: 'long', timeStyle: 'short' })} · un relevé par jour
-          </span>
-        )}
+        <div className="mma-head-actions">
+          {last && (
+            <span className="mma-hint">
+              Dernier relevé : {new Date(last.generatedAt).toLocaleString('fr-CA', { dateStyle: 'long', timeStyle: 'short' })}
+            </span>
+          )}
+          <button type="button" className="mma-btn ghost sm" disabled={liveBusy} onClick={refreshLive}>{liveBusy ? 'Mise à jour…' : 'Actualiser'}</button>
+          <Link to="/admin/connexions" className="mma-btn ghost sm">Connexions</Link>
+        </div>
       </div>
+      {liveErr.map((e) => <p key={e} className="mma-warn">{e}</p>)}
       {err && <p className="mma-hint">{err}</p>}
 
       {/* Chiffres principaux */}
@@ -317,6 +370,8 @@ const StatsPage: React.FC = () => {
         <Tile label="Abonnés SoundCloud" value={t('sc').now} delta={t('sc').delta} off="en attente du relevé" />
         <Tile label="Auditeurs Spotify / mois" value={t('sp').now} delta={t('sp').delta} off="Spotify ne les partage pas" />
         <Tile label="Téléchargements VST3" value={t('vst').now} delta={t('vst').delta} off="en attente du relevé" />
+        <Tile label="Abonnés Instagram" value={igL ? igL.followers : null} delta={ALL.find((m) => m.id === 'ig')!.tr(30).delta} off="à connecter" />
+        <Tile label="Visiteurs du site / 30 j" value={ga4 ? ga4.users30 : null} sub={ga4 ? `${fmt(ga4.pageViews30)} pages vues` : undefined} off="à connecter" />
         <Tile label="Shows joués" value={career.total || null} sub={career.first ? `depuis ${career.first}` : undefined} />
       </div>
 
@@ -340,7 +395,7 @@ const StatsPage: React.FC = () => {
             </span>
           )}
           {(() => {
-            const y = trend(days, cur, 365);
+            const y = cur.tr(365);
             return y.delta != null && y.pts.length > 30 ? <span className="mma-hint">{y.delta > 0 ? '+' : ''}{fmt(y.delta)} depuis le premier relevé</span> : null;
           })()}
         </div>
@@ -424,22 +479,90 @@ const StatsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Visiteurs du site */}
-      {ga && (
+      {/* Visiteurs du site (Google Analytics, en direct) */}
+      {ga4 ? (
         <section className="mma-card">
           <p className="mma-card-kicker">Visiteurs du site · 90 jours</p>
           <div className="mma-mini">
-            <div><b>{fmt(ga.users)}</b><span>visiteurs</span></div>
-            <div><b>{fmt(ga.sessions)}</b><span>visites</span></div>
-            <div><b>{fmt(ga.pageViews)}</b><span>pages vues</span></div>
+            <div><b>{fmt(ga4.users)}</b><span>visiteurs</span></div>
+            <div><b>{fmt(ga4.newUsers)}</b><span>nouveaux</span></div>
+            <div><b>{fmt(ga4.sessions)}</b><span>visites</span></div>
+            <div><b>{fmt(ga4.pageViews)}</b><span>pages vues</span></div>
+            <div><b>{Math.round(ga4.avgSession / 60)} min {String(Math.round(ga4.avgSession % 60)).padStart(2, '0')}</b><span>par visite</span></div>
+            <div><b>{Math.round((ga4.engagement ?? 0) * 100)} %</b><span>visites engagées</span></div>
+          </div>
+          <p className="mma-sub">Visiteurs par jour</p>
+          <LineChart pts={(ga4.daily ?? []).map((d: { date: string; value: number }) => ({ t: `${d.date}T12:00:00Z`, v: d.value }))} />
+          <div className="mma-grid3">
+            <div><p className="mma-sub">Pays</p><Bars rows={kvRows(ga4.countries)} /></div>
+            <div><p className="mma-sub">Villes</p><Bars rows={kvRows(ga4.cities).filter((r) => r.label !== '(not set)')} /></div>
+            <div><p className="mma-sub">D'où ils viennent</p><Bars rows={kvRows(ga4.sources)} /></div>
+            <div><p className="mma-sub">Pages les plus vues</p><Bars rows={kvRows(ga4.pages)} /></div>
+            <div><p className="mma-sub">Canaux</p><Bars rows={kvRows(ga4.channels)} /></div>
+            <div><p className="mma-sub">Appareils</p><Bars rows={kvRows(ga4.devices)} /></div>
+          </div>
+          {ga4.events?.length ? (
+            <>
+              <p className="mma-sub">Ce que les gens font sur le site (événements)</p>
+              <Bars rows={kvRows(ga4.events, 15)} />
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* YouTube Analytics (pays, ages) */}
+      {ytA ? (
+        <section className="mma-card">
+          <p className="mma-card-kicker">Audience YouTube · 12 mois</p>
+          <div className="mma-mini">
+            <div><b>{fmt(ytA.views365)}</b><span>vues</span></div>
+            <div><b>{fmt(ytA.minutes365 / 60)} h</b><span>regardées</span></div>
+            <div><b>+{fmt(ytA.subsGained365)} / -{fmt(ytA.subsLost365)}</b><span>abonnés gagnés / perdus</span></div>
+            <div><b>{fmt(ytA.avgViewSec)} s</b><span>durée moyenne</span></div>
           </div>
           <div className="mma-grid3">
-            <div><p className="mma-sub">Pays</p><Bars rows={(ga.countries ?? []).map((r) => ({ label: r.key, value: r.value }))} /></div>
-            <div><p className="mma-sub">Villes</p><Bars rows={(ga.cities ?? []).slice(0, 10).map((r) => ({ label: r.key, value: r.value }))} /></div>
-            <div><p className="mma-sub">Pages</p><Bars rows={(ga.topPages ?? []).slice(0, 10).map((r) => ({ label: r.key, value: r.value }))} /></div>
+            <div><p className="mma-sub">Pays</p><Bars rows={(ytA.countries ?? []).slice(0, 12).map((r: KV) => ({ label: regionName(r.key), value: r.value }))} /></div>
+            <div><p className="mma-sub">Âge et genre (% des vues)</p><Bars rows={(ytA.demographics ?? []).filter((r: KV) => r.value > 0).sort((a: KV, b: KV) => b.value - a.value).slice(0, 10).map((r: KV) => ({ label: r.key, value: r.value, sub: '%' }))} /></div>
           </div>
         </section>
-      )}
+      ) : null}
+
+      {/* Instagram */}
+      {igL ? (
+        <section className="mma-card">
+          <p className="mma-card-kicker">Instagram · @{igL.username}</p>
+          <div className="mma-mini">
+            <div><b>{fmt(igL.followers)}</b><span>abonnés</span></div>
+            <div><b>{fmt(igL.follows)}</b><span>abonnements</span></div>
+            <div><b>{fmt(igL.mediaCount)}</b><span>publications</span></div>
+            {Object.entries((igL.last28 ?? {}) as Record<string, number>).map(([k, v]) => (
+              <div key={k}><b>{fmt(v)}</b><span>{IG_LABELS[k] ?? k} · 28 j</span></div>
+            ))}
+          </div>
+          {(igL.countries?.length || igL.cities?.length || igL.ages?.length) ? (
+            <div className="mma-grid3">
+              <div><p className="mma-sub">Pays des abonnés</p><Bars rows={(igL.countries ?? []).slice(0, 10).map((r: KV) => ({ label: regionName(r.key), value: r.value }))} /></div>
+              <div><p className="mma-sub">Villes des abonnés</p><Bars rows={kvRows(igL.cities)} /></div>
+              <div><p className="mma-sub">Âge des abonnés</p><Bars rows={kvRows(igL.ages)} /></div>
+            </div>
+          ) : igL.demoError ? (
+            <p className="mma-hint">Instagram ne donne la provenance des abonnés qu'à partir de 100 abonnés.</p>
+          ) : null}
+          {igL.media?.length ? (
+            <>
+              <p className="mma-sub">Dernières publications</p>
+              <div className="mma-igposts">
+                {igL.media.slice(0, 18).map((m: { id: string; url: string; thumb: string; likes: number; comments: number }) => (
+                  <a key={m.id} href={m.url} target="_blank" rel="noreferrer">
+                    {m.thumb && <img src={m.thumb} alt="" loading="lazy" />}
+                    <span>♥ {fmt(m.likes)} · {fmt(m.comments)} comm.</span>
+                  </a>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Carriere */}
       <section className="mma-card">
@@ -480,7 +603,7 @@ const StatsPage: React.FC = () => {
           <tbody>
             {SOURCES.map((s) => {
               const st = last?.[s.key] as Src | undefined;
-              const on = ok(st);
+              const on = ok(st) || (s.key === 'ga4' && !!ga4) || (s.key === 'youtubeGeo' && !!ytA) || (s.key === 'instagram' && !!igL);
               return (
                 <tr key={s.key}>
                   <td><span className={`mma-dot ${on ? 'on' : ''}`} />{s.label}</td>

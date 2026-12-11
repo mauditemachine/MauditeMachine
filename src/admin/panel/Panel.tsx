@@ -17,6 +17,7 @@ import Dashboard from './Dashboard';
 const CollectionPage = React.lazy(() => import('./CollectionPage'));
 const BioPage = React.lazy(() => import('./BioPage'));
 const StatsPage = React.lazy(() => import('./StatsPage'));
+const ConnectionsPage = React.lazy(() => import('./ConnectionsPage'));
 
 const LOGO = '/logo/mauditemachine-logo-gold.svg';
 
@@ -198,7 +199,13 @@ const NAV_GROUPS: { title: string; items: { to: string; label: string; icon: str
       { to: '/admin/bio', label: 'Bio presse', icon: '✎' },
     ],
   },
-  { title: 'Outils', items: [{ to: '/admin/stats', label: 'Stats', icon: '▲' }] },
+  {
+    title: 'Outils',
+    items: [
+      { to: '/admin/stats', label: 'Stats', icon: '▲' },
+      { to: '/admin/connexions', label: 'Connexions', icon: '⇄' },
+    ],
+  },
 ];
 
 const Shell: React.FC = () => {
@@ -273,6 +280,7 @@ const Shell: React.FC = () => {
               <Route index element={<Dashboard />} />
               <Route path="bio" element={<BioPage />} />
               <Route path="stats" element={<StatsPage />} />
+              <Route path="connexions" element={<ConnectionsPage />} />
               <Route path=":section" element={<CollectionPage />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>

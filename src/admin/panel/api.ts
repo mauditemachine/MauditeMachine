@@ -129,3 +129,19 @@ export async function uploadImage(file: File, dir: string, maxSide = 1600): Prom
   });
   return { path: r.path, preview };
 }
+
+/* Connexions Google / Instagram (jetons gardes cote serveur, jamais dans le navigateur) */
+export interface Connections {
+  google: { app: boolean; clientId: string; connected: boolean; account: string; property: string; properties: { id: string; name: string; account: string }[]; redirect: string };
+  instagram: { app: boolean; appId: string; connected: boolean; username: string; expires: number | null; redirect: string };
+}
+export type Provider = 'google' | 'instagram';
+export const loadConnections = () => call<Connections>('/connections');
+export const saveApp = (p: Provider, id: string, secret: string) =>
+  call<Connections>(`/connections/${p}`, { method: 'POST', body: JSON.stringify({ id, secret }) });
+export const disconnectProvider = (p: Provider) => call<Connections>(`/connections/${p}/disconnect`, { method: 'POST', body: '{}' });
+export const setGaProperty = (property: string) =>
+  call<Connections>('/connections/google/property', { method: 'POST', body: JSON.stringify({ property }) });
+export const oauthUrl = (p: Provider) => call<{ url: string }>(`/oauth/${p}/start`);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const loadLiveStats = (force = false) => call<Record<string, any>>(`/stats/live${force ? '?force=1' : ''}`);
