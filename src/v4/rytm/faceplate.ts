@@ -48,6 +48,7 @@
 
 import FW from '../firmware.json';
 import { DT2_BUTTONS, DT2_SIDE_KNOBS, type Dt2ButtonId, type Dt2KeyClass } from './dtFaceIds';
+import { IN_PLUGIN } from '../pluginMode';
 
 /** Les millimetres d'une unite de la scene (Mika, 2026-10-27) : la face fait 12.8 x 7.8 unites. */
 export const MM_PER_UNIT = 20;
@@ -76,7 +77,13 @@ export type FpButtonId = 'func' | 'trk' | 'ptn' | 'rec' | 'play' | 'stop' | 'tri
  * Un signe imprime (V.4.2, 2026-10-27) : le triangle PLAY, le carre STOP ; V.5.0 (2026-10-29) : le rond de REC, comme la
  * Digitakt ; V.6.0 (2026-10-30, la face DT2) : les chevrons des quatre fleches.
  */
-export type FpMark = 'play' | 'stop' | 'rec' | 'up' | 'down' | 'left' | 'right';
+export type FpMark = 'play' | 'stop' | 'rec' | 'up' | 'down' | 'left' | 'right' | FpIcon;
+/**
+ * Les pictogrammes de la face du plugin (2026-11-09, Mika : "le meme design" que la Digitakt II) : la liste (PRESET), le de
+ * (RANDOM), l'engrenage (SETTINGS), la forme d'onde (SOUNDS), le metronome (TEMPO), le clavier (KEYBOARD) ; le rond, le
+ * triangle et le carre du transport en contour (recO, playO, stopO), comme la DT2.
+ */
+export type FpIcon = 'list' | 'perf' | 'dice' | 'gear' | 'disk' | 'wave' | 'metro' | 'piano' | 'recO' | 'playO' | 'stopO';
 
 export interface FpButton {
   readonly id: FpButtonId;
@@ -246,7 +253,8 @@ export const RYTM_FACEPLATE = {
      * Mika : "je veux des boutons d'une meme couleur et pas arc en ciel") : l'orange de la machine, la voix choisie plus
      * forte ; les LED RGB des pas du boitier, la meme (sRGB d'affichage). La table d'une couleur par voix est partie.
      */
-    trkColor: '#FF6A13',
+    // Le plugin (2026-11-17) : sa couleur secondaire, le jaune #FFD900 (theme.ts PLUGIN_ACCENT)
+    trkColor: IN_PLUGIN ? '#FFD900' : '#FF6A13',
   },
   /** la serigraphie : imprimee, jamais decoupee ; places provisoires (x : le bord d'alignement, cy : le centre) */
   silk: {
@@ -418,16 +426,41 @@ const DT2_KEPT: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(['func', 'trk', 
 /** Le rectangle d'une touche de classe cls centree en (cx, cy). */
 const keyRect = (cls: Dt2KeyClass, cx: number, cy: number): FpRect => ({ x: cx - DT2_KEY_SIZE[cls].w / 2, y: cy - DT2_KEY_SIZE[cls].h / 2, w: DT2_KEY_SIZE[cls].w, h: DT2_KEY_SIZE[cls].h });
 
+/**
+ * Le plugin (2026-11-09, la face facon Digitakt II ; Mika : "Keyboard supprime tout ce qui a trait a keyboard", "je ne
+ * comprends pas le bouton PAGE, une page = 16 steps c'est tout") : ni KEYBOARD ni PAGE (ni ses LED) ; la colonne gauche
+ * (FUNC TRK PTN MUTE SOLO) se cale sur les rangees de la face : les touches de page, celles sous l'ecran, le transport, les
+ * deux rangees de TRIG. Le crossfader et ses scenes prennent la place des fleches et de PAGE (DT2_FACEPLATE.scenes).
+ */
+export const PLUGIN_GONE: ReadonlySet<Dt2ButtonId> = new Set<Dt2ButtonId>(IN_PLUGIN ? ['kbd', 'ptnpage'] : []);
+const PLUGIN_KEY_AT: Partial<Record<Dt2ButtonId, { cx: number; cy: number }>> = IN_PLUGIN
+  ? { trk: { cx: 19, cy: 82.5 }, ptn: { cx: 19, cy: 99.5 }, mute: { cx: 19, cy: 120.5 }, solo: { cx: 19, cy: 142.5 } }
+  : {};
+
 /** Les 27 touches dans l'ordre de lecture de la face (celui de DT2_BUTTONS, l'ordre de tabulation des jumeaux en derive). */
-const DT2_KEYS: readonly Dt2Key[] = DT2_BUTTONS.map((b) => ({
+// Le plugin (2026-11-11, Mika : "le bouton Save Project ne sert a rien, je veux plutot que ce soit le meme bouton mais pour
+// preset au lieu de settings") : la touche SETTINGS y est la touche des presets (la liste ; sa fonction : SAVE PRESET) ; les
+// reglages sont dans OPEN
+// 2026-11-11 (la suite) : la premiere touche est PERFORM (sa fonction : la liste des presets) ; PTN n'a plus de banque
+// (func '' : aucune fonction)
+const PLUGIN_KEY_WORDS: Partial<Record<Dt2ButtonId, { legend: string; func: string; title: string }>> = IN_PLUGIN
+  ? {
+      settings: { legend: 'PRESETS', func: 'SAVE PRESET', title: 'Presets: load, save' },
+      preset: { legend: 'PERFORM', func: 'PRESETS', title: 'Perform: the live page, the effects of the whole machine and the crossfader' },
+      ptn: { legend: 'PTN', func: '', title: 'Pattern (PTN): the 16 patterns on the steps' },
+      // 2026-11-19 (Mika : "appelle le LFO sur la machine, pas MOD") : la page des deux LFO (2/2 : VAR) ; sa fonction, MIXER
+      mod: { legend: 'LFO', func: 'MIXER', title: 'LFO: the two LFOs of the track (LFO 2/2: VAR)' },
+    }
+  : {};
+const DT2_KEYS: readonly Dt2Key[] = DT2_BUTTONS.filter((b) => !PLUGIN_GONE.has(b.id)).map((b) => ({
   id: b.id,
   cls: b.cls,
-  rect: keyRect(b.cls, b.cx, b.cy),
-  legend: b.legend,
+  rect: keyRect(b.cls, PLUGIN_KEY_AT[b.id]?.cx ?? b.cx, PLUGIN_KEY_AT[b.id]?.cy ?? b.cy),
+  legend: PLUGIN_KEY_WORDS[b.id]?.legend ?? b.legend,
   ...(DT2_KEY_MORE[b.id].marks ? { marks: DT2_KEY_MORE[b.id].marks } : {}),
-  ...(b.func ? { alt: b.func } : {}),
-  name: b.legend,
-  title: DT2_KEY_MORE[b.id].title,
+  ...((PLUGIN_KEY_WORDS[b.id]?.func ?? b.func) ? { alt: PLUGIN_KEY_WORDS[b.id]?.func ?? b.func } : {}),
+  name: PLUGIN_KEY_WORDS[b.id]?.legend ?? b.legend,
+  title: PLUGIN_KEY_WORDS[b.id]?.title ?? DT2_KEY_MORE[b.id].title,
   hotspot: DT2_KEY_MORE[b.id].hotspot,
   // V.6.0 (lane B4, 2026-11-01) : toutes branchees
   phase: DT2_KEPT.has(b.id) || b.id !== 'kbd' ? 1 : 2,
@@ -453,9 +486,17 @@ export interface Dt2SideKnob {
  * MAIN VOLUME et LEVEL/DATA : les tailles des potards A a H ramenees a leur emprise (20 / 24 et 22 / 24) ; MAIN VOLUME a
  * un anneau fin (2.2 : "pot d 20, repere, anneau fin"), LEVEL/DATA l'anneau des autres.
  */
+/**
+ * Le relief du plugin (2026-11-09, Mika : "presque du realisme, tu peux augmenter un peu la taille en hauteur") : les
+ * touches, les pas et les potards plus hauts (en fois ceux de la face du site), vus par la camera penchee du plugin.
+ */
+// 2026-11-10 (Mika : "ca devrait etre plat", les touches) : les touches et les pas plus plats que ceux du site ; les potards
+// gardent leur hauteur
+const RELIEF = IN_PLUGIN ? { key: 0.8, knob: 1.35 } : { key: 1, knob: 1 };
+
 const SIDE_MORE: Readonly<Record<'mvol' | 'data', Omit<Dt2SideKnob, 'id' | 'cx' | 'cy' | 'd' | 'legend' | 'alt'>>> = {
-  mvol: { cap: { d: 12.1, top: 11.3, h: 5.8 }, skirt: { d: 13.2, h: 0.8 }, ring: { inner: 17.6, outer: 19.2, segments: 27, airDeg: 3 }, mark: true, title: 'Main volume' },
-  data: { cap: { d: 13.3, top: 12.5, h: 6.4 }, skirt: { d: 14.5, h: 0.8 }, ring: { inner: 18.2, outer: 21.3, segments: 27, airDeg: 3 }, mark: false, title: 'Level / data: the level of the track, scrolls the menus' },
+  mvol: { cap: { d: 12.1, top: 11.3, h: 5.8 * RELIEF.knob }, skirt: { d: 13.2, h: 0.8 }, ring: { inner: 17.6, outer: 19.2, segments: 27, airDeg: 3 }, mark: true, title: 'Main volume' },
+  data: { cap: { d: 13.3, top: 12.5, h: 6.4 * RELIEF.knob }, skirt: { d: 14.5, h: 0.8 }, ring: { inner: 18.2, outer: 21.3, segments: 27, airDeg: 3 }, mark: false, title: 'Level / data: the level of the track, scrolls the menus' },
 };
 
 export const DT2_FACEPLATE = {
@@ -478,7 +519,7 @@ export const DT2_FACEPLATE = {
     fx: RYTM_FACEPLATE.knobs.fx,
     labels: RYTM_FACEPLATE.knobs.labels,
     /** inv-mm-face 8 : 6.8 + 7 / tan 69 = 9.5 < 9.9, le bord interieur de l'anneau reste visible a l'arrivee */
-    cap: { d: 14.5, top: 13.6, h: 7 },
+    cap: { d: 14.5, top: 13.6, h: 7 * RELIEF.knob },
     skirt: { d: 15.8, h: 0.8 },
     ring: { inner: 19.8, outer: 23.2, sweepDeg: 270, segments: 27, airDeg: 3 },
     label: { r: 10.6, cap: 1.8 },
@@ -491,7 +532,7 @@ export const DT2_FACEPLATE = {
   },
   buttons: {
     sizes: DT2_KEY_SIZE,
-    capHeight: RYTM_FACEPLATE.buttons.capHeight,
+    capHeight: RYTM_FACEPLATE.buttons.capHeight * RELIEF.key,
     corner: RYTM_FACEPLATE.buttons.corner,
     bevel: RYTM_FACEPLATE.buttons.bevel,
     travel: RYTM_FACEPLATE.buttons.travel,
@@ -504,15 +545,18 @@ export const DT2_FACEPLATE = {
     keys: DT2_KEYS,
   },
   /** Les 8 LED de page (2.2, 2.4) : une fenetre sombre en creux (2.3), deux rangees de quatre, d 3.4, a gauche de PAGE. */
+  // (le plugin n'en a pas : theme/face.ts PAGE_LEDS)
   pageLeds: { window: { x: 193, y: 77.5, w: 25, h: 10 }, corner: 1.6, d: 3.4, cx: [196.8, 202.6, 208.4, 214.2], cy: [80, 85] },
   /** Le bouton OPEN sur la face (a droite de TEMPO). */
   open: { rect: { x: 126.5, y: 77, w: 12, h: 11 }, title: 'Open the machine (OPEN); FUNC + OPEN: + SAMPLE', hotspot: 'pad-open' },
   /** SCENE A, le crossfader et SCENE B (facon Octatrack MKII x Digitakt II), sous les LED de page et PAGE. */
+  // Le plugin (2026-11-09, Mika : "a la place des fleches je veux le crossfade A et B comme Octatrack") : la ou la DT2 a ses
+  // fleches, dans leur cadre (frames, xfade), le logo M au-dessus
   scenes: {
-    a: { rect: { x: 193, y: 94, w: 10, h: 11 }, letter: 'A', title: 'Scene A', hotspot: 'scene-a', phase: 1 } as FpScene,
-    b: { rect: { x: 240, y: 94, w: 10, h: 11 }, letter: 'B', title: 'Scene B', hotspot: 'scene-b', phase: 1 } as FpScene,
+    a: { rect: IN_PLUGIN ? { x: 160, y: 93, w: 10, h: 11 } : { x: 193, y: 94, w: 10, h: 11 }, letter: 'A', title: 'Scene A', hotspot: 'scene-a', phase: 1 } as FpScene,
+    b: { rect: IN_PLUGIN ? { x: 237, y: 93, w: 10, h: 11 } : { x: 240, y: 94, w: 10, h: 11 }, letter: 'B', title: 'Scene B', hotspot: 'scene-b', phase: 1 } as FpScene,
     legend: { cap: 2.8, w: 5.5 },
-    xfade: { x0: 206, x1: 237, y: 99.5, slot: 2.4, cap: { w: 7.6, h: 11, z: 7 }, title: 'Crossfader, scene A to scene B', hotspot: 'xfade' },
+    xfade: { x0: IN_PLUGIN ? 174 : 206, x1: IN_PLUGIN ? 233 : 237, y: IN_PLUGIN ? 98.5 : 99.5, slot: 2.4, cap: { w: 7.6, h: 11, z: 7 }, title: 'Crossfader, scene A to scene B', hotspot: 'xfade' },
   },
   steps: {
     w: 22,
@@ -524,7 +568,7 @@ export const DT2_FACEPLATE = {
     /** 16 pistes libres (2.2) : les pas ne portent que leur numero */
     voices: [] as readonly FpVoice[],
     legend: { num: RYTM_FACEPLATE.steps.legend.num },
-    capHeight: RYTM_FACEPLATE.steps.capHeight,
+    capHeight: RYTM_FACEPLATE.steps.capHeight * RELIEF.key,
     corner: RYTM_FACEPLATE.steps.corner,
     bevel: RYTM_FACEPLATE.steps.bevel,
     travel: RYTM_FACEPLATE.steps.travel,
@@ -538,7 +582,9 @@ export const DT2_FACEPLATE = {
    */
   frames: [
     { id: 'knobs', rect: { x: 142, y: 6, w: 108, h: 53 }, r: 2, members: ['knob-a', 'knob-b', 'knob-c', 'knob-d', 'knob-e', 'knob-f', 'knob-g', 'knob-h'] },
-    { id: 'pages', rect: { x: 142, y: 60, w: 108, h: 14.5 }, r: 2, members: ['btn-trig', 'btn-src', 'btn-fltr', 'btn-amp', 'btn-fx', 'btn-mod'] },
+    // Le plugin (2026-11-09) : le cadre des touches de page descend de 1.5 pour leurs fonctions imprimees dessous
+    { id: 'pages', rect: { x: 142, y: 60, w: 108, h: IN_PLUGIN ? 16 : 14.5 }, r: 2, members: ['btn-trig', 'btn-src', 'btn-fltr', 'btn-amp', 'btn-fx', 'btn-mod'] },
+    ...(IN_PLUGIN ? [{ id: 'xfade', rect: { x: 157, y: 77, w: 93, h: 30.5 }, r: 2, members: ['scene-a', 'xfade', 'scene-b'] }] : []),
     { id: 'trigs', rect: { x: 34, y: 109.5, w: 216, h: 44.5 }, r: 2, members: [...Array.from({ length: 16 }, (_, i) => `step-${i + 1}`), 'trackmute'] },
   ] as readonly { id: string; rect: FpRect; r: number; members: readonly string[] }[],
   silk: {

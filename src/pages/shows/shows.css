@@ -1,0 +1,84 @@
+/* /shows/ (2026-11-27) : la coquille et les styles communs sont dans ../site/site.css */
+.mms-next { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 64px; align-items: start; }
+
+.mms-poster { margin: 0; }
+.mms-poster img { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7); }
+.mms-poster--blank {
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  background: radial-gradient(120% 80% at 50% 0%, #2a2414 0%, #141417 55%, #0c0b09 100%);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+.mms-poster--blank span { font-family: 'MMS Radicals', 'Robot Radicals', sans-serif; font-size: clamp(40px, 6vw, 80px); line-height: 0.95; color: var(--yellow); overflow-wrap: anywhere; }
+.mms-poster--blank small { font-size: 13px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+.mms-info { padding-top: 10px; min-width: 0; }
+.mms-when { margin: 0; font-size: 22px; font-weight: 500; }
+.mms-where { margin: 8px 0 26px; font-size: 18px; color: var(--mute); line-height: 1.45; }
+.mms-block { margin-top: 56px; }
+.mms-rows { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.mms-rows li { border-bottom: 1px solid var(--line); }
+.mms-row { display: flex; gap: 28px; align-items: baseline; padding: 18px 0; font-size: 18px; }
+.mms-row-date { width: 130px; flex: none; }
+.mms-row-title { flex: 1; min-width: 0; }
+.mms-row-place { color: var(--mute); text-align: right; }
+a.mms-row:hover .mms-row-title { color: var(--yellow); }
+
+.mms-empty { padding: 20px 0 10px; }
+
+.mms-past { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); }
+.mms-year { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 24px; padding: 18px 0; border-bottom: 1px solid #1d1d20; }
+.mms-year-n { margin: 0; font-size: 15px; font-weight: 700; color: var(--bone); letter-spacing: 0.06em; }
+.mms-year ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 40px; }
+.mms-year li { break-inside: avoid; padding: 3px 0; font-size: 15px; line-height: 1.5; }
+.mms-year li a { border-bottom: 1px solid rgba(242, 194, 48, 0.35); }
+.mms-year li a:hover { color: var(--yellow); }
+.mms-mute { color: var(--mute); }
+.mms-past > .mms-k { margin-bottom: 6px; }
+
+@media (max-width: 1024px) {
+  .mms-next { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  /* Au telephone, la date et les billets d'abord, l'affiche dessous */
+  .mms-info { order: -1; padding-top: 0; }
+  .mms-poster { max-width: 520px; }
+  .mms-poster--blank { display: none; }
+  .mms-block { margin-top: 40px; }
+}
+@media (max-width: 640px) {
+  .mms-when { font-size: 18px; }
+  .mms-where { font-size: 16px; }
+  .mms-row { flex-wrap: wrap; gap: 4px 16px; font-size: 16px; }
+  .mms-row-date { width: auto; }
+  .mms-row-place { width: 100%; text-align: left; }
+  .mms-year { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .mms-year ul { columns: 1; }
+}
+
+/* Les dates a venir en affiches alignees (2026-11-27) */
+.mms-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 40px 28px; }
+.mms-card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.mms-cover { display: block; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: #141417; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); transition: transform 0.2s, box-shadow 0.2s; }
+a.mms-cover:hover { transform: translateY(-3px); box-shadow: 0 26px 60px rgba(0, 0, 0, 0.7); }
+.mms-cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.mms-cover-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 100%; padding: 20px; text-align: center; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(120% 80% at 50% 0%, #2a2414 0%, #141417 55%, #0c0b09 100%); }
+.mms-cover-blank b { font-family: 'MMS Radicals', 'Robot Radicals', sans-serif; font-weight: 400; font-size: clamp(34px, 4vw, 56px); line-height: 0.95; color: var(--yellow); overflow-wrap: anywhere; }
+.mms-cover-blank small { font-size: 12px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+.mms-card-date { margin-top: 16px; }
+.mms-card-title { margin: 6px 0 4px; font-size: 21px; font-weight: 700; line-height: 1.2; }
+.mms-card-meta { margin: 0 0 14px; font-size: 15px; line-height: 1.45; color: var(--mute); }
+.mms-btn--sm { padding: 11px 18px; font-size: 11px; margin-top: auto; }
+@media (max-width: 640px) {
+  .mms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 14px; }
+  .mms-card-title { font-size: 17px; }
+  .mms-card-meta { font-size: 13px; }
+  .mms-card-date { font-size: 10px; letter-spacing: 0.14em; }
+  .mms-cover-blank b { font-size: 30px; }
+  .mms-btn--sm { display: inline-block; padding: 9px 12px; font-size: 10px; letter-spacing: 0.1em; }
+}
+@media (prefers-reduced-motion: reduce) { .mms-cover { transition: none; } a.mms-cover:hover { transform: none; } }

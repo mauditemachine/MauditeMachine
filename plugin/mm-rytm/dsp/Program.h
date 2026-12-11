@@ -6,6 +6,7 @@
 #include "Lfo.h"
 #include "Shots.h"
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -68,18 +69,48 @@ struct ProgHit {
     // Un lock trig : ce qu'il verrouille de ce que la voix change en direct (1 VOL, 2 PAN, 4 RESO, 8 FREQ ; lc : la coupure)
     int lk = 0;
     double lc = 20000;
+    // Le glissement vers le pas suivant (2026-11-12, LIVE REC : un geste de potard rejoue sans escalier) : sd, ce qui glisse
+    // (1 VOL, 2 PAN, 4 RESO, 8 FREQ sur le coup qui sonne ; 16 DIST, 32 CHORUS, 64 DELAY, 128 REVERB sur la tranche ; 256 la
+    // hauteur du coup : sdPf, le pf du son du pas suivant, la lecture y accelere ou ralentit ; 512 TONE de la tranche) ;
+    // les valeurs du pas suivant, atteintes a son heure
+    int sd = 0;
+    double sdLevel = 0.8, sdPan = 0, sdReso = 0, sdCut = 20000, sdPf = 1;
+    SliceFx sdSl;
+};
+
+// VAR, MOD 3/3 (2026-11-12) : chaque coup de la piste tire au sort un ecart dans ces profondeurs ; chance, la part des coups
+// qui varient ; seed 0 : un tirage neuf a chaque coup, sinon le meme a chaque tour (il depend du pas)
+struct VarSet {
+    bool on = false;
+    double tune = 0;   // demi-tons (+/-)
+    double flt = 0;    // octaves de la coupure (+/-)
+    double lev = 0;    // part du niveau retiree (0 a 1)
+    double pan = 0;    // ecart du PAN (+/-, 0 a 1)
+    double dec = 0;    // octaves du DECAY (+/-)
+    double start = 0;  // part du son sautee au depart (0 a 0.5)
+    double chance = 1; // 0 a 1
+    int seed = 0;
 };
 
 struct ProgTrack {
     float slice = 1.f; // gain de la tranche (LEVEL, TRK LEV)
+    VarSet var;        // VAR (MOD 3/3)
     bool plays = true; // MUTE, SOLO, mute du pattern
     bool mono = false;
     int choke = 0;
     bool gated = false;
     bool kick = false; // la voie du kick (sans CHORUS ni envois globaux)
     SliceFx sl;        // la tranche de la voix
+    int tlen = 0;      // TLEN (2026-11-08) : la longueur de la piste en pas, qu'elle boucle depuis le debut du pattern ; 0 : celle du pattern
     ProgHit live;
     std::vector<ProgHit> hits; // par pas croissant
+};
+
+// Le programme a une position du crossfader (2026-11-08) : ce que les scenes changent (les effets globaux, les tranches, le
+// coup du pad, les coups : les memes, dans le meme ordre que ceux du programme).
+struct ProgX {
+    GlobalFx fx;
+    std::array<ProgTrack, kProgTracks> tracks;
 };
 
 struct Program {
@@ -90,7 +121,26 @@ struct Program {
     std::vector<ProgSound> sounds;
     std::array<ProgTrack, kProgTracks> tracks;
     GlobalFx fx;
+    // Les scenes : le programme aux positions x = k / (xk.size() - 1) du crossfader ; vide sans scene
+    std::vector<ProgX> xk;
+    // L'emplacement du pattern (0 a 127, A01 a H16) ; les autres patterns remplis (2026-11-08) : des programmes entiers
+    // (le kit, les sons et les effets d'ici, leurs coups, leur mute, leurs scenes), joues apres une fin de pattern
+    int slot = 0;
+    std::vector<Program> pats;
 };
+
+// Le crossfader : la position x (0 a 1) entre deux programmes voisins de xk (k, et f de 0 a 1 vers k + 1)
+inline void xkAt(const Program& p, double x, size_t& k, double& f) {
+    const double n = static_cast<double>(p.xk.size() - 1);
+    const double u = std::max(0.0, std::min(1.0, x)) * n;
+    k = std::min(p.xk.size() - 2, static_cast<size_t>(u));
+    f = u - static_cast<double>(k);
+}
+// Un coup, un effet, une tranche entre deux positions : lineaire ; logarithmique pour les grandeurs > 0 (coupure, Q, constantes
+// de temps : leurs lois sont exponentielles) ; le plus proche pour le reste (le son, le type de filtre, les drapeaux)
+ProgHit blendHit(const ProgHit& a, const ProgHit& b, double f);
+SliceFx blendSlice(const SliceFx& a, const SliceFx& b, double f);
+GlobalFx blendFx(const GlobalFx& a, const GlobalFx& b, double f);
 
 bool shotFromSiteId(const std::string& s, ShotId& out);
 

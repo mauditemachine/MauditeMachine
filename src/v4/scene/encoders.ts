@@ -37,11 +37,14 @@
  * chacun depuis rytm/faceKnobs.ts ; setValue reste celui du telephone (ses FX globaux).
  */
 
-import { BoxGeometry, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3, BufferGeometry, type Object3D } from 'three';
+import { BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3, BufferGeometry, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLOR, DT_FACE, DT_HEX, ENCODER, FACE_KNOBS, GLOBAL_ENCODERS, HOVER_LIGHT, KNOB_RING, LIT, MATERIAL, PAGE_KNOBS, PORTRAIT, RING_BAND, RING_TONE, TEMPO_UI, gainOf, isBipolar, pageKnobIndex, ringLit, type FaceKnobId, type KnobTone } from '../theme';
 import type { HotspotDef } from './hit';
-import { paintLinear, paintSolid } from './materials';
+import { albedoRgb, paintLinear, paintSolid } from './materials';
+import { IN_PLUGIN } from '../pluginMode';
+import { VKnobSet, onVKnobLoad, vknobLoaded } from '../plugin/arp/vknob';
+import { KNOB_LOOK, baseGrey, capGrey, gripRadius, streak } from '../rytm/knobLook';
 
 const DEG = Math.PI / 180;
 const AXIS_Y = new Vector3(0, 1, 0);
@@ -120,8 +123,203 @@ function bodyParts(seg: number, E: EncoderDims = ENCODER): BufferGeometry[] {
   return [wall, chamfer, top];
 }
 
+/* ---------------- le potard du plugin, d'apres la photo de Mika (2026-11-11) ---------------- */
+
+/**
+ * Le potard de la photo de Mika (rytm/knobLook.ts : ses cotes et ses gris, mesures sur la photo). Deux maillages : ce qui
+ * tourne (la prise a six lobes, son chanfrein, le repere, le flanc du capuchon : moogGeometry) et ce qui ne tourne pas (la
+ * base et le dessus du capuchon, dont les reflets restent face a la lumiere : moogTopGeometry, le maillage immobile de
+ * l'ancienne collerette). Les faces peintes sont a plat (vues de dessus) : la lumiere de la scene les multiplie toutes
+ * pareil, le dessin reste celui de la photo. Le site garde ses capuchons (IN_PLUGIN).
+ */
+const MOOG = { base: 1.1, hBase: 0.22, hGrip: 0.6 } as const;
+interface MoogDims {
+  /** le rayon de la base, celui du capuchon */
+  R: number;
+  rc: number;
+  /** le dessus de la base, celui de la prise, celui du capuchon ; le chanfrein de la prise */
+  h1: number;
+  h2: number;
+  h3: number;
+  b: number;
+  seg: number;
+}
+function moogDims(mobile: boolean, E: EncoderDims): MoogDims {
+  const R = Math.max(E.r, E.skirt.r) * MOOG.base;
+  return { R, rc: R * KNOB_LOOK.cap, h1: E.h * MOOG.hBase, h2: E.h * MOOG.hGrip, h3: E.h, b: R * 0.04, seg: mobile ? 96 : 144 };
+}
+/** Un tour de revolution (son bord au rayon des lobes) deforme en prise a six lobes : tout au bord, rien au pied du capuchon. */
+function lobed(g: BufferGeometry, D: MoogDims): void {
+  const rl = D.R * KNOB_LOOK.lobe;
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i += 1) {
+    const x = p.getX(i);
+    const z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 1e-4) continue;
+    // 0 au repere (-z), sens horaire vu de dessus
+    const a = Math.atan2(x, -z);
+    const out = Math.max(0, Math.min(1, (r - D.rc) / (rl - D.rc)));
+    const f = 1 + (gripRadius(a) / KNOB_LOOK.lobe - 1) * out;
+    p.setX(i, x * f);
+    p.setZ(i, z * f);
+  }
+  g.computeVertexNormals();
+}
+/** La prise a six lobes, son chanfrein, son dessus, le flanc du capuchon, le repere : ce qui tourne. */
+function moogGeometry(mobile: boolean, E: EncoderDims): BufferGeometry {
+  const D = moogDims(mobile, E);
+  const rl = D.R * KNOB_LOOK.lobe;
+  const wall = new LatheGeometry([new Vector2(rl, D.h1 * 0.5), new Vector2(rl, D.h2 - D.b)], D.seg);
+  lobed(wall, D);
+  const bevel = new LatheGeometry([new Vector2(rl, D.h2 - D.b), new Vector2(rl - D.b, D.h2)], D.seg);
+  lobed(bevel, D);
+  const top = new LatheGeometry([new Vector2(rl - D.b, D.h2), new Vector2((rl - D.b + D.rc) / 2, D.h2), new Vector2(D.rc, D.h2)], D.seg);
+  lobed(top, D);
+  const capWall = new LatheGeometry([new Vector2(D.rc, D.h2), new Vector2(D.rc, D.h3)], D.seg);
+  const parts: BufferGeometry[] = [wall, bevel, top, capWall];
+  const mk = E.mark;
+  if (mk) {
+    // Le repere blanc epais, du bord du capuchon presque au bord de la base (vers l'arriere, -z : midi)
+    const r0 = D.rc * 0.99;
+    const r1 = D.R * KNOB_LOOK.markEnd;
+    const mark = new BoxGeometry(D.R * KNOB_LOOK.markW, mk.h * 1.5, r1 - r0);
+    mark.translate(0, D.h2 + mk.h * 0.75, -(r0 + r1) / 2);
+    parts.push(mark);
+  }
+  const flatParts = parts.map(flat);
+  const body = albedoRgb('encoder', gainOf('encoder'));
+  paintLinear(flatParts[0], body.map((v) => v * MOOG_GRIP.wall));
+  paintLinear(flatParts[1], body.map((v) => v * MOOG_GRIP.bevel));
+  paintLinear(flatParts[2], body.map((v) => v * MOOG_GRIP.top));
+  paintLinear(flatParts[3], body.map((v) => v * 0.9));
+  if (flatParts[4]) paintLinear(flatParts[4], LIT.mark);
+  const g = mergeGeometries(flatParts, false);
+  for (const q of flatParts) q.dispose();
+  if (!g) throw new Error('encoders: merge failed');
+  return g;
+}
+/** Les facteurs d'albedo de la prise (la matiere eclairee du capuchon) : son flanc, son chanfrein, son dessus (38 sur la photo). */
+const MOOG_GRIP = { wall: 0.6, bevel: 2.4, top: 0.95 } as const;
+/** Le gris voulu a l'ecran (0 a 255) d'une face a plat du maillage immobile -> le facteur de l'albedo du capuchon (mesure). */
+// Au-dessus de 220 le rendu plafonne (230 pour 255 demandes) : les reflets satures poussent plus fort
+const moogF = (srgb: number): number => Math.pow(Math.max(4, srgb) / MOOG_CAL.k, MOOG_CAL.p) * (1 + Math.max(0, (srgb - 220) / 35) * 1.4);
+const MOOG_CAL = { k: 36.7, p: 2.54 } as const;
+/** Le facteur du blanc sature : la couleur de sommet du maillage immobile ; l'image porte la part de ce blanc. */
+const MOOG_FMAX = moogF(255);
+/** L'image couvre un peu plus que la base (en part de son rayon). */
+const MOOG_EXT = 1.02;
+
+let moogTex: CanvasTexture | null = null;
+/**
+ * La peinture du dessus immobile du potard (la base et le capuchon), une image pour tous les potards : chaque pixel a son
+ * gris de la photo (rytm/knobLook.ts capGrey, baseGrey). Une image, pas des couleurs de sommets : des secteurs peints par
+ * sommet laissaient une ligne pointillee au flanc des reflets (la diagonale de chaque quadrilatere), et pas de stries
+ * fines. Le gris voulu a l'ecran passe par moogF : l'image garde la part du blanc sature (MOOG_FMAX), en sRGB.
+ */
+export function moogTexture(): CanvasTexture {
+  if (moogTex) return moogTex;
+  const S = 512;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d');
+  if (!ctx) throw new Error('encoders: no 2d context');
+  const img = ctx.createImageData(S, S);
+  const enc = (lin: number): number => {
+    const v = Math.max(0, Math.min(1, lin));
+    return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  };
+  // Les stries du metal brosse : un bruit par angle, fin (900 par tour) et plus large (150), interpole
+  const noise = (a: number, bins: number, seed: number): number => {
+    const t = ((a + Math.PI) / (2 * Math.PI)) * bins;
+    const i = Math.floor(t);
+    const f = t - i;
+    return streak((i % bins) + seed) * (1 - f) + streak(((i + 1) % bins) + seed) * f;
+  };
+  let mean = 0;
+  for (let i = 0; i < 72; i += 1) mean += capGrey((i / 72) * Math.PI * 2) / 72;
+  const capR = KNOB_LOOK.cap * 0.985;
+  for (let y = 0; y < S; y += 1) {
+    for (let x = 0; x < S; x += 1) {
+      // En part du rayon de la base : x a droite, z vers soi (le bas de l'image)
+      const px = (((x + 0.5) / S) * 2 - 1) * MOOG_EXT;
+      const pz = (((y + 0.5) / S) * 2 - 1) * MOOG_EXT;
+      const rr = Math.hypot(px, pz);
+      const a = Math.atan2(pz, px);
+      // La lumiere vient d'en haut a gauche
+      const lit = rr > 1e-6 ? 0.5 - (0.5 * (px + pz)) / (Math.SQRT2 * rr) : 0.5;
+      let g: number;
+      if (rr <= capR + 0.01) {
+        const k = rr / capR;
+        g = capGrey(a) * (1 + 0.05 * noise(a, 900, 0) + 0.03 * noise(a, 150, 977));
+        // Au centre les secteurs se rejoignent ; au bord, le filet : clair cote lumiere, sombre a l'oppose
+        if (k < 0.07) g = mean + (g - mean) * (k / 0.07);
+        if (k > 0.94) g *= 0.62 + 0.7 * lit;
+      } else {
+        // La base : son reflet, l'ombre de la prise pres d'elle, son bord arrondi
+        const edge = Math.max(0, (rr - 0.93) / 0.07);
+        const ao = 0.7 + 0.3 * Math.min(1, Math.max(0, (rr - 0.8) / 0.1));
+        g = baseGrey(a) * ao * (1 - 0.25 * Math.min(1, edge) * Math.min(1, edge));
+      }
+      const v = enc(moogF(Math.min(255, g)) / MOOG_FMAX);
+      const o = (y * S + x) * 4;
+      img.data[o] = v;
+      img.data[o + 1] = v;
+      img.data[o + 2] = v;
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new CanvasTexture(cv);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.name = 'knobTop';
+  moogTex = t;
+  return t;
+}
+/**
+ * Ce qui ne tourne pas : la base ronde et le dessus du capuchon, deux faces a plat qui portent l'image (moogTexture), a la
+ * couleur du blanc sature ; le flanc de la base, sombre.
+ */
+function moogTopGeometry(mobile: boolean, E: EncoderDims): BufferGeometry {
+  const D = moogDims(mobile, E);
+  const body = albedoRgb('encoder', gainOf('encoder'));
+  const white = body.map((v) => v * MOOG_FMAX);
+  // L'image vue de dessus : u a droite, v vers l'arriere (le haut de l'image)
+  const mapped = (g: BufferGeometry, rgb: readonly number[]): BufferGeometry => {
+    const out = flat(g);
+    const p = out.getAttribute('position');
+    const uv = new Float32Array(p.count * 2);
+    const k = 1 / (2 * MOOG_EXT * D.R);
+    for (let i = 0; i < p.count; i += 1) {
+      uv[i * 2] = 0.5 + p.getX(i) * k;
+      uv[i * 2 + 1] = 0.5 - p.getZ(i) * k;
+    }
+    out.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+    paintLinear(out, rgb);
+    return out;
+  };
+  const base = new RingGeometry(D.R * (KNOB_LOOK.notch - 0.04), D.R, mobile ? 64 : 120, 1);
+  base.rotateX(-Math.PI / 2);
+  base.translate(0, D.h1, 0);
+  const side = new LatheGeometry([new Vector2(D.R, 0), new Vector2(D.R, D.h1)], mobile ? 64 : 120);
+  const cap = new CircleGeometry(D.rc * 0.985, mobile ? 64 : 120);
+  cap.rotateX(-Math.PI / 2);
+  cap.translate(0, D.h3, 0);
+  const parts = [mapped(base, white), mapped(side, white.map((v) => v * 0.35)), mapped(cap, white)];
+  const g = mergeGeometries(parts, false);
+  for (const q of parts) q.dispose();
+  if (!g) throw new Error('encoders: merge failed');
+  return g;
+}
+
 /** Le capuchon (le corps, son chanfrein, son dessus, son repere s'il en a un) : une geometrie fusionnee a couleurs de sommets. */
 export function encoderGeometry(mobile: boolean, E: EncoderDims = ENCODER): BufferGeometry {
+  if (IN_PLUGIN) return moogGeometry(mobile, E);
   const seg = mobile ? E.segments.mobile : E.segments.desktop;
   const mk = E.mark;
   const mark = mk ? new BoxGeometry(mk.w, mk.h, mk.d) : null;
@@ -140,6 +338,8 @@ export function encoderGeometry(mobile: boolean, E: EncoderDims = ENCODER): Buff
 
 /** La jupe d'aluminium : un disque biseaute a la base de l'encodeur. */
 export function encoderSkirtGeometry(mobile: boolean, E: EncoderDims = ENCODER): BufferGeometry {
+  // Le plugin : le maillage immobile porte le dessus du capuchon (son reflet ne tourne pas), plus de collerette
+  if (IN_PLUGIN) return moogTopGeometry(mobile, E);
   const C = E.skirt;
   const g = new CylinderGeometry(C.rTop, C.r, C.h, mobile ? E.segments.mobile + 12 : E.segments.desktop + 16);
   g.translate(0, C.h / 2, 0);
@@ -179,6 +379,10 @@ export interface EncodersInfo {
   hover: number[];
 }
 
+/** Les knobs PNG du plugin : leur hauteur au-dessus du panneau, leur rayon (une part du dedans de l'anneau). */
+export const VKNOB_Y = 0.012;
+export const VKNOB_FILL = 0.9;
+
 export class Encoders {
   /** les huit encodeurs (au telephone aussi depuis le 2026-10-19) */
   readonly mesh: InstancedMesh;
@@ -192,6 +396,14 @@ export class Encoders {
   private hoverMask = 0;
   /** les anneaux de valeur (2026-10-27, la face V.4.0 du desktop) ; null au telephone */
   readonly rings: InstancedMesh | null = null;
+  /**
+   * Les knobs Moog du plugin (2026-12-06, Mika : "Est ce que je pourrais avoir des knobs Moog comme ARP ? vraiment bonne
+   * qualite") : les PNG du MM-ARP (plugin/arp/vknob.ts, k1), couches sur le panneau a la place des potards 3D (caches une
+   * fois les PNG la), dans l'anneau de valeur. null hors du plugin.
+   */
+  readonly vk: VKnobSet | null = null;
+  /** appele quand les PNG arrivent (la scene redessine) */
+  onSwap: (() => void) | null = null;
   private ringMat: MeshBasicMaterial | null = null;
   /** la course que montre chaque anneau (NaN : pas encore peint) et la part allumee de chaque segment */
   private ringT = new Float32Array(FACE_KNOBS.length).fill(Number.NaN);
@@ -215,20 +427,43 @@ export class Encoders {
     this.mesh = new InstancedMesh(encoderGeometry(opts.mobile), this.material, n);
     this.mesh.name = 'encoders';
     this.mesh.castShadow = opts.castShadow;
-    this.mesh.receiveShadow = true;
+    // Le plugin : la prise ne recoit pas l'ombre du capuchon (elle la noircissait d'un cote : sur la photo elle est d'un gris egal)
+    this.mesh.receiveShadow = !IN_PLUGIN;
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     // La jupe : la matiere de celle du MM-VOYAGER (voyager/knobs.ts)
     this.skirtMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.28 });
     this.skirtMat.name = 'encoderSkirt';
+    // Le plugin : le maillage immobile porte l'image de la base et du capuchon (moogTexture)
+    if (IN_PLUGIN) this.skirtMat.map = moogTexture();
     this.skirts = new InstancedMesh(encoderSkirtGeometry(opts.mobile), this.skirtMat, n);
     this.skirts.name = 'encoderSkirts';
-    this.skirts.receiveShadow = true;
+    // Le plugin : le maillage immobile porte la base du potard, qui fait son ombre sur le panneau ; elle n'en recoit pas
+    // (l'ombre de la prise la noircissait toute : la sienne est peinte, moogTopGeometry)
+    this.skirts.receiveShadow = !IN_PLUGIN;
+    this.skirts.castShadow = IN_PLUGIN && opts.castShadow;
     for (let i = 0; i < n; i += 1) {
       const p = FACE_KNOBS[i];
       this.skirts.setMatrixAt(i, m4.compose(pos.set(p.x, 0, p.z), quat.identity(), scl.setScalar(p.s)));
       this.place(i);
     }
     this.skirts.instanceMatrix.needsUpdate = true;
+    if (IN_PLUGIN) {
+      const vk = new VKnobSet('k1', n);
+      for (let i = 0; i < n; i += 1) {
+        const p = FACE_KNOBS[i];
+        vk.place(i, p.x, VKNOB_Y, p.z, KNOB_RING.r0 * VKNOB_FILL);
+        vk.setAngle(i, this.angle[i]);
+      }
+      (this as { vk: VKnobSet | null }).vk = vk;
+      const swap = (): void => {
+        const on = vknobLoaded();
+        this.mesh.visible = !on;
+        this.skirts.visible = !on;
+        this.onSwap?.();
+      };
+      onVKnobLoad(swap);
+      swap();
+    }
     // Une couleur par instance (le survol, 2026-10-22) : blanche, la teinte des sommets
     for (let i = 0; i < n; i += 1) {
       this.mesh.setColorAt(i, tint.setScalar(1));
@@ -360,7 +595,8 @@ export class Encoders {
 
   /** Les maillages a poser sur le plateau. */
   objects(): Object3D[] {
-    return this.rings ? [this.mesh, this.skirts, this.rings] : [this.mesh, this.skirts];
+    const vk = this.vk ? this.vk.meshes : [];
+    return this.rings ? [this.mesh, this.skirts, this.rings, ...vk] : [this.mesh, this.skirts, ...vk];
   }
 
   private index(id: FaceKnobId): number {
@@ -373,6 +609,7 @@ export class Encoders {
     const p = FACE_KNOBS[i];
     this.mesh.setMatrixAt(i, m4.compose(pos.set(p.x, 0, p.z), quat, scl.setScalar(p.s)));
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.vk?.setAngle(i, this.angle[i]);
   }
 
   /** Course t (0 a 1) -> angle ; true s'il faut une frame. */

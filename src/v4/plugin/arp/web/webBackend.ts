@@ -22,7 +22,7 @@
  *   jamais les cles du site) ; le moteur le reprend par la regle knobsKnown de faceProgram.
  *
  * Le contexte audio : celui du site (audio/drums.ts, muet : FLAGS.mute), cree par la face au premier geste ; le worklet
- * s'y branche droit sur la sortie. Avant ce geste, les messages pour le moteur attendent, dans l'ordre.
+ * s'y branche sur la sortie par son gain de niveau (webLevel.ts). Avant ce geste, les messages pour le moteur attendent, dans l'ordre.
  * Non repris : mm_gesture (pas d'automation d'hote), mm_keys (le clavier reste a la page), mm_state (le localStorage du
  * site garde deja l'etat de la face).
  */
@@ -30,6 +30,7 @@
 import workletUrl from './arpEngine.worklet.js?url';
 import { midiFileBytes } from './midiFile';
 import { isolateStorage } from './storage';
+import { connectAtLevel } from '../../webLevel';
 
 type Fn = (o: unknown) => void;
 type Obj = Record<string, unknown>;
@@ -300,7 +301,7 @@ async function startAudio(): Promise<void> {
     }
     node.onprocessorerror = () => setStatus('error', 'The sound engine stopped.');
     node.port.onmessage = (ev: MessageEvent) => onEngine(ev.data as Obj);
-    node.connect(c.destination);
+    connectAtLevel(c, node, 'arp');
     port = node.port;
     for (const q of queue) port.postMessage(q);
     queue.length = 0;

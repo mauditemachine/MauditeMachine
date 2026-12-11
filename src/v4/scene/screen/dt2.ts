@@ -16,7 +16,8 @@
 
 import { clock } from '../../audio/clock';
 import { pattern } from '../../audio/pattern';
-import { TRACK_KEYS, tracks, trackIndex, type TrackKey } from '../../audio/tracks';
+import { TRACK_KEYS, TRACK_NAMES, TYPED_TRACKS, tracks, trackIndex, type TrackKey } from '../../audio/tracks';
+import { morph } from '../../audio/morph';
 import { sampleByKey } from '../../audio/samples';
 import { curScreen, curSlots } from '../../actions';
 import { ctlAllState } from '../../state/trk';
@@ -33,6 +34,7 @@ import { voices } from '../../state/voices';
 import { SCREEN_PAGE, SCREEN_TITLE, cellsOf, screensOf, type PageSlot } from '../../rytm/pages';
 import { slotBlock, type BlockMode } from '../../rytm/pageView';
 import { type LcdState } from '../../state/lcd';
+import { PLUGIN, PLUGIN_RYTM } from '../../theme';
 import { BLACK, cellRect, FAINT, FAINT_TEXT, FRAME, HALF, INK, METER_MS, pmutesNow } from './consts';
 import type { Screen } from './core';
 import { openMenu, screenTrack } from './menus/open';
@@ -66,6 +68,8 @@ export const DT2_INFO_EMPTY: Dt2Info = { menu: '', head: '', left: '', dots: '',
 /** Le type de son d'une piste (la colonne gauche) : SMP le sample seul (ONESHOT), SYN une machine de synthese. */
 export function trackTag(t: TrackKey | null): string {
   if (!t) return '--';
+  // Le plugin (pistes typees, des samples seulement) : le numero de la piste en tete, son type en grand (paintLeft)
+  if (TYPED_TRACKS) return `T${trackIndex(t) + 1}`;
   return tracks.of(t).mach === 'oneshot' ? 'SMP' : 'SYN';
 }
 
@@ -73,6 +77,8 @@ export function trackTag(t: TrackKey | null): string {
 export function trackSoundName(t: TrackKey | null): string {
   if (!t) return '';
   const tr = tracks.of(t);
+  // Le plugin : le nom du fichier (BD 12), plus parlant que son numero seul
+  if (TYPED_TRACKS) return tr.snd ? (tr.snd.split('/').pop() ?? '').replace(/^~/, '').replace(/\.[a-z0-9]+$/i, '').toUpperCase() : 'OFF';
   const smp = tr.snd ? sampleByKey(tr.snd)?.label ?? (tr.snd.split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '').toUpperCase() : '';
   if (tr.mach === 'oneshot') return smp || 'OFF';
   return smp && tr.p.slev > 0 && tr.p.syn <= 0 ? smp : `${tr.mach.toUpperCase()} ${tr.model.toUpperCase()}`;
@@ -225,14 +231,17 @@ function paintLeft(screen: Screen, t: TrackKey | null, tag: string): string {
   const cx = 22;
   screen.roundRect(3.5, 24.5, 37, 34, 3, null, FRAME, 0.8);
   screen.text(tag, cx, 33.5, 7, HALF, 700, 'center', 0.6);
-  const num = t ? String(trackIndex(t) + 1) : '--';
-  screen.text(num, cx, 54, 19, t ? INK : DIM_TEXT, 300, 'center');
+  // Le plugin : le type de la piste (BD ... CY2) en grand, a la largeur de la case ; sinon son numero
+  const num = t ? (TYPED_TRACKS ? (TRACK_NAMES[trackIndex(t)] ?? String(trackIndex(t) + 1)) : String(trackIndex(t) + 1)) : '--';
+  const big = num.length <= 2 ? 19 : num.length === 3 ? 14 : 11;
+  screen.text(num, cx, 54 - (19 - big) * 0.35, big, t ? INK : DIM_TEXT, 300, 'center');
   const name = screen.fitText(trackSoundName(t), 40, 6.2, 0.2, 600);
   screen.text(name, cx, 69, 6.2, HALF, 600, 'center', 0.2);
   // Le fader LEV : son echelle pointillee, sa course pleine, son repere
   const y0 = 78;
   const y1 = 172;
-  const lev = t ? tracks.param(t, 'tlev') : 0;
+  // Le plugin : le niveau du MIXER tel qu'on l'entend (le crossfader le fait bouger) ; au site, TRK LEV
+  const lev = t ? (TYPED_TRACKS ? morph.voice(t).level : tracks.param(t, 'tlev')) : 0;
   for (let y = y0; y <= y1; y += 7.8) screen.line([cx - 9, y, cx - 6, y], FAINT, 0.7);
   screen.roundRect(cx - 3, y0, 6, y1 - y0, 2, null, FRAME, 0.8);
   const top = y1 - (y1 - y0) * Math.max(0, Math.min(1, lev));
@@ -254,7 +263,10 @@ function paintGrid(screen: Screen, slots: readonly PageSlot[], inst: ReturnType<
   const sc = curScreen();
   // Les verrous (P-LOCK, le flash du pas qui joue) : ceux de la piste active, T9 a T16 compris (relecture de la V.6.0 ;
   // inst, la voix du motif, est nulle sur ces pistes)
-  const mode: BlockMode | null = lockStep === null ? null : screen.blockMode(track, lockStep, now);
+  const mode0: BlockMode | null = lockStep === null ? null : screen.blockMode(track, lockStep, now);
+  // Le plugin (2026-11-12) : en lecture, les blocs gardent leur valeur (les verrous du pas qui joue ne les font plus sauter) ;
+  // les automations se voient dans les anneaux des potards et dans les lignes d'AUTOMATION (pluginGfx.ts autoLanes)
+  const mode: BlockMode | null = PLUGIN_RYTM && mode0 && mode0.kind === 'flash' ? null : mode0;
   const echoK = rp.echo && rp.echo.page === sc && now < rp.echo.until ? rp.echo.k : -1;
   const cells = cellsOf(slots);
   const blocks = slots.map((slot, k) => slotBlock(slot, k, inst, k === echoK || k === rp.held, mode, cells[k], k === rp.hover));
@@ -264,7 +276,13 @@ function paintGrid(screen: Screen, slots: readonly PageSlot[], inst: ReturnType<
   const ik = screen.infoKnob();
   if (ik >= 0 && blocks[ik] && blocks[ik].state !== 'empty') screen.infoMarks(blocks[ik].cell, ik);
   const panel = mode && mode.kind !== 'scene' ? screen.paintLockPanel(slots, mode.step, mode.kind === 'flash' ? mode.lock : undefined) : null;
-  screen.paintGhosts(slots, panel);
+  // Le plugin (2026-11-12) : en lecture, sur une page (hors P-LOCK, hors scene armee), les automations de ses reglages
+  const lanes = PLUGIN_RYTM && clock.running && lockStep !== null && !mode && track ? screen.autoLanes(slots, track) : null;
+  // Le plugin (2026-11-09, screen/pluginGfx.ts) : hors menu et hors P-LOCK, les cases libres font un grand dessin (le sample,
+  // la chaine des effets, les pas de la piste, le swing)
+  const panelOf = lockStep !== null ? sc : openMenu()?.id === 'tempo' ? 'tempo' : null;
+  const took = lanes ? lanes.took : PLUGIN_RYTM && panelOf && !panel ? screen.pluginPanel(panelOf, slots, blocks) : null;
+  screen.paintGhosts(slots, panel, took);
   screen.info.blocks = blocks.map((b) => `${b.label}=${b.text}:${b.state}${b.lock !== 'none' ? `/${b.lock}` : ''}${b.flash ? '!' : ''}${b.quiet ? '~' : ''}`);
   screen.info.flash = blocks.filter((b) => b.flash).map((b) => b.k);
   screen.info.cells = blocks.map((b) => `${b.cell.c},${b.cell.r},${b.cell.w},${b.cell.h}`);
@@ -275,7 +293,7 @@ function paintGrid(screen: Screen, slots: readonly PageSlot[], inst: ReturnType<
   if (echo && rp.echo && rp.echo.page === sc && now < rp.echo.until) next = Math.max(1, rp.echo.until - now + 1);
   if (screen.meterLive) next = next > 0 ? Math.min(next, METER_MS) : METER_MS;
   // La lecture qui montre les verrous du pas (le flash) : la tete de lecture redessine
-  if (mode && mode.kind === 'flash' && clock.running) next = next > 0 ? Math.min(next, 60) : 60;
+  if (((mode && mode.kind === 'flash') || lanes) && clock.running) next = next > 0 ? Math.min(next, 60) : 60;
   return next;
 }
 

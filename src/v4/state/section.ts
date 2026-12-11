@@ -9,6 +9,15 @@
 
 import type { SectionId } from '../theme';
 
+/** Les sections devenues des pages a part, hors de la machine : leur adresse. */
+// PRESS aussi (2026-12-02, Mika : "faudrait avoir une page pleine page pour la presse", src/pages/press/PressPage.tsx)
+const STANDALONE: Partial<Record<SectionId, string>> = { shows: '/shows/', goodies: '/goodies/', tracks: '/tracks/', mixtapes: '/mixtapes/', press: '/presskit/' };
+
+/** Une section qui part vers une page sur cet ecran seulement (STUDIO -> le plugin entier sur ordi, state/fullPlugins.ts). */
+export function sendSectionTo(s: SectionId, page: string): void {
+  STANDALONE[s] = page;
+}
+
 let current: SectionId | null = null;
 /** changements depuis le chargement (revue) */
 let changes = 0;
@@ -17,6 +26,14 @@ const listeners = new Set<() => void>();
 export const section = {
   get: (): SectionId | null => current,
   set(s: SectionId | null): void {
+    // SHOWS est une page a part depuis le 2026-11-27 (Mika : "je trouve ca pas cool d'ouvrir cette page directement
+    // dans la page des machines") : le menu, le pad 3 et la puce y menent (src/pages/shows/ShowsPage.tsx)
+    // GOODIES aussi (2026-11-27, Mika : "je veux tout separer des machines", src/pages/goodies/GoodiesPage.tsx)
+    const page = s ? STANDALONE[s] : undefined;
+    if (page) {
+      if (typeof window !== 'undefined') window.location.assign(page);
+      return;
+    }
     if (s === current) return;
     current = s;
     changes += 1;

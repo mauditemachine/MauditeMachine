@@ -10,9 +10,26 @@
 
 import { TRACK_KEYS, normTrackKey, type TrackKey } from './tracks';
 
-export type TrigParam = 'len' | 'prob' | 'cond' | 'utime' | 'lfot' | 'rtrg' | 'rate' | 'vfad' | 'rlen';
+export type TrigParam = 'len' | 'prob' | 'cond' | 'utime' | 'lfot' | 'rtrg' | 'rate' | 'vfad' | 'rlen' | 'tlen' | VarParam;
+/**
+ * VAR, MOD 3/3 (2026-11-12, le plugin, Mika : "la sous-page de MOD... quelque chose qui fait varier le son") : chaque coup de
+ * la piste tire au sort un ecart, dans ces profondeurs (0 a 100 %) : TUNE (+/- 12 demi-tons), FREQ (+/- 3 octaves du filtre),
+ * LEV (jusqu'au silence), PAN (+/- tout), DEC (x / 4), START (jusqu'a la moitie du son) ; CHNC, la part des coups qui
+ * varient ; SEED : 0 un nouveau tirage a chaque coup, 1 a 99 le meme tirage a chaque tour du pattern (une variation qui se
+ * rejoue). Des reglages de la piste dans le pattern, comme TLEN : ni verrou, ni cible MIDI ; le moteur du plugin les joue.
+ */
+export type VarParam = 'vtun' | 'vflt' | 'vlev' | 'vpan' | 'vdec' | 'vsta' | 'vchn' | 'vsed';
+export const VAR_PARAMS: readonly VarParam[] = ['vtun', 'vflt', 'vlev', 'vpan', 'vdec', 'vsta', 'vchn', 'vsed'];
+/** Les reglages de trig d'un pas (verrouillables) : leur ordre entre dans SEQ_LOCK_IDS (audio/locks.ts) et la liste du MIDI. */
 export const TRIG_PARAMS: readonly TrigParam[] = ['len', 'prob', 'cond', 'utime', 'lfot', 'rtrg', 'rate', 'vfad', 'rlen'];
-export const isTrigParam = (v: unknown): v is TrigParam => typeof v === 'string' && (TRIG_PARAMS as readonly string[]).includes(v);
+/**
+ * tlen (2026-11-08, le plugin, Mika : "lance la longueur par piste") : la longueur de la piste, 0 (PTN) = celle du pattern,
+ * 1 a 64 pas = la sienne (la polymetrie de la Digitakt II, PER TRACK). Un reglage de la piste dans le pattern, jamais d'un pas :
+ * hors de TRIG_PARAMS (ni verrou, ni cible MIDI, aucun indice ne bouge), garde avec les autres reglages de trig du pattern ;
+ * le sequenceur du site l'ignore, le moteur du plugin le joue.
+ */
+export const TRIG_ROW_PARAMS: readonly TrigParam[] = [...TRIG_PARAMS, 'tlen', ...VAR_PARAMS];
+export const isTrigParam = (v: unknown): v is TrigParam => typeof v === 'string' && (TRIG_ROW_PARAMS as readonly string[]).includes(v);
 
 /** Les longueurs de LEN et RLEN, en pas (une double croche) ; le dernier cran : INF (rien ne coupe). */
 export const LEN_STEPS: readonly (number | null)[] = [0.0625, 0.125, 0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 16, null];
@@ -55,8 +72,29 @@ function buildConds(): readonly Cond[] {
 export const CONDS: readonly Cond[] = buildConds();
 export const COND_MAX = CONDS.length - 1;
 
+/**
+ * La COND simple du plugin MM-RYTM (2026-12-06, Mika : "on doit juste avoir des trucs pour 1:2 1:4 etc.. pas forcement des
+ * trucs complexes") : le potard COND du plugin ne passe que par ces crans (NONE puis les rapports les plus joues) ; les index
+ * restent ceux de CONDS (les patterns et les presets ne changent pas).
+ */
+export const COND_SIMPLE_LABELS: readonly string[] = ['NONE', '1:2', '2:2', '1:3', '2:3', '3:3', '1:4', '2:4', '3:4', '4:4', '1:8'];
+export const COND_SIMPLE: readonly number[] = COND_SIMPLE_LABELS.map((l) => Math.max(0, CONDS.findIndex((c) => c.label === l)));
+/** Le cran simple suivant dans le sens du geste (de cur vers want) ; une valeur hors de la liste repart du cran le plus proche. */
+export function condSnap(cur: number, want: number): number {
+  const w = Math.round(want);
+  if (COND_SIMPLE.includes(w)) return w;
+  if (w === cur) return w;
+  const dir = w > cur ? 1 : -1;
+  let pos = COND_SIMPLE.indexOf(cur);
+  if (pos < 0) {
+    pos = 0;
+    for (let i = 0; i < COND_SIMPLE.length; i += 1) if (COND_SIMPLE[i] <= cur) pos = i;
+  }
+  return COND_SIMPLE[Math.max(0, Math.min(COND_SIMPLE.length - 1, pos + dir))];
+}
+
 /** Le depart de chaque reglage : LEN INF, PROB 100 %, COND NONE, uTIME 0, LFO.T ON, RTRG OFF, RATE 1/16, VFAD 0, RLEN 1 pas. */
-export const TRIG_DEF: Readonly<Record<TrigParam, number>> = { len: 12, prob: 100, cond: 0, utime: 0, lfot: 1, rtrg: 0, rate: 9, vfad: 0, rlen: 4 };
+export const TRIG_DEF: Readonly<Record<TrigParam, number>> = { len: 12, prob: 100, cond: 0, utime: 0, lfot: 1, rtrg: 0, rate: 9, vfad: 0, rlen: 4, tlen: 0, vtun: 0, vflt: 0, vlev: 0, vpan: 0, vdec: 0, vsta: 0, vchn: 100, vsed: 0 };
 /** La course de chaque reglage (son plus petit et son plus grand cran). */
 export const TRIG_RANGE: Readonly<Record<TrigParam, readonly [number, number]>> = {
   len: [0, LEN_STEPS.length - 1],
@@ -68,6 +106,15 @@ export const TRIG_RANGE: Readonly<Record<TrigParam, readonly [number, number]>> 
   rate: [0, RATE_DENS.length - 1],
   vfad: [VFAD_MIN, VFAD_MAX],
   rlen: [0, LEN_STEPS.length - 1],
+  tlen: [0, 64],
+  vtun: [0, 100],
+  vflt: [0, 100],
+  vlev: [0, 100],
+  vpan: [0, 100],
+  vdec: [0, 100],
+  vsta: [0, 100],
+  vchn: [0, 100],
+  vsed: [0, 99],
 };
 
 /** Une valeur posee sur son cran et bornee ; NaN : le depart. */
@@ -103,7 +150,7 @@ export function cleanTrigs(raw: unknown): TrigSet | null {
     const r = row as Record<string, unknown>;
     const o: TrigRow = {};
     let n = 0;
-    for (const p of TRIG_PARAMS) {
+    for (const p of TRIG_ROW_PARAMS) {
       const v = r[p];
       if (typeof v !== 'number' || !Number.isFinite(v)) continue;
       const c = clampTrig(p, v);
@@ -133,7 +180,7 @@ export function withTrig(t: Readonly<TrigSet>, inst: TrackKey, p: TrigParam, v: 
 
 /** Deux jeux egaux (le miroir des patterns n'ecrit pas pour rien). */
 export function sameTrigs(a: Readonly<TrigSet> | null | undefined, b: Readonly<TrigSet> | null | undefined): boolean {
-  const body = (x: Readonly<TrigSet> | null | undefined): string => JSON.stringify(INSTS.map((i) => (x?.[i] ? TRIG_PARAMS.map((p) => x[i]?.[p] ?? null) : null)));
+  const body = (x: Readonly<TrigSet> | null | undefined): string => JSON.stringify(INSTS.map((i) => (x?.[i] ? TRIG_ROW_PARAMS.map((p) => x[i]?.[p] ?? null) : null)));
   return body(a) === body(b);
 }
 export const anyTrigs = (t: Readonly<TrigSet> | null | undefined): boolean => !!t && INSTS.some((i) => !!t[i] && Object.keys(t[i] as object).length > 0);
@@ -234,6 +281,24 @@ export function trigText(p: TrigParam, v: number): string {
       return c ? 'ON' : 'OFF';
     case 'rate':
       return RATE_LABELS[c];
+    case 'tlen':
+      return c === 0 ? 'PTN' : String(c);
+    // VAR : la profondeur dans l'unite du reglage, OFF a 0
+    case 'vtun':
+      return c === 0 ? 'OFF' : `±${((c * 12) / 100).toFixed(1)}`;
+    case 'vflt':
+      return c === 0 ? 'OFF' : `±${((c * 3) / 100).toFixed(1)}`;
+    case 'vlev':
+      return c === 0 ? 'OFF' : `-${c}%`;
+    case 'vpan':
+    case 'vdec':
+      return c === 0 ? 'OFF' : `±${c}`;
+    case 'vsta':
+      return c === 0 ? 'OFF' : `${Math.round(c / 2)}%`;
+    case 'vchn':
+      return `${c}%`;
+    case 'vsed':
+      return c === 0 ? 'FREE' : String(c);
     default:
       return c > 0 ? `+${c}` : String(c);
   }
@@ -268,6 +333,24 @@ export function trigUnit(p: TrigParam, v: number, stepMs: number): string {
     }
     case 'lfot':
       return c ? 'RESTARTS' : 'LFO FREE';
+    case 'tlen':
+      return c === 0 ? 'PATTERN' : c === 1 ? '1 STEP' : `${c} STEPS`;
+    case 'vtun':
+      return 'SEMITONES';
+    case 'vflt':
+      return 'OCTAVES';
+    case 'vlev':
+      return 'LEVEL';
+    case 'vpan':
+      return 'PAN';
+    case 'vdec':
+      return 'DECAY';
+    case 'vsta':
+      return 'START';
+    case 'vchn':
+      return c >= 100 ? 'EVERY HIT' : c <= 0 ? 'NO HIT' : 'OF HITS';
+    case 'vsed':
+      return c === 0 ? 'EACH HIT' : 'EACH LOOP';
     case 'rtrg':
       return c ? 'REPEATS' : 'ONE HIT';
     case 'rate': {

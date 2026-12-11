@@ -1,0 +1,145 @@
+name: Plugin MM-DECKS
+# 2026-11-28 (Mika : "fais [MM-DECKS] en vst plat avec exactement le meme design que je peux importer directement dans
+# ableton et y glisser deposer des tracks pour que je puisse les mixer") : plugin/mm-decks, face JUCE native (pas de
+# WebView, rien a construire avec npm). 1) le banc sur Linux (tempo, tonalite, son, effets, SYNC, etat, capture de la
+# face) ; 2) le VST3 macOS universel signe ad hoc ; 3) le VST3 Windows x64. Release fixe mm-decks-latest.
+on:
+  push:
+    paths:
+      - 'plugin/mm-decks/**'
+      - '.github/workflows/plugin-decks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugin-decks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Banc (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependances de JUCE (Linux)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxcomposite-dev libasound2-dev libfreetype-dev libfontconfig1-dev xvfb
+      - name: Construire le banc
+        run: |
+          cmake -S plugin/mm-decks -B build-test -DMM_FACE_TEST=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-test -j 4 --target mmdecks_face_test
+      - name: Tempo, tonalite, son, effets, boucles, SYNC, etat, face
+        run: xvfb-run -a ./build-test/mmdecks_face_test_artefacts/Release/mmdecks_face_test out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DECKS-face
+          path: out/*.png
+          retention-days: 14
+
+  mac:
+    name: Plugin macOS (VST3)
+    runs-on: macos-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - uses: actions/checkout@v4
+      - name: ccache
+        run: brew install ccache
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-decks-mac-${{ github.sha }}
+          restore-keys: ccache-decks-mac-
+      - name: Configurer (universel arm64 + x86_64)
+        run: cmake -S plugin/mm-decks -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Construire
+        run: cmake --build build --config Release -j 4 --target MM_DECKS_VST3
+      - name: Signer ad hoc et empaqueter
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-DECKS
+          B=build/MM_DECKS_artefacts/Release/VST3/MM-DECKS.vst3
+          codesign --force --deep --sign - "$B"
+          codesign --verify --deep --strict "$B"
+          ditto "$B" pkg/MM-DECKS/MM-DECKS.vst3
+          cp plugin/mm-decks/INSTALL.md plugin/mm-decks/update.sh pkg/MM-DECKS/
+          printf 'commit %s, branche %s, %s\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-DECKS/BUILD.txt
+          ditto -c -k --keepParent pkg/MM-DECKS MM-DECKS-macOS.zip
+          unzip -l MM-DECKS-macOS.zip | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DECKS-macOS
+          path: MM-DECKS-macOS.zip
+          retention-days: 30
+
+  windows:
+    name: Plugin Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer (x64)
+        shell: bash
+        run: cmake -S plugin/mm-decks -B build -A x64
+      - name: Construire
+        shell: bash
+        run: cmake --build build --config Release -j 4 --target MM_DECKS_VST3
+      - name: Dependances de la DLL (aucun runtime MSVC)
+        shell: pwsh
+        run: |
+          $dll = 'build/MM_DECKS_artefacts/Release/VST3/MM-DECKS.vst3/Contents/x86_64-win/MM-DECKS.vst3'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $deps = & $dumpbin.FullName /DEPENDENTS $dll
+          $deps
+          if ($deps -match 'MSVCP|VCRUNTIME') { throw 'Le plugin depend encore du runtime MSVC' }
+      - name: Empaqueter
+        shell: bash
+        run: |
+          rm -rf pkg && mkdir -p pkg/MM-DECKS
+          cp -R build/MM_DECKS_artefacts/Release/VST3/MM-DECKS.vst3 pkg/MM-DECKS/MM-DECKS.vst3
+          printf 'commit %s, branche %s, %s, Windows x64\n' "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$(date -u '+%Y-%m-%d %H:%M UTC')" > pkg/MM-DECKS/BUILD.txt
+          (cd pkg && 7z a -tzip ../MM-DECKS-Windows.zip MM-DECKS > /dev/null)
+          7z l MM-DECKS-Windows.zip | tail -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MM-DECKS-Windows
+          path: MM-DECKS-Windows.zip
+          retention-days: 30
+
+  publish:
+    name: Publier (release mm-decks-latest)
+    needs: [test, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-DECKS-macOS
+      - name: Publier le dernier build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view mm-decks-latest >/dev/null 2>&1; then
+            gh release create mm-decks-latest --prerelease --target "$GITHUB_SHA" --title "MM-DECKS (dernier build)" --notes "Le VST3 du dernier build."
+          fi
+          gh release upload mm-decks-latest MM-DECKS-macOS.zip plugin/mm-decks/update.sh --clobber
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mm-decks-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit mm-decks-latest --notes "MM-DECKS, le VST3 macOS (universel, signe ad hoc) et Windows x64 du commit ${GITHUB_SHA::7}, branche ${GITHUB_REF_NAME}. Pour l'installer sur Mac, dans le Terminal : curl -fsSL https://github.com/${GH_REPO}/releases/download/mm-decks-latest/update.sh | bash"
+
+  publish-windows:
+    name: Publier Windows (release mm-decks-latest)
+    needs: [publish, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MM-DECKS-Windows
+      - name: Le zip Windows dans mm-decks-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload mm-decks-latest MM-DECKS-Windows.zip --clobber

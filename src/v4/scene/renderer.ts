@@ -147,19 +147,23 @@ import {
   DT_FACE,
   DT_HEX,
   DT2_FACE,
-  PLUGIN,
+  PLUGIN, PLUGIN_RYTM,
   PLUGIN_ARP,
   PLUGIN_FACE,
+  PLUGIN_PCB_SCREEN,
+  PLUGIN_VIEW,
 } from '../theme';
 import { Encoders } from './encoders';
 import { KeyLabelAtlas } from './keyLabels';
 import { RytmPageKeys } from './rytmPageKeys';
 import { RytmFaceKeys } from './rytmFaceKeys';
 import { SideKnobs } from './sideKnobs';
-import { dialEdit, dialRange, knobBlock, type DialId } from '../actions';
+import { autoRingPlan, dialEdit, dialRange, knobBlock, performPads, trackKeySpan, trackStepNow, type AutoRing, type DialId } from '../actions';
+import { PERF_PADS, perform, type PerfKind } from '../state/perform';
 import { faceKnobs, type FaceKnobChange, type KnobTone } from '../rytm/faceKnobs';
 import { faceTouch } from '../state/ctl';
 import { activeTrack, trk } from '../state/trk';
+import { muteHold } from '../state/muteHold';
 import { func } from '../state/func';
 import { dtFace } from '../state/dtFace';
 import { sceneCtl } from '../state/sceneCtl';
@@ -440,6 +444,28 @@ function wedgeOccluder(): { planes: number[]; corners: number[] } {
     for (const z of [-hz, hz]) corners.push(x, 0, z, x, chassisTopY(z), z);
   }
   return { planes, corners };
+}
+
+/**
+ * Les pads de PERFORM sur les 16 pas (le plugin, 2026-11-12, state/perform.ts) : chaque pad luit faiblement dans la teinte de
+ * sa famille (CUT violet, REPEAT blanc, LOW CUT orange, DELAY et REVERB bleus, HELL rouge, TAPE jaune), plein quand il est
+ * tenu ou garde.
+ */
+const PERF_TONE: Readonly<Record<PerfKind, { tone: TrkLed['tone']; hex: keyof typeof DT_HEX }>> = {
+  cut: { tone: 'dmagenta', hex: 'magenta' },
+  repeat: { tone: 'dwhite', hex: 'white' },
+  lowcut: { tone: 'dorange', hex: 'orange' },
+  throwD: { tone: 'dblue', hex: 'blue' },
+  throwR: { tone: 'dblue', hex: 'blue' },
+  // HELL THROW (2026-11-13) : rouge, comme l'enfer
+  throwH: { tone: 'dred', hex: 'red' },
+  tape: { tone: 'dyellow', hex: 'yellow' },
+};
+function perfLeds(): TrkLed[] {
+  return PERF_PADS.map((p, i) => {
+    const t = PERF_TONE[p.kind];
+    return { color: DT_HEX[t.hex], level: perform.isOn(i) ? 1 : 0.09, bar: null, inst: null, tone: t.tone };
+  });
 }
 
 export class Stage {
@@ -839,6 +865,9 @@ export class Stage {
     this.pageKeys = PORTRAIT || PAD_FACE ? new RytmPageKeys({ mobile, atlas: this.keyAtlas }) : null;
     // La face DT2 (V.6.0, ?face=dt2, cahier 2.2) : MAIN VOLUME et LEVEL/DATA dans la colonne gauche
     this.sideKnobs = DT2_FACE ? new SideKnobs({ mobile, castShadow: !mobile }) : null;
+    // Les knobs PNG du plugin : la scene redessine quand ils arrivent
+    this.encoders.onSwap = () => this.invalidate();
+    if (this.sideKnobs) this.sideKnobs.onSwap = () => this.invalidate();
     // MASTER et TEMPO sont dans l'ecran depuis le 2026-10-19 (scene/screen.ts) ; les huit encodeurs au telephone aussi
     plateau.add(
       ...(this.pads ? [this.pads.mesh, this.pads.halos, ...(this.pads.labels ? [this.pads.labels.mesh] : [])] : []),
@@ -863,10 +892,13 @@ export class Stage {
     // PCB : la carte et ses composants, dans le chassis. Plus de puces de pages
     // (2026-10-04, Mika : "a la place des liens de mauditemachine qui sont deja dans
     // le header") : la plaque des TWEAKS du kit, qui pousse avec les composants
-    this.pcb = new Pcb(mobile, aniso, { chips: false, clear: rytmTweakClear() });
+    // Le plugin (2026-11-11) : la zone de l'ecran d'OPEN (PLUGIN_PCB_SCREEN) a la place des TWEAKS, qui n'y sont pas (des
+    // pistes de samples seulement)
+    this.pcb = new Pcb(mobile, aniso, { chips: false, clear: PLUGIN_RYTM ? { ...PLUGIN_PCB_SCREEN } : rytmTweakClear() });
     this.machine.pcb.add(this.pcb.board, this.pcb.parts);
     this.rytmTweaks = new RytmTweaks({ mobile, anisotropy: aniso });
-    this.pcb.parts.add(this.rytmTweaks.group);
+    if (PLUGIN_RYTM) this.rytmTweaks.group.visible = false;
+    else this.pcb.parts.add(this.rytmTweaks.group);
     this.explode = new Explode({ plateau, pcb: this.machine.pcb, parts: this.pcb.parts }, (open) => explodeState.settle(open));
     // Une seule boite relue a chaque frame par le picking (aucune allocation)
     const sizeBox = { w: 1, h: 1 };
@@ -890,7 +922,7 @@ export class Stage {
     this.chipDefs = this.pcb.hotspots(this.machine.pcb);
     this.hit.add(this.chipDefs);
     // Les TWEAKS juste apres OPEN qui les decouvre
-    this.tweakDefs = this.rytmTweaks.hotspots();
+    this.tweakDefs = PLUGIN_RYTM ? [] : this.rytmTweaks.hotspots();
     this.hit.add(this.tweakDefs);
     // MASTER, TEMPO, puis les potards de page A a H et les touches de page (2026-10-08)
     const encDefs = [...FACE_KNOBS.map((e) => this.encoders.hotspot(e.id, plateau)), ...(this.pageKeys?.hotspots(plateau) ?? [])];
@@ -1143,8 +1175,9 @@ export class Stage {
       (now) => this.tweens.update(now),
       (now) => (this.paintTweens.update(now) ? 'paint' : false),
       this.stepExplode,
-      hidden(rytmRoot, (now) => this.pads?.update(now) ?? false),
-      hidden(rytmRoot, this.pollPlayhead),
+    hidden(rytmRoot, (now) => this.pads?.update(now) ?? false),
+    hidden(rytmRoot, this.pollPlayhead),
+    this.stepAutoRings,
       this.stepBreathe,
       hidden(rytmRoot, this.stepLockBlink),
       hidden(rytmRoot, this.modeBlink),
@@ -1274,7 +1307,7 @@ export class Stage {
     // TRK (2026-10-27, la phase 2) : sa touche allumee tant qu'elle est engagee, les pas 1 a 8 allumes (une seule couleur, V.4.2)
     if (this.faceKeys) {
       // V.5.0 (2026-10-29, la face facon Digitakt) : FUNC, REC et le mode MUTE (FUNC + TRK) suivent leurs stores
-      const offTrk = [trk.subscribe(this.syncTrk), func.subscribe(this.syncFunc), dtFace.subscribe(this.syncDt), pattern.subscribe(this.syncTrk), ...(DT2_FACE ? [activeTrack.subscribe(this.syncPattern)] : [])];
+      const offTrk = [trk.subscribe(this.syncTrk), func.subscribe(this.syncFunc), dtFace.subscribe(this.syncDt), pattern.subscribe(this.syncTrk), ...(DT2_FACE ? [activeTrack.subscribe(this.syncPattern)] : []), ...(PLUGIN_RYTM ? [muteHold.subscribe(this.syncTrk), perform.subscribe(this.syncTrk)] : [])];
       this.unsubTrk = () => offTrk.forEach((o) => o());
       this.syncTrk();
       this.syncFunc();
@@ -1624,6 +1657,19 @@ export class Stage {
     return sc.seek((px - b.x0) / (b.x1 - b.x0));
   }
 
+  /**
+   * Le point de l'ecran sous la souris (le plugin, 2026-11-09 : la vue penchee fait de l'ecran un trapeze, la boite de
+   * screenRect ne suffit plus) : u de gauche a droite, v de haut en bas (0 a 1, la texture de l'ecran) ; null hors de l'ecran.
+   */
+  screenUV(clientX: number, clientY: number): { u: number; v: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = this.raycaster.intersectObject(this.screen.mesh, false)[0];
+    if (!hit || !hit.uv) return null;
+    return { u: hit.uv.x, v: 1 - hit.uv.y };
+  }
+
   /** Alias du contrat debug (spec 14.1). */
   requestRender(): void {
     this.invalidate();
@@ -1787,17 +1833,20 @@ export class Stage {
     const inset = Math.min(this.height * 0.7, Math.max(insetPx, rest ? IOS_BAR_LIFT.bottom : 0));
     const head = Math.min(this.height * 0.2, Math.max(headPx, rest ? IOS_BAR_LIFT.top : 0));
     const free = Math.max(1, this.height - inset - head);
-    const hwBase = Math.max(F.hw0, (F.h / (PLUGIN ? 1 : FIT_H) / 2) * (W / free));
+    const hwBase = Math.max(F.hw0, (F.h / (PLUGIN ? 1 : FIT_H) / 2) * (W / free)) * (PLUGIN_RYTM ? PLUGIN_VIEW.fit : 1);
     if (PLUGIN_ARP) this.faceDpu = (W / (2 * hwBase)) * this.renderer.getPixelRatio();
     const e = this.explodeFrame();
     // Ouvert (desktop, 2026-10-05) : l'interieur (la plaque et sa carte) remplit la vue ; sinon la pile entiere
     const inner = F.openW > 0;
     // Le plugin MM-ARP (2026-11-09) : la carte seule, au plus pres, au-dessus du panneau du capot (voyager/theme.ts VOY_PLUGIN_OPEN)
+    // Le plugin MM-RYTM (2026-11-11) : la carte seule, vue de dessus, bord a bord (sa largeur ou sa profondeur, la plus juste)
     const hwOpen = !inner
       ? Math.max(hwBase, F.fitHalfH * aspect)
       : PLUGIN_ARP
         ? Math.max(VOY_PLUGIN_OPEN.w / 2, (VOY_PLUGIN_OPEN.h / 2) * (W / free))
-        : Math.max(F.openW / 2 / OPEN_VIEW.fill, (OPEN_VIEW.h / FIT_H / 2) * (W / free));
+        : PLUGIN_RYTM
+          ? Math.max(F.openW / 2 / OPEN_VIEW.fill, ((PCB.d / OPEN_VIEW.fill) / 2) * (W / free))
+          : Math.max(F.openW / 2 / OPEN_VIEW.fill, (OPEN_VIEW.h / FIT_H / 2) * (W / free));
     let hw = hwBase + (hwOpen - hwBase) * e;
     const t = this.layoutMobile ? 0 : this.secT;
     // Decalage du centre de la machine vers la gauche, en px (cadrage de section)
@@ -1827,8 +1876,10 @@ export class Stage {
     // Distance : la demi-hauteur hh tient dans le champ vertical, au pivot
     const D = hh / Math.tan((ORBIT.fovDeg * Math.PI) / 360);
     // Le pivot monte avec la pile eclatee : la camera suit
-    const ty = F.ty + ((inner ? F.openY : F.explodeTy) - F.ty) * e;
-    const tz = inner ? F.openZ * e : 0;
+    // Le plugin (2026-11-09, la vue penchee) : le pivot avance de PLUGIN_VIEW.dz le long du panneau
+    const pdz = PLUGIN_RYTM && !inner ? PLUGIN_VIEW.dz : 0;
+    const ty = F.ty + ((inner ? F.openY : F.explodeTy) - F.ty) * e - pdz * Math.tan(TILT);
+    const tz = (inner ? F.openZ * e : 0) + pdz;
     if (this.orbit.target.y !== ty || this.orbit.target.z !== tz || this.orbit.distance !== D || this.orbit.target.x !== F.cx) {
       this.orbit.target.x = F.cx;
       this.orbit.target.y = ty;
@@ -3338,6 +3389,99 @@ export class Stage {
 
   private ringArg: { t: number; bipolar: boolean; tone: KnobTone; band: readonly [number, number] | null } = { t: 0, bipolar: false, tone: 'off', band: null };
 
+  /**
+   * Le plugin : la touche sous la tete de lecture pour la piste active, son pas a elle (TLEN : rel modulo sa longueur), sur
+   * la page affichee ; -1 a l'arret ou hors de la page.
+   */
+  private keyHead(): number {
+    const at = activeTrack.get();
+    const x = extHead.get();
+    if (!x) return -1;
+    const g = at ? trackStepNow(at) : x.step;
+    const k = g - pattern.editPage() * 16;
+    return g >= 0 && k >= 0 && k < 16 ? k : -1;
+  }
+
+  /* Les anneaux suivent l'automation en lecture (le plugin, 2026-11-12) */
+  private autoKeep: AutoRing[] = Array.from({ length: 8 }, () => ({ c0: 0, c1: 0 }));
+  private autoPlan: (AutoRing | null)[] = Array.from({ length: 8 }, () => null);
+  private autoOn: boolean[] = Array.from({ length: 8 }, () => false);
+  private autoArg: { t: number; bipolar: boolean; tone: KnobTone; band: readonly [number, number] | null } = { t: 0, bipolar: false, tone: 'off', band: null };
+  private autoSeq = -1;
+  private autoVer = -1;
+  private autoLocks: unknown = null;
+  private autoAny = false;
+  /** l'heure du pas sous la tete (son arrivee ici) et la duree d'un pas, lissee sur les derniers pas */
+  private autoT0 = 0;
+  private autoDur = 125;
+
+  /**
+   * Mika (2026-11-12) : "ce sont les petits carres autour des knobs qui doivent bouger au rythme de ce que nous avons bouge
+   * avec l'enregistrement". En lecture, l'anneau de chaque potard de la page montre ce que l'automation de la piste active
+   * joue au pas sous la tete (actions/autoRing.ts) ; entre deux pas d'un geste enregistre il va de l'un a l'autre, comme le
+   * son. Le capuchon reste sur la valeur de base. Jamais sous la main (un potard tenu ou tourne a l'instant), ni en P-LOCK
+   * (l'anneau montre le pas tenu), ni scene armee. Le plan se refait a chaque pas ; chaque image ne fait qu'interpoler.
+   */
+  private stepAutoRings = (now: number): 'paint' | 'poll' | false => {
+    if (!PLUGIN_RYTM) return false;
+    const e = this.encoders;
+    const head = extHead.get();
+    const views = faceKnobs.get();
+    const ra = this.autoArg;
+    let painted = false;
+    const base = (k: number): void => {
+      if (!this.autoOn[k]) return;
+      this.autoOn[k] = false;
+      const v = views[k];
+      ra.t = v.state === 'live' ? v.pos : 0;
+      ra.bipolar = v.bipolar;
+      ra.tone = v.tone;
+      ra.band = v.state === 'live' ? v.band : null;
+      if (e.setRing(k, ra)) painted = true;
+    };
+    if (!head || rytmLock.active() || sceneCtl.get().armed) {
+      for (let k = 0; k < 8; k += 1) base(k);
+      this.autoSeq = -1;
+      this.autoAny = false;
+      return painted ? 'paint' : false;
+    }
+    // Un nouveau pas : son heure, la duree du pas d'avant (la tete arrive 30 fois par seconde : lissee), le plan
+    if (head.seq !== this.autoSeq) {
+      if (this.autoSeq >= 0 && head.seq === this.autoSeq + 1) {
+        const d = now - this.autoT0;
+        if (d > 20 && d < 2000) this.autoDur += (d - this.autoDur) * 0.35;
+      }
+      // Le premier pas : la duree d'un pas au tempo du motif (celui de l'hote, s'il differe, la corrige en quelques pas)
+      else if (this.autoSeq < 0) this.autoDur = 15000 / Math.max(30, pattern.get().bpm);
+      this.autoSeq = head.seq;
+      this.autoT0 = now;
+      this.autoVer = -1;
+    }
+    const locks = pattern.get().locks;
+    const ver = faceKnobs.version();
+    if (ver !== this.autoVer || locks !== this.autoLocks) {
+      this.autoVer = ver;
+      this.autoLocks = locks;
+      this.autoAny = autoRingPlan(this.autoPlan, this.autoKeep);
+    }
+    const frac = Math.max(0, Math.min(1, (now - this.autoT0) / Math.max(20, this.autoDur)));
+    for (let k = 0; k < 8; k += 1) {
+      const p = this.autoPlan[k];
+      const v = views[k];
+      if (!p || v.state !== 'live' || faceTouch.held(k) || faceTouch.recent(k, 350, now)) {
+        base(k);
+        continue;
+      }
+      this.autoOn[k] = true;
+      ra.t = p.c0 + (p.c1 - p.c0) * frac;
+      ra.bipolar = v.bipolar;
+      ra.tone = v.tone;
+      ra.band = null;
+      if (e.setRing(k, ra)) painted = true;
+    }
+    return painted ? 'paint' : this.autoAny ? 'poll' : false;
+  };
+
   /** Les capuchons des potards en route (le moteur d'une page, d'une voix, du P-LOCK ou d'une scene) : les tests. */
   get knobMotors(): number {
     return this.motors;
@@ -3482,9 +3626,13 @@ export class Stage {
     const p = pattern.get();
     const step = ed ? -1 : rytmLock.get().step;
     const blink = step >= 0 && Math.floor(now / Stage.LOCK_BLINK_MS) % 2 === 0;
-    const a = this.seq.setLocks(ed ? 0 : lockMask(p.locks, p.instrument), step, blink);
+    // Le plugin (2026-11-11) : la piste choisie, 9 a 16 comprises : ses verrous et ses lock trigs se voient sur les pas comme
+    // ceux des pistes 1 a 8 (une automation de LIVE REC sur BD2 ne laissait aucune trace) ; une rangee absente : vide
+    const who = PLUGIN_RYTM ? activeTrack.get() : p.instrument;
+    const row = who ? (p.steps[who] ?? (PLUGIN_RYTM ? '0000000000000000' : undefined)) : undefined;
+    const a = this.seq.setLocks(ed ? 0 : lockMask(p.locks, who), step, blink);
     // Les lock trigs en jaune et le point des conditions (V.5.1, au desktop ; le telephone n'en montre rien)
-    const m = DT_FACE && !ed ? trigMarks(p.instrument ? p.steps[p.instrument] : undefined, p.locks, p.trigs, p.instrument) : NO_MARKS;
+    const m = DT_FACE && !ed ? trigMarks(row, p.locks, p.trigs, who as Parameters<typeof trigMarks>[3]) : NO_MARKS;
     const b = this.seq.setTrigMarks(m.ltrg, m.cond);
     return a || b;
   }
@@ -3511,6 +3659,13 @@ export class Stage {
     let lit = this.pads?.setSelected(p.instrument) ?? false;
     // La face DT2 (V.6.0, lane B4) : les TRIG montrent la piste active (1 a 16)
     if (this.seq.setPattern(p.steps, DT2_FACE ? activeTrack.get() : p.instrument)) lit = true;
+    // Le plugin (2026-11-12) : les touches que la piste active joue (sa longueur TLEN, celle du pattern) ; la tete aussi
+    if (PLUGIN_RYTM) {
+      const at = activeTrack.get();
+      const [lo, hi] = at ? trackKeySpan(at) : [0, 16];
+      if (this.seq.setSpan(lo, hi)) lit = true;
+      if (this.seq.setPlayhead(this.keyHead())) lit = true;
+    }
     // Les verrous suivent le motif et la voix choisie (2026-10-08)
     if (this.lockLeds(performance.now())) lit = true;
     if (this.syncVoiceKeys()) lit = true;
@@ -3565,13 +3720,21 @@ export class Stage {
     const sv = dtFace.solo();
     if (fk.setMuteMode(mv !== 'off')) changed = true;
     if (fk.setSoloMode(sv || voices.soloAll().length > 0)) changed = true;
-    if (m !== 'off' || mv !== 'off' || sv || this.trkShown) {
+    // PERFORM (le plugin, 2026-11-12) : les 16 pas sont des pads ; leurs legendes disent leur fonction
+    const perf = PLUGIN_RYTM && performPads();
+    if (this.seq.setPerformLabels(perf)) changed = true;
+    if (m !== 'off' || mv !== 'off' || sv || this.trkShown || perf) {
       const v = voices.get();
       const pm = pattern.get().pmutes;
       let view: TrkLed[] | null = null;
+      if (perf) view = perfLeds();
       // La face DT2 (V.6.0, lane B4) : les 16 pistes sur les 16 TRIG, la piste active (1 a 16)
-      if (sv) view = DT2_FACE ? soloLeds(voices.soloAll(), DT_HEX, true) : soloLeds(v.solo, DT_HEX);
-      else if (mv !== 'off') view = DT2_FACE ? muteLeds(mv, voices.mutedAll(), pm, voices.soloAll(), DT_HEX, true) : muteLeds(mv, v.muted, pm, v.solo, DT_HEX);
+      else if (sv) view = DT2_FACE ? soloLeds(voices.soloAll(), DT_HEX, true) : soloLeds(v.solo, DT_HEX);
+      else if (mv !== 'off') {
+        view = DT2_FACE ? muteLeds(mv, voices.mutedAll(), pm, voices.soloAll(), DT_HEX, true) : muteLeds(mv, v.muted, pm, v.solo, DT_HEX);
+        // Le plugin (2026-11-11) : une piste tenue par Maj (state/muteHold.ts) a son pas en violet, plein
+        if (PLUGIN_RYTM && muteHold.size() > 0) view = view.map((l) => (l.inst && muteHold.has(l.inst) ? { ...l, color: DT_HEX.magenta, level: 1, tone: 'dmagenta' as const } : l));
+      }
       else if (m !== 'off' && DT2_FACE) view = trkLeds(activeTrack.get(), voices.mutedAll(), voices.soloAll(), KEY_LIT_LIGHT.tint ? TRK_LIT_LIGHT : TRK_LIT, DT_HEX, pm, true);
       else if (m !== 'off') view = trkLeds(pattern.get().instrument, v.muted, v.solo, KEY_LIT_LIGHT.tint ? TRK_LIT_LIGHT : TRK_LIT, DT_FACE ? DT_HEX : undefined, pm);
       this.trkShown = view !== null;
@@ -3596,7 +3759,8 @@ export class Stage {
     if (fk.setSceneLeds(hasKeys(s.a), hasKeys(s.b), sceneCtl.x())) changed = true;
     // Le capuchon du crossfader (P2-20) : a x ; il projette une ombre, refaite une fois a la fin du geste (onGesture)
     const cap = fk.setXfade(sceneCtl.x());
-    if (cap && !sceneCtl.moving()) this.invalidate();
+    // Le plugin (2026-11-11, Mika : "quand je bouge le crossfader l'ombre ne suit pas directement") : l'ombre a chaque pas du geste
+    if (cap && (PLUGIN_RYTM || !sceneCtl.moving())) this.invalidate();
     else if (changed || cap) this.repaint();
     if (a.how === 'latched') this.kick();
   };
@@ -3698,13 +3862,15 @@ export class Stage {
       if (xSeq === this.headSeq) return x ? 'poll' : false;
       this.headSeq = xSeq;
       const xStep = x ? x.step : -1;
-      this.seq.setPlayhead(xStep);
+      // Le plugin (2026-11-12) : sur les touches, le pas que joue la piste active (TLEN : elle boucle sur sa longueur)
+      this.seq.setPlayhead(PLUGIN_RYTM ? this.keyHead() : xStep);
       playhead.set(xStep);
       if (x && x.mask !== 0) {
         for (let k = 0; k < INSTRUMENTS.length; k += 1) {
           if (x.mask & (1 << k)) this.pads?.flash(INSTRUMENTS[k], PAD_FX.seqFlashMs, now);
         }
-        if (this.trkShown) this.trkHits(x.mask, x.step, this.flashClock());
+        // PERFORM : les pas sont des pads, aucun eclair de piste n'y passe
+        if (this.trkShown && !performPads()) this.trkHits(x.mask, x.step, this.flashClock());
       }
       return 'paint';
     }
@@ -3735,6 +3901,54 @@ export class Stage {
    * rectangle de la surface dessinee de l'ecran du MM-RYTM sur la page (px CSS), la vue fixe de dessus en fait un
    * rectangle ; plugin/ScreenMouse.tsx y pose sa couche de souris. null : pas de machine.
    */
+  /**
+   * Le plugin (2026-11-11) : le rectangle, sur la page (px CSS), de la zone de l'ecran de la carte (PLUGIN_PCB_SCREEN), capot
+   * ouvert ; la vue de dessus en fait un rectangle. plugin/OpenPanel.tsx s'y pose. null : pas de carte.
+   */
+  /**
+   * Le plugin (2026-11-11) : le bas du capot ouvert sur la page (px CSS), son bord avant qui reste en haut de la fenetre
+   * (EXPLODE.slideZ) : plugin/OpenPanel.tsx y pose la bande qui le referme. null : pas de machine.
+   */
+  lidEdgeY(): number | null {
+    const g = this.machine?.plateau;
+    if (!g) return null;
+    g.updateMatrixWorld();
+    const r = this.canvas.getBoundingClientRect();
+    let y = -Infinity;
+    for (const x of [-PANEL.shapeW / 2, 0, PANEL.shapeW / 2]) {
+      const v = new Vector3(x, 0, PANEL.shapeD / 2).applyMatrix4(g.matrixWorld).project(this.camera);
+      y = Math.max(y, r.top + ((1 - v.y) / 2) * r.height);
+    }
+    return Number.isFinite(y) ? y : null;
+  }
+
+  pcbScreenRect(): { left: number; top: number; width: number; height: number } | null {
+    const g = this.machine?.pcb;
+    if (!g) return null;
+    g.updateMatrixWorld();
+    const r = this.canvas.getBoundingClientRect();
+    const S = PLUGIN_PCB_SCREEN;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const [x, z] of [
+      [S.x0, S.z0],
+      [S.x1, S.z0],
+      [S.x0, S.z1],
+      [S.x1, S.z1],
+    ] as const) {
+      const v = new Vector3(x, PCB.h, z).applyMatrix4(g.matrixWorld).project(this.camera);
+      const px = r.left + ((v.x + 1) / 2) * r.width;
+      const py = r.top + ((1 - v.y) / 2) * r.height;
+      x0 = Math.min(x0, px);
+      y0 = Math.min(y0, py);
+      x1 = Math.max(x1, px);
+      y1 = Math.max(y1, py);
+    }
+    return Number.isFinite(x0) ? { left: x0, top: y0, width: x1 - x0, height: y1 - y0 } : null;
+  }
+
   screenRect(): { left: number; top: number; width: number; height: number } | null {
     const plateau = this.machine?.plateau;
     if (!plateau) return null;

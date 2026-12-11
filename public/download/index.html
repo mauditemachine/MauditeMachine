@@ -34,6 +34,9 @@
         font-display: swap;
       }
 
+      @font-face { font-family: 'MMS Radicals'; src: url('/fonts/RobotRadicals.woff2') format('woff2'); font-display: swap; }
+      @font-face { font-family: 'MMS SF'; src: url('/fonts/SF-Pro-Display-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
       :root {
         --bg: #0c0b09;
         --card: #191714;
@@ -49,7 +52,7 @@
 
       body {
         margin: 0;
-        padding: 7vh 16px 12vh;
+        padding: 0 0 12vh;
         background: var(--bg);
         color: var(--ink);
         font-family: 'Larsseit', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
@@ -58,7 +61,43 @@
         -webkit-font-smoothing: antialiased;
       }
 
-      main { max-width: 720px; margin: 0 auto; }
+      main { max-width: 720px; margin: 0 auto; padding: 4vh 16px 0; }
+
+      /* 2026-12-06 (Mika : "quand je suis ici jaimerais avoir le menu aussi") : l'en-tete des pages du site
+         (src/pages/site/SiteShell.tsx + site.css) recopie en HTML : logo, MENU plein ecran, fil d'Ariane. */
+      .mms-head { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 40px; border-bottom: 1px solid #1d1d20; background: var(--bg); }
+      .mms-logo img { display: block; width: 150px; height: auto; }
+      .mms-burger { display: inline-flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px 0 18px; border: 1px solid #2e3036; border-radius: 999px; background: transparent; color: var(--ink); font-family: 'MMS SF', 'SF Pro Display', system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; cursor: pointer; transition: border-color 0.15s; }
+      .mms-burger:hover, .mms-burger[data-open='1'] { border-color: var(--yellow); }
+      .mms-burger:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+      .mms-burger-bars { display: grid; gap: 4px; width: 18px; }
+      .mms-burger-bars i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.2s, opacity 0.2s; }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(2) { opacity: 0; }
+      .mms-burger[data-open='1'] .mms-burger-bars i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+      html.mms-menu-open, html.mms-menu-open body { overflow: hidden; }
+      .mms-menu { position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); padding: 110px 40px 40px; }
+      .mms-menu[hidden] { display: none; }
+      .mms-menu-list { list-style: none; margin: 0 auto; padding: 0; max-width: 1320px; }
+      .mms-menu-list li { margin: 0; border-bottom: 1px solid #1d1d20; }
+      .mms-menu-list a { display: flex; align-items: baseline; gap: 28px; padding: 14px 0; font-family: 'MMS Radicals', 'Robot Radicals', 'MMS SF', sans-serif; font-size: clamp(36px, 6vw, 72px); line-height: 1; color: var(--ink); text-decoration: none; transition: color 0.15s; }
+      .mms-menu-list a:hover, .mms-menu-list a[aria-current='page'] { color: var(--yellow); }
+      .mms-menu-machines { color: var(--yellow) !important; }
+      .mms-menu-num { font-family: 'MMS SF', system-ui, sans-serif; font-size: 13px; letter-spacing: 0.1em; color: #9a968e; }
+      .mms-crumbs { padding: 14px 40px 0; max-width: 1320px; margin: 0 auto; }
+      .mms-crumbs ol { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a968e; }
+      .mms-crumbs li { margin: 0; }
+      .mms-crumbs li + li::before { content: '/'; margin-right: 8px; color: #2e3036; }
+      .mms-crumbs a { text-decoration: none; }
+      .mms-crumbs a:hover, .mms-crumbs [aria-current='page'] { color: var(--ink); }
+      @media (max-width: 640px) {
+        .mms-head { padding: 14px 16px; }
+        .mms-logo img { width: 120px; }
+        .mms-crumbs { padding: 12px 16px 0; }
+        .mms-menu { padding: 90px 16px 32px; }
+        .mms-menu-list a { gap: 16px; }
+      }
+      .also { margin: 10px 0 -2px; }
 
       a { color: inherit; }
 
@@ -163,6 +202,7 @@
 
       li { margin: 0 0 12px; }
 
+      code.q { word-break: break-all; }
       code {
         font-family: var(--mono);
         font-size: 13px;
@@ -191,19 +231,71 @@
 
       .countdown { margin: 14px 0 0; }
 
+      .mac-help { margin: 28px 0 0; padding: 22px 24px; border: 1px solid var(--yellow); border-radius: 14px; background: var(--card); scroll-margin-top: 20px; transition: box-shadow 0.4s; }
+      .mac-help.lit { box-shadow: 0 0 0 4px rgba(242, 194, 48, 0.35); }
+      .mac-help[hidden] { display: none; }
+      .mac-help .label { margin: 0 0 6px; color: var(--yellow); }
+      .mac-help .mac-title { margin: 0 0 8px; font-size: 22px; letter-spacing: 0.01em; text-transform: none; font-family: inherit; color: var(--ink); }
+      .mac-help p { margin: 0 0 10px; }
+      .mac-help strong { color: var(--yellow); }
+      .steps { list-style: none; padding: 0; margin: 18px 0 14px; display: grid; gap: 16px; }
+      .steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; margin: 0; align-items: start; }
+      .steps .n { width: 28px; height: 28px; border-radius: 50%; background: var(--yellow); color: #1a1508; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+      .steps .dl { margin-top: 10px; }
+      .btn-yellow { background: var(--yellow); border-color: var(--yellow); color: #1a1508; }
+      .mock { margin-top: 10px; width: 250px; max-width: 100%; padding: 16px 14px 12px; border-radius: 16px; background: #2b2a2c; border: 1px solid rgba(255, 255, 255, 0.12); text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; }
+      .mock-warn { width: 30px; height: 28px; display: block; margin: 0 auto 8px; }
+      .mock-t { font-size: 12px; font-weight: 700; color: #f2f2f2; margin: 0 0 10px !important; word-break: break-word; }
+      .mock-s { font-size: 12px; color: #e6e6e6; margin: 0 !important; text-align: left; flex: 1; word-break: break-word; }
+      .mock-b { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 8px; font-size: 12px; background: #49484b; color: #f2f2f2; }
+      .mock-blue { background: #2f6fe4; opacity: 0.45; }
+      .mock-hit { outline: 2px solid var(--yellow); outline-offset: 2px; background: #5a595c; font-weight: 700; }
+      .mock-row { width: auto; display: flex; align-items: center; gap: 14px; border-radius: 10px; padding: 12px 14px; }
+      .mock-row .mock-b { margin: 0; white-space: nowrap; }
+      .alt { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+      .mac-help .cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 8px; }
+      .mac-help .cmd code { flex: 1 1 320px; padding: 12px 14px; font-size: 13px; }
+      .mac-help .cmd .btn { padding: 10px 18px; }
+
       button.btn { font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; }
 
       footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); }
     </style>
   </head>
   <body>
+    <header class="mms-head">
+      <a href="/" class="mms-logo" aria-label="Maudite Machine, home"><img src="/logo/mauditemachine-logo-gold.svg" alt="Maudite Machine" width="150" height="33"></a>
+      <button type="button" class="mms-burger" id="mms-burger" data-open="0" aria-expanded="false" aria-controls="mms-menu" aria-label="Open the menu">
+        <span class="mms-burger-word" aria-hidden="true">Menu</span>
+        <span class="mms-burger-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+    </header>
+    <nav id="mms-menu" class="mms-menu" aria-label="Site" hidden>
+      <ol class="mms-menu-list">
+        <li><a href="/tracks/"><span class="mms-menu-num" aria-hidden="true">01</span>Tracks</a></li>
+        <li><a href="/mixtapes/"><span class="mms-menu-num" aria-hidden="true">02</span>Mixtapes</a></li>
+        <li><a href="/studio/" id="mms-studio" aria-current="page"><span class="mms-menu-num" aria-hidden="true">03</span>Studio</a></li>
+        <li><a href="/goodies/"><span class="mms-menu-num" aria-hidden="true">04</span>Goodies</a></li>
+        <li><a href="/shows/"><span class="mms-menu-num" aria-hidden="true">05</span>Shows</a></li>
+        <li><a href="/presskit/"><span class="mms-menu-num" aria-hidden="true">06</span>Press</a></li>
+        <li><a href="/contact/"><span class="mms-menu-num" aria-hidden="true">07</span>Contact</a></li>
+        <li><a href="/?m=rytm" class="mms-menu-machines"><span class="mms-menu-num" aria-hidden="true">08</span>Machines <span aria-hidden="true">&#8599;</span></a></li>
+      </ol>
+    </nav>
+    <nav class="mms-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Maudite Machine</a></li>
+        <li><a href="/studio/" id="crumb-studio">Studio</a></li>
+        <li aria-current="page">Download</li>
+      </ol>
+    </nav>
     <main>
       <p class="label"><a href="/">Maudite Machine</a> · Free VST3 plugins</p>
       <h1 id="title">Your plugins</h1>
       <p class="intro" id="intro">Pick your system and run the installer. Mac and Windows, VST3.</p>
 
       <section class="donate" id="donate" hidden>
-        <p class="label">Before it downloads</p>
+        <p class="label">Before you download</p>
         <p id="donate-text">The plugins are free and stay free. If you want to support them, buy me a coffee. Never required.</p>
         <div class="dl">
           <a class="btn" id="donate-link" href="/" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
@@ -217,7 +309,7 @@
           <div>
             <span class="plugin-kind">Drum machine</span>
             <span class="plugin-name">MM-RYTM</span>
-            <span class="plugin-os" data-os="rytm">macOS · Windows (beta)</span>
+            <span class="plugin-os" data-os="rytm">macOS · Windows</span>
           </div>
           <div class="dl">
             <a class="btn" data-dl="rytm" data-sys="mac" data-main="1" href="https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm-public/MM-RYTM-Installer-Mac.pkg">Mac</a>
@@ -238,32 +330,80 @@
       </div>
       <p class="small" id="other" hidden></p>
 
+      <!-- 2026-12-06 (Mika : "les gens quand ils telechargent ils font quoi ? je veux que ca fonctionne pour tout le
+           monde") : sans compte Apple Developer (refuse par Mika), un .pkg telecharge est toujours bloque une fois.
+           Le parcours guide : Done, le bouton qui ouvre Confidentialite et securite, Ouvrir quand meme. La ligne
+           Terminal (public/install/mac.sh) reste l'option sans alerte. -->
+      <section class="mac-help" id="mac-help">
+        <p class="label">On a Mac, the first time</p>
+        <h2 class="mac-title">macOS will say "Not Opened". Here is the 30-second fix.</h2>
+        <p class="small">The plugins are free and not signed by Apple, so macOS asks you to confirm once. It is safe, and you only do it once.</p>
+        <ol class="steps">
+          <li>
+            <span class="n">1</span>
+            <div>Open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> from your Downloads.</div>
+          </li>
+          <li>
+            <span class="n">2</span>
+            <div>macOS shows "Not Opened". Click <strong>Done</strong>, not Move to Trash.
+              <div class="mock" aria-hidden="true">
+                <svg class="mock-warn" viewBox="0 0 24 22"><path d="M12 1 23 21H1z" fill="#e8b630"/><path d="M12 8v6" stroke="#2a2418" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.3" fill="#2a2418"/></svg>
+                <p class="mock-t">"<span class="pkg">MM-RYTM-Installer-Mac.pkg</span>" Not Opened</p>
+                <span class="mock-b mock-blue">Move to Trash</span>
+                <span class="mock-b mock-hit">Done</span>
+              </div>
+            </div>
+          </li>
+          <li>
+            <span class="n">3</span>
+            <div>Click this button, then allow your browser to open System Settings:
+              <div class="dl"><a class="btn btn-yellow" id="open-settings" href="x-apple.systempreferences:com.apple.preference.security">Open Privacy &amp; Security</a></div>
+            </div>
+          </li>
+          <li>
+            <span class="n">4</span>
+            <div>Scroll down to Security and click <strong>Open Anyway</strong>. Enter your password, click <strong>Open Anyway</strong> again: the installer opens. Continue, Agree, Install.
+              <div class="mock mock-row" aria-hidden="true">
+                <p class="mock-s">"<span class="pkg">MM-RYTM-Installer-Mac.pkg</span>" was blocked to protect your Mac.</p>
+                <span class="mock-b mock-hit">Open Anyway</span>
+              </div>
+            </div>
+          </li>
+        </ol>
+        <p class="small">Then restart your DAW and rescan the plug-ins. Older macOS: right-click the file, Open, then Open.</p>
+        <div class="alt">
+          <p class="small"><strong>Faster, no warning at all:</strong> open Terminal (Cmd + Space, type Terminal, Return), paste this line, press Return and type your Mac password.</p>
+          <div class="cmd"><code class="q" id="mac-cmd">curl -fsSL https://mauditemachine.com/install/mac.sh | bash</code><button class="btn btn-ghost" id="mac-copy" type="button">Copy</button></div>
+          <p class="small">It downloads the same official installer and installs it directly. <a href="/install/mac.sh" target="_blank" rel="noopener">Read the script</a>.</p>
+        </div>
+      </section>
+
       <div id="installs">
         <section class="install" id="install-mac">
           <h2>Install on a Mac</h2>
           <ol>
             <li>Open <code class="pkg">MM-RYTM-Installer-Mac.pkg</code> and follow the steps: Continue, Agree, Install. macOS asks for your password once.</li>
-            <li>If macOS says it cannot verify the developer: open System Settings &gt; Privacy &amp; Security, scroll down, click "Open Anyway", then open the installer again.</li>
+            <li>If macOS says "Not Opened": follow the 4 steps above (Done, Privacy &amp; Security, Open Anyway). Still blocked? In Terminal: <code class="q">xattr -d com.apple.quarantine ~/Downloads/<span class="pkgbase">MM-RYTM</span>-Installer-Mac*.pkg</code></li>
             <li>Restart your DAW and rescan the plug-ins. In Ableton Live: Settings &gt; Plug-Ins, turn on "Use VST3 Plug-in System Folders", then Option-click Rescan.</li>
-            <li>Find it under Plug-Ins &gt; Maudite Machine.</li>
+            <li>Find it under Plug-Ins &gt; Maudite Machine. If your DAW says it is damaged or blocked: in Terminal, <code class="q">sudo xattr -cr /Library/Audio/Plug-Ins/VST3/<span class="vst">MM-RYTM.vst3</span></code>, then restart the DAW.</li>
           </ol>
           <p class="small">macOS 11 or later, Apple Silicon and Intel. The plugin goes to /Library/Audio/Plug-Ins/VST3.</p>
         </section>
 
         <section class="install" id="install-win">
-          <h2>Install on Windows (beta)</h2>
+          <h2>Install on Windows</h2>
           <ol>
             <li>Run <code class="exe">MM-RYTM-Installer-Windows.exe</code> and follow the steps.</li>
             <li>If a blue "Windows protected your PC" window shows up: More info &gt; Run anyway.</li>
             <li>Restart your DAW and rescan the plug-ins. In Ableton Live: Options &gt; Preferences &gt; Plug-ins, turn on "Use VST3 Plug-in System Folders", then Rescan.</li>
             <li>Find it under Plug-Ins &gt; Maudite Machine.</li>
           </ol>
-          <p class="small">Windows 10 or 11, 64-bit. The plugin goes to C:\Program Files\Common Files\VST3; uninstall it from Settings &gt; Apps. Its window uses Microsoft Edge WebView2, part of Windows 11 and up-to-date Windows 10. The Windows version is new: if something goes wrong, <a href="/contact/">tell me</a>.</p>
+          <p class="small">Windows 10 or 11, 64-bit. The plugin goes to C:\Program Files\Common Files\VST3; uninstall it from Settings &gt; Apps. Its window uses Microsoft Edge WebView2, part of Windows 11 and up-to-date Windows 10. If something goes wrong, <a href="/contact/">tell me</a>.</p>
         </section>
       </div>
       <p class="small" id="win-soon" hidden></p>
       <p class="small">The installers are not signed by Apple or Microsoft yet, hence the extra click the first time. Any VST3 host: Ableton Live, Bitwig, Reaper, Cubase, FL Studio. Logic Pro needs Audio Units, not available yet.</p>
-      <p class="small">Free to use in your music, commercial releases included. Please share the plugin page, <a id="share" href="/mm-rytm/">mauditemachine.com/mm-rytm</a>, rather than the installer itself. <a id="zip" href="https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm-public/MM-RYTM-VST3.zip">Both installers in one zip</a>.</p>
+      <p class="small">Free to use in your music, commercial releases included. Please share the plugin page, <a id="share" href="/vst3/">mauditemachine.com/vst3</a>, rather than the installer itself. <a id="zip" href="https://github.com/mauditemachine/MauditeMachine/releases/download/mm-rytm-public/MM-RYTM-VST3.zip">Both installers in one zip</a>.</p>
 
 
       <footer class="small">
@@ -283,14 +423,41 @@
         var sys = /Windows/i.test(ua) ? 'win' : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : '';
         var name = p ? NAMES[p] : 'MM-RYTM';
 
+        // Le menu du site (comme SiteShell.tsx) ; STUDIO sur ordi = le plugin entier (v4/state/fullPlugins.ts)
+        (function () {
+          var b = document.getElementById('mms-burger');
+          var menu = document.getElementById('mms-menu');
+          var set = function (open) {
+            menu.hidden = !open;
+            b.setAttribute('data-open', open ? '1' : '0');
+            b.setAttribute('aria-expanded', open ? 'true' : 'false');
+            b.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');
+            b.querySelector('.mms-burger-word').textContent = open ? 'Close' : 'Menu';
+            document.documentElement.classList.toggle('mms-menu-open', open);
+          };
+          b.addEventListener('click', function () { set(menu.hidden); });
+          window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !menu.hidden) { set(false); b.focus(); } });
+          try {
+            var desk = !window.matchMedia('(max-width: 767px)').matches && !window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+            if (desk) { document.getElementById('mms-studio').href = '/mm-rytm/play/'; document.getElementById('crumb-studio').href = '/mm-rytm/play/'; }
+          } catch (e) {}
+        })();
+
+        // 2026-12-06 (Mika : "que je puisse avoir la possibilite de download ARP") : les deux plugins toujours a
+        // l'ecran ; celui du lien d'abord, l'autre sous "Also free".
         var cards = document.querySelectorAll('.plugin');
         if (p) {
-          for (var i = 0; i < cards.length; i++) cards[i].hidden = cards[i].getAttribute('data-id') !== p;
+          var list = document.querySelector('.plugins');
+          for (var i = 0; i < cards.length; i++) {
+            if (cards[i].getAttribute('data-id') !== p) {
+              var also = document.createElement('p');
+              also.className = 'label also';
+              also.textContent = 'Also free';
+              list.appendChild(also);
+              list.appendChild(cards[i]);
+            }
+          }
           document.getElementById('title').textContent = name;
-          var otherId = p === 'rytm' ? 'arp' : 'rytm';
-          var o = document.getElementById('other');
-          o.innerHTML = 'Also free: <a href="?p=' + otherId + '">' + NAMES[otherId] + '</a>.';
-          o.hidden = false;
         }
 
         // Windows : son installation en premier
@@ -303,10 +470,27 @@
           for (var j = 0; j < els.length; j++) els[j].textContent = txt;
         };
         put('.pkg', name + '-Installer-Mac.pkg');
-        var share = document.getElementById('share');
-        share.href = '/' + name.toLowerCase() + '/';
-        share.textContent = 'mauditemachine.com/' + name.toLowerCase();
         put('.exe', name + '-Installer-Windows.exe');
+        put('.vst', name + '.vst3');
+        put('.pkgbase', name);
+        var cmd = 'curl -fsSL https://mauditemachine.com/install/mac.sh | bash' + (p ? ' -s ' + p : '');
+        document.getElementById('mac-cmd').textContent = cmd;
+        document.getElementById('mac-copy').addEventListener('click', function () {
+          var btn = this;
+          var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 2000); };
+          try { if (typeof window.gtag === 'function') window.gtag('event', 'vst_install_copy', { plugin: p || 'all' }); } catch (e) {}
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cmd).then(done, function () { selectCmd(); });
+          } else { selectCmd(); }
+        });
+        function selectCmd() {
+          var r = document.createRange();
+          r.selectNodeContents(document.getElementById('mac-cmd'));
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        if (sys === 'win') document.getElementById('mac-help').hidden = true;
 
         // Le systeme du visiteur en bouton plein, l'autre en contour
         function mark() {
@@ -326,8 +510,28 @@
         }
         var links = document.querySelectorAll('[data-dl]');
         for (var m = 0; m < links.length; m++) {
-          links[m].addEventListener('click', function () { track(this.getAttribute('data-dl'), this.getAttribute('data-sys')); });
+          links[m].addEventListener('click', function () {
+            track(this.getAttribute('data-dl'), this.getAttribute('data-sys'));
+            if (this.getAttribute('data-sys') === 'mac') {
+              put('.pkg', NAMES[this.getAttribute('data-dl')] + '-Installer-Mac.pkg');
+              showMacSteps();
+            }
+          });
         }
+
+        // Apres un telechargement Mac : les 4 etapes a l'ecran, en surbrillance
+        function showMacSteps() {
+          var box = document.getElementById('mac-help');
+          box.hidden = false;
+          setTimeout(function () {
+            box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            box.classList.add('lit');
+            setTimeout(function () { box.classList.remove('lit'); }, 2400);
+          }, 500);
+        }
+        document.getElementById('open-settings').addEventListener('click', function () {
+          try { if (typeof window.gtag === 'function') window.gtag('event', 'vst_open_settings', { plugin: p || 'all' }); } catch (e) {}
+        });
 
         var started = false;
         var timer = 0;
@@ -336,56 +540,43 @@
           started = true;
           clearInterval(timer);
           var cd = document.getElementById('countdown');
-          cd.textContent = 'Your download has started. Thanks for grabbing it.';
+          cd.textContent = sys === 'mac'
+            ? 'Downloading. Then follow the 4 steps below: it takes 30 seconds, once.'
+            : 'Your download has started. Thanks for grabbing it.';
           cd.hidden = false;
           document.getElementById('dl-now').hidden = true;
           track(p, sys);
           location.href = a.href;
+          if (sys === 'mac') showMacSteps();
         }
 
-        function autoStart(withCoffee) {
-          // Un seul depart automatique par plugin et par onglet, l'installeur du systeme du visiteur s'il existe
-          if (!p || !sys) return;
-          var a = document.querySelector('[data-dl="' + p + '"][data-sys="' + sys + '"]');
-          if (!a || a.hidden || a.getAttribute('href') === '#') return;
-          var key = 'mm.vst.auto.' + p;
-          try { if (sessionStorage.getItem(key) === '1') return; sessionStorage.setItem(key, '1'); } catch (e) {}
-          if (!withCoffee) {
-            document.getElementById('intro').textContent = 'Your download starts in a moment. If nothing happens, use the button.';
-            setTimeout(function () { go(a); }, 900);
-            return;
-          }
-          // 2026-11-25 (Mika : "rien pour un cafe pour donner des sous, je pensais qu'il y avait ce genre de chose avant
-          // de download") : le cafe d'abord, le telechargement part seul apres le compte a rebours (ou tout de suite)
-          var left = 8;
-          var cd = document.getElementById('countdown');
+        // 2026-12-06 (Mika : "ne met pas de download automatique lol ! clairement les gens vont jamais me donner de sous") :
+        // plus aucun depart automatique. Le cafe d'abord, le telechargement gratuit seulement sur un clic explicite.
+        function setupDonate() {
+          var a = p && sys ? document.querySelector('[data-dl="' + p + '"][data-sys="' + sys + '"]') : null;
+          if (a && (a.hidden || a.getAttribute('href') === '#')) a = null;
           var now = document.getElementById('dl-now');
-          var tick = function () {
-            cd.textContent = 'Your download starts in ' + left + ' s.';
-            if (left <= 0) go(a);
-            left -= 1;
-          };
+          now.textContent = 'No thanks, just download';
           now.hidden = false;
-          cd.hidden = false;
-          now.addEventListener('click', function () { go(a); });
+          now.addEventListener('click', function () {
+            if (a) { go(a); return; }
+            var list = document.querySelector('.plugins');
+            if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
           document.getElementById('donate-link').addEventListener('click', function () {
             try { if (typeof window.gtag === 'function') window.gtag('event', 'vst_donate_click', { place: 'download', plugin: p }); } catch (e) {}
-            setTimeout(function () { go(a); }, 300);
           });
-          document.getElementById('intro').textContent = name + ' is on its way.';
-          tick();
-          timer = setInterval(tick, 1000);
         }
 
         // Les adresses, les systemes et le don : public/data/vst.json
         fetch('/data/vst.json', { cache: 'no-cache' })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (c) {
-            if (!c) { autoStart(false); return; }
+            if (!c) return;
             if (c.donateUrl) {
               document.getElementById('donate-link').href = c.donateUrl;
               document.getElementById('donate').hidden = false;
-              if (p) document.getElementById('donate-text').textContent = name + ' is free and stays free. If you want to support it, buy me a coffee before it downloads. Never required.';
+              if (p) document.getElementById('donate-text').textContent = name + ' is free and stays free. If you want to support it, buy me a coffee before you download it. Never required.';
             }
             var withWin = [];
             (c.plugins || []).forEach(function (pl) {
@@ -407,13 +598,13 @@
               soon.textContent = 'Windows version coming soon.';
               soon.hidden = false;
             } else if (!p && withWin.length < (c.plugins || []).length) {
-              soon.textContent = 'Windows (beta) for now: ' + withWin.map(function (pl) { return pl.name; }).join(', ') + '. The others are coming.';
+              soon.textContent = 'Windows for now: ' + withWin.map(function (pl) { return pl.name; }).join(', ') + '. The others are coming.';
               soon.hidden = false;
             }
             mark();
-            autoStart(Boolean(c.donateUrl));
+            if (c.donateUrl) setupDonate();
           })
-          .catch(function () { autoStart(false); });
+          .catch(function () {});
       })();
     </script>
   </body>

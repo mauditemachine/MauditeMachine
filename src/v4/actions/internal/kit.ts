@@ -5,7 +5,7 @@
 
 import { kitOverride, resume } from '../../audio/drums';
 import { KIT_DEFAULT, KIT_FAMILIES, KIT_MODELS, KIT_MODEL_LABEL, LAYER_DEFAULT, kit, kitSteps, layerRange, layerSteps, mixLevels, type KitFamily, type KitKnob, type KitModel, type Layer, type Plays } from '../../audio/kit';
-import { SRC_MACHINES, SRC_MACHINE_LABEL, TRACK_NAMES, TRACK_P_DEFAULT, normTrackKey, sampleFamily, trackIndex, tracks, type TrackKey, type TrackParamId, type TrackSound } from '../../audio/tracks';
+import { SRC_MACHINES, SRC_MACHINE_LABEL, TRACK_NAMES, TYPED_TRACKS, typedFamily, TRACK_P_DEFAULT, normTrackKey, sampleFamily, trackIndex, tracks, type TrackKey, type TrackParamId, type TrackSound } from '../../audio/tracks';
 import { type StepLock } from '../../audio/locks';
 import { sampleByKey, samplesOf, type SampleFail } from '../../audio/samples';
 import { VEL_MAX, pattern } from '../../audio/pattern';
@@ -294,10 +294,13 @@ export function tapVelDial(v: number): void {
  */
 
 /** Les reglages de piste que montrent les pages SRC de la face DT2 (et TRK LEV). */
-export const TRACK_DIALS = ['tune', 'fine', 'srev', 'sstart', 'slen', 'slev', 'stune', 'sfine', 'syn', 'snd', 'mach', 'model', 'tlev', 'ktune', 'kattack', 'ksweep', 'kdecay', 'kdrive', 'snappy', 'sdtune', 'sddecay', 'sdtone', 'gate'] as const;
+export const TRACK_DIALS = ['vol', 'tune', 'fine', 'srev', 'sstart', 'slen', 'slev', 'stune', 'sfine', 'syn', 'snd', 'mach', 'model', 'tlev', 'ktune', 'kattack', 'ksweep', 'kdecay', 'kdrive', 'snappy', 'sdtune', 'sddecay', 'sdtone', 'gate'] as const;
 export type TrackDial = (typeof TRACK_DIALS)[number];
 /** Le nom court d'un reglage de piste (4 lettres au plus, comme la DT2 ; le message le dit en entier). */
 export const TRACK_DIAL_LABEL: Readonly<Record<TrackDial, string>> = {
+  // Le plugin (2026-11-10, Mika : "je voudrais pouvoir changer le level de la piste avec le crossfader") : LEV de SRC est le
+  // niveau de la piste (son VOL : le meme que LEVEL/DATA et le MIXER, une cible de scene), plus celui du sample
+  vol: 'LEV',
   tune: 'TUNE',
   fine: 'FINE',
   srev: 'PLAY',
@@ -327,13 +330,15 @@ const LAYER_OF: Readonly<Partial<Record<TrackDial, LayerDial>>> = { srev: 'rev',
 const KNOB_OF: Readonly<Partial<Record<TrackDial, KitKnob>>> = { ktune: 'tune', kattack: 'attack', ksweep: 'sweep', kdecay: 'decay', kdrive: 'drive', snappy: 'snappy', sdtune: 'sdtune', sddecay: 'sddecay', sdtone: 'sdtone', gate: 'gate' };
 /** Le potard d'avant qui regle le meme reglage de voix (ses textes et ses crans : PITCH au demi-ton, FINE au cent). */
 type ContEncV60 = 'vtune' | 'vfine' | 'vol';
-const ENC_OF: Readonly<Partial<Record<TrackDial, ContEncV60>>> = { tune: 'vtune', fine: 'vfine', tlev: 'vol' };
+const ENC_OF: Readonly<Partial<Record<TrackDial, ContEncV60>>> = { tune: 'vtune', fine: 'vfine', tlev: 'vol', vol: 'vol' };
 
 /** La categorie d'une piste (bd pour la voix 1 BD, sd pour la voix 2 SD, etc.). */
 export function trackFamilyOf(t: TrackKey | null): KitFamily | null {
   if (!t) return null;
   const idx = trackIndex(t);
   if (idx >= 0 && idx < 8) return KIT_FAMILIES[idx];
+  // Le plugin : les pistes 9 a 16 ont aussi leur type (BD2, SD2...)
+  if (TYPED_TRACKS && idx >= 0) return typedFamily(idx);
   const tr = tracks.of(t);
   if ((KIT_FAMILIES as readonly string[]).includes(tr.mach as KitFamily)) return tr.mach as KitFamily;
   const f = tr.snd ? sampleFamily(tr.snd) : undefined;
@@ -347,11 +352,13 @@ export function trackSampleList(track?: TrackKey | null): readonly { key: string
   const f = trackFamilyOf(t);
   const out: { key: string; label: string; family: string }[] = [{ key: '', label: 'OFF', family: f ?? '' }];
   if (f) {
-    for (const s of samplesOf(f)) out.push({ key: s.key, label: s.label, family: s.family });
+    // Le plugin : le nom du fichier (BD 12) plutot que son numero seul
+    const named = (key: string, label: string): string => (TYPED_TRACKS ? (key.split('/').pop() ?? label).replace(/^~/, '').replace(/\.[a-z0-9]+$/i, '').toUpperCase() : label);
+    for (const s of samplesOf(f)) out.push({ key: s.key, label: named(s.key, s.label), family: s.family });
   } else {
     for (const fam of KIT_FAMILIES) for (const s of samplesOf(fam)) out.push({ key: s.key, label: s.label, family: s.family });
   }
-  if (t) {
+  if (t && !TYPED_TRACKS) {
     const curKey = tracks.of(t).snd;
     if (curKey && !out.some((x) => x.key === curKey)) {
       const s = sampleByKey(curKey);
@@ -375,7 +382,7 @@ function trackSpec(d: TrackDial, pick: () => TrackKey | null): DialSpec {
   const lp = LAYER_OF[d];
   const kn = KNOB_OF[d];
   const enc = ENC_OF[d];
-  const pid = d === 'snd' || d === 'mach' || d === 'model' ? null : (d as TrackParamId);
+  const pid = d === 'snd' || d === 'mach' || d === 'model' ? null : d === 'vol' ? ('level' as TrackParamId) : (d as TrackParamId);
   const range = (): readonly [number, number] => {
     if (d === 'snd') return [0, Math.max(1, trackSampleList(pick()).length - 1)];
     if (d === 'mach') return [0, SRC_MACHINES.length - 1];

@@ -7,6 +7,7 @@
 
 import { DT2_FACEPLATE, RYTM_FACEPLATE, buttonRect, fpU, fpX, fpZ, rectCenter, type FpMark } from '../rytm/faceplate';
 import type { Dt2ButtonId } from '../rytm/dtFaceIds';
+import { IN_PLUGIN } from '../pluginMode';
 
 /* ---------- disposition portrait (essai mobile, 2026-10-01) ---------- */
 
@@ -101,6 +102,8 @@ export const PLUGIN_WEB: boolean = (() => {
     return false;
   }
 })();
+/** Le plugin MM-RYTM (le VST3 ou /mm-rytm/play/) : ce que le code du plugin MM-RYTM appelait PLUGIN avant le MM-ARP. */
+export const PLUGIN_RYTM: boolean = PLUGIN_KIND === 'rytm';
 
 /**
  * La face Digitakt II de la V.6.0 (2026-10-30, docs/v4/dt2/dt2-master-spec.md 2 et 5.1, la lane B3) : depuis l'integration
@@ -544,6 +547,8 @@ export interface KeyLabelSpec {
   marks?: readonly FpMark[];
   /** Le sous-titre dynamique sur la touche quand FUNC est engagee (Mika : "PRESET on appui sur FUNC et ca devient PERFORM") */
   altText?: string;
+  /** Le texte souligne (le numero d'un pas du plugin, facon Digitakt II, 2026-11-09) */
+  underline?: boolean;
 }
 
 /**
@@ -574,6 +579,8 @@ export interface SilkText {
    * secondaires de la Digitakt (DT_HEX.orange, plus sombre sur la machine creme)
    */
   ink?: 'bone' | 'orange' | 'alt';
+  /** l'interlettrage en em (SILK.tracking sinon) ; avec l'encre alt, alpha attenue l'orange (le plugin, 2026-11-11) */
+  tracking?: number;
   /** texte de repli d'un logo : dessine seulement si l'image du logo n'a pas pu se charger */
   fallbackFor?: SilkLogoId;
 }

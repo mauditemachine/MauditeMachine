@@ -12,6 +12,7 @@
  * la refait ; au telephone, a cote du menu (ui/MobileHeader.tsx).
  */
 
+import { FULL_DESKTOP, fullPluginUrl } from '../state/fullPlugins';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { closeSection, focusMachine, openSection, openToggle, resetView } from '../actions';
 import type { Stage } from '../scene/renderer';
@@ -25,11 +26,10 @@ import { shareBeat } from '../state/share';
 import { COARSE_QUERY, MOBILE_QUERY, PRESSKIT_ROUTE, type PageId } from '../theme';
 import { MenuSheet } from './MenuSheet';
 import { arrival } from '../state/arrival';
-import { MidiButton } from './MidiPanel';
 import { FaIcon } from './uiIcons';
 
 export type HoodId = 'goodies' | 'merch' | 'studio';
-export type PageLinkId = PageId | 'mmrytm' | 'mmarp' | 'goodies';
+export type PageLinkId = PageId | 'studio' | 'goodies';
 
 /**
  * Les liens du menu (ui/MenuSheet.tsx). 2026-11-09, Mika : "au lieu de studio yé marqué MM-RYTM et MM-ARP dans le
@@ -38,12 +38,15 @@ export type PageLinkId = PageId | 'mmrytm' | 'mmarp' | 'goodies';
  * dans le menu mais cette fois pour les telechargements et les presentations") : MM-RYTM et MM-ARP ouvrent la page de
  * leur plugin (PluginPage.tsx) ; GOODIES (tout ce qui est gratuit, les machines a jouer comprises) passe en grand
  * titre, avec son badge FREE. Les machines a jouer : les pastilles RYTM / ARP / DECKS de l'en-tete et GOODIES.
+ * 2026-11-28 (Mika : "faut reunir rytm arp et deckmix dans Studio !") : MM-RYTM et MM-ARP laissent la place a STUDIO
+ * (Studio.tsx : les trois machines et les VST3 a telecharger) ; /vst3/ (les deux plugins) s'ouvre depuis STUDIO.
  */
+/** Les liens du menu qui ouvrent une section (et pas une page de la machine, actions.page). */
+export const isSectionLink = (id: PageLinkId): boolean => id === 'studio' || id === 'goodies';
 export const PAGE_LINKS: readonly { id: PageLinkId; label: string; badge?: string }[] = [
   { id: 'tracks', label: 'Tracks' },
   { id: 'mixtapes', label: 'Mixtapes' },
-  { id: 'mmrytm', label: 'MM-RYTM' },
-  { id: 'mmarp', label: 'MM-ARP' },
+  { id: 'studio', label: 'Studio' },
   { id: 'goodies', label: 'Goodies', badge: 'Free' },
   { id: 'shows', label: 'Shows' },
   { id: 'press', label: 'Press' },
@@ -159,6 +162,31 @@ export const GoodiesButton: React.FC<{ compact?: boolean; onPick?: () => void }>
   );
 };
 
+/**
+ * VST3 dans l'en-tete (2026-11-28, Mika : "mettre dans le header pour le telecharger" ; "en mobile ... la possibilite
+ * d'avoir la page pour voir c'est quoi les full plugin a telecharger en vst3") : ouvre STUDIO, les deux full plugins et
+ * leur DOWNLOAD VST3. Au telephone (compact) : le mot VST3 seul.
+ */
+export const VstButton: React.FC<{ compact?: boolean; onPick?: () => void }> = ({ compact = false, onPick }) => {
+  const opened = useSyncExternalStore(section.subscribe, section.get, section.get);
+  return (
+    <button
+      type="button"
+      className={compact ? 'v4-vst-btn v4-vst-btn--compact' : 'v4-vst-btn'}
+      data-active={opened === 'studio' ? '1' : '0'}
+      aria-label="The full plugins MM-RYTM and MM-ARP: download the VST3, free"
+      data-press-button=""
+      onClick={() => {
+        onPick?.();
+        openSection('studio');
+      }}
+    >
+      {!compact && <FaIcon name="fa-solid fa-download" className="v4-vst-ico" />}
+      <span className="v4-vst-word">{compact ? 'VST3' : 'Download VST3'}</span>
+    </button>
+  );
+};
+
 /** Cmd sur un Mac (et l'iPad au clavier), Ctrl ailleurs : le titre du bouton UNDO. */
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? 'Cmd' : 'Ctrl';
 
@@ -264,7 +292,9 @@ const HeaderMachines: React.FC<{ onPick?: () => void }> = ({ onPick }) => {
           aria-label={it.aria}
           onClick={() => {
             onPick?.();
-            focusMachine(it.id);
+            // Sur ordi, la machine est le full plugin (2026-11-28, state/fullPlugins.ts)
+            if (FULL_DESKTOP && it.id !== 'all') window.location.assign(fullPluginUrl(it.id));
+            else focusMachine(it.id);
           }}
         >
           {it.label}
@@ -304,8 +334,8 @@ export const Header: React.FC<Props> = ({ getStage }) => {
         <div className="v4-header-end">
         <ShareButton />
         <UndoButton />
-        <MidiButton />
         {VOYAGER && <HeaderMachines onPick={() => setMenu(false)} />}
+        <VstButton onPick={() => setMenu(false)} />
         <GoodiesButton onPick={() => setMenu(false)} />
         <button
           ref={btnRef}

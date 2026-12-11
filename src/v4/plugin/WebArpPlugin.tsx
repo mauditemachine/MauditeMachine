@@ -27,21 +27,21 @@ const Notice: React.FC = () => {
   const st = useSyncExternalStore(arpWebStatus.subscribe, arpWebStatus.get);
   if (st === 'idle')
     return (
-      <p className="mm-webplugin-notice" role="status">
+      <span className="mm-webplugin-notice" role="status">
         Click the machine to start the sound
-      </p>
+      </span>
     );
   if (st === 'unavailable')
     return (
-      <p className="mm-webplugin-notice" data-warn="1" role="status">
-        The MM-ARP sound engine is not available yet. The face works; for the sound, <a href="/mm-arp/">get the VST3, free</a>.
-      </p>
+      <span className="mm-webplugin-notice" data-warn="1" role="status">
+        The MM-ARP sound engine is not available yet. The face works; for the sound, <a href="/vst3/">get the VST3, free</a>.
+      </span>
     );
   if (st === 'error')
     return (
-      <p className="mm-webplugin-notice" data-warn="1" role="alert">
+      <span className="mm-webplugin-notice" data-warn="1" role="alert">
         The sound engine stopped. Reload the page to start it again.
-      </p>
+      </span>
     );
   return null;
 };

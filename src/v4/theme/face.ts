@@ -5,9 +5,52 @@
  */
 
 import { fwText } from '../firmware';
-import { DT2_FACEPLATE, RYTM_FACEPLATE, dt2StepRect, fpU, fpX, fpZ, rectCenter, stepRect } from '../rytm/faceplate';
+/** Les types des pistes du plugin (audio/tracks.ts typedFamily), dans l'ordre des pas. */
+const PLUGIN_TRACK_TYPES = ['BD', 'SD', 'CH', 'OH', 'CP', 'TOM', 'HT', 'CY'] as const;
+
+/**
+ * La face du plugin facon Digitakt II (2026-11-09, Mika : "j'aimerais avoir le meme design ! mais en MM-RYTM") : les
+ * pictogrammes des touches (la DT2 : la liste, l'engrenage, la forme d'onde, le metronome, le clavier, le transport en
+ * contour ; le de de RANDOM en plus) ; les fonctions FUNC imprimees sous les touches, en capitales et minuscules comme la DT2.
+ */
+const PLUGIN_ICONS: Readonly<Partial<Record<string, readonly FpMark[]>>> = {
+  // 2026-11-11 : PERFORM (des curseurs), plus la liste
+  preset: ['perf'],
+  random: ['dice'],
+  // 2026-11-11 : la touche des presets (une disquette), plus les reglages
+  settings: ['disk'],
+  sounds: ['wave'],
+  tempo: ['metro'],
+  rec: ['recO'],
+  play: ['playO'],
+  stop: ['stopO'],
+};
+const PLUGIN_SILK: Readonly<Record<string, string>> = {
+  trk: 'Ptn Mute',
+  mute: 'Unmute',
+  solo: 'Unsolo',
+  preset: 'Presets',
+  random: 'Rnd Beat',
+  settings: 'Save Preset',
+  sounds: 'Samples',
+  tempo: 'Tap Tempo',
+  open: '+ Sample',
+  rec: 'Copy',
+  play: 'Clear',
+  stop: 'Paste',
+  trig: 'Quantize',
+  src: 'Machine',
+  fltr: 'Setup',
+  amp: 'Sequencer',
+  fx: 'Send FX',
+  mod: 'Mixer',
+  yes: 'Save',
+  no: 'Reload',
+};
+import { DT2_FACEPLATE, RYTM_FACEPLATE, dt2StepRect, fpU, fpX, fpZ, rectCenter, stepRect, type FpMark } from '../rytm/faceplate';
 import type { Dt2KeyClass } from '../rytm/dtFaceIds';
-import { DT2_FACE, type EncPlace, type FaceKeyId, faceKeyX, type FaceKnobId, FP_KNOBS, FP_OPEN, FP_STEPS, GLOBAL_ENC_LABELS, GLOBAL_FX_RULE, HEAD, KEY_MARK, type KeyLabelSpec, OLED, PAD, PAD_FACE, padLabel, PADS, PAGE_KEYS_PHONE_W, PAGE_KEYS_PHONE_Z, PAGE_KNOB_IDS, PAGE_KNOB_LETTERS, pageKnobRow, pageKnobX, PORTRAIT, RYTM_FACE_VER, RYTM_PAGE_KEYS, SCENE_KEY, SIDE_FACE, SIDE_KNOBS_AT, SILK, type SilkText } from './base';
+import { PERF_PADS } from '../state/perform';
+import { DT2_FACE, PLUGIN, PLUGIN_RYTM, type EncPlace, type FaceKeyId, faceKeyX, type FaceKnobId, FP_KNOBS, FP_OPEN, FP_STEPS, GLOBAL_ENC_LABELS, GLOBAL_FX_RULE, HEAD, KEY_MARK, type KeyLabelSpec, OLED, PAD, PAD_FACE, padLabel, PADS, PAGE_KEYS_PHONE_W, PAGE_KEYS_PHONE_Z, PAGE_KNOB_IDS, PAGE_KNOB_LETTERS, pageKnobRow, pageKnobX, PORTRAIT, RYTM_FACE_VER, RYTM_PAGE_KEYS, SCENE_KEY, SIDE_FACE, SIDE_KNOBS_AT, SILK, type SilkText } from './base';
 
 /** La face DT2 (V.6.0, ?face=dt2) : ses donnees en mm (rytm/faceplate.ts), lues seulement derriere DT2_FACE. */
 const DT2 = DT2_FACEPLATE;
@@ -177,7 +220,8 @@ export const SIDE_KNOBS: readonly SideKnobSpec[] = DT2_FACE
  * Les 8 LED de page de la face DT2 (V.6.0, ?face=dt2, cahier 2.2 et 2.4) en unites : la fenetre sombre (son centre, sa
  * taille, ses coins) et chaque LED (x, z, rayon), 1 a 4 en haut, 5 a 8 dessous. null : la face de la V.5.3.
  */
-export const PAGE_LEDS = DT2_FACE
+// Le plugin (2026-11-09) : ni PAGE ni ses LED (une page de 16 pas, rytm/faceplate.ts PLUGIN_GONE)
+export const PAGE_LEDS = DT2_FACE && !PLUGIN_RYTM
   ? {
       window: { x: fpX(DT2.pageLeds.window.x + DT2.pageLeds.window.w / 2), z: fpZ(DT2.pageLeds.window.y + DT2.pageLeds.window.h / 2), w: fpU(DT2.pageLeds.window.w), d: fpU(DT2.pageLeds.window.h), r: fpU(DT2.pageLeds.corner) },
       r: fpU(DT2.pageLeds.d / 2),
@@ -413,7 +457,14 @@ export const KEY_LABELS: readonly KeyLabelSpec[] = PORTRAIT || PAD_FACE
             group: 'face',
             rest: 'ink',
             ...(b.alt ? { altText: b.alt } : {}),
-            ...(b.marks ? { marks: b.marks, dz: KEY_MARK.dz } : { cap: fpU(L.cap), qw: fpU(b.rect.w - 2 * L.margin), dz: fpU(L.dy), tracking: L.tracking }),
+            ...((PLUGIN_RYTM && PLUGIN_ICONS[b.id]) || b.marks
+              ? {
+                  marks: (PLUGIN_RYTM && PLUGIN_ICONS[b.id]) || b.marks,
+                  dz: KEY_MARK.dz,
+                  // le plugin : la fonction FUNC sur la touche au corps des autres (sinon le quad d'un signe la reduit)
+                  ...(PLUGIN_RYTM ? { cap: fpU(L.cap), qw: fpU(b.rect.w - 2 * L.margin), tracking: L.tracking } : {}),
+                }
+              : { cap: fpU(L.cap), qw: fpU(b.rect.w - 2 * L.margin), dz: fpU(L.dy), tracking: L.tracking }),
           };
         }),
         ...(['a', 'b'] as const).map(
@@ -430,13 +481,27 @@ export const KEY_LABELS: readonly KeyLabelSpec[] = PORTRAIT || PAD_FACE
             qw: fpU(DT2.scenes.legend.w),
           })
         ),
-        // Le numero seul sur chaque pas (16 pistes libres, cahier 2.2), en haut a gauche comme avant
+        // Le numero seul sur chaque pas (16 pistes libres, cahier 2.2), en haut a gauche comme avant ; le plugin (2026-11-09,
+        // facon Digitakt II) : grand, centre, souligne
         ...Array.from({ length: 16 }, (_, i): KeyLabelSpec => {
           const r = dt2StepRect(i);
+          if (PLUGIN_RYTM) return { id: `stepn-${i + 1}`, text: String(i + 1), x: fpX(r.x + r.w / 2), z: fpZ(r.y + 7.6), w: fpU(r.w), d: fpU(r.h), group: 'stepn', rest: 'ink', cap: fpU(3), qw: fpU(9), dz: 0, underline: true };
           const L = DT2.steps.legend.num;
           const qw = fpU(L.w);
           return { id: `stepn-${i + 1}`, text: String(i + 1), x: fpX(r.x + L.dx) + qw / 2, z: fpZ(r.y + L.dy + L.cap / 2), w: fpU(r.w), d: fpU(r.h), group: 'stepn', rest: 'ink', cap: fpU(L.cap), qw, dz: 0, align: 'left' };
         }),
+        // Le plugin (2026-11-08, les pistes typees) : le type de chaque piste en bas au centre de son pas (BD ... CY, BD2 ... CY2),
+        // comme les voix de la face V.4.0
+        ...(PLUGIN_RYTM
+          ? Array.from({ length: 16 }, (_, i): KeyLabelSpec => {
+              const r = dt2StepRect(i);
+              const L = RYTM_FACEPLATE.steps.legend.voice;
+              const text = `${PLUGIN_TRACK_TYPES[i % 8]}${i >= 8 ? '2' : ''}`;
+              // PERFORM ouvert (2026-11-12) : le nom du pad a la place, en orange (state/perform.ts)
+              const altText = PERF_PADS[i]?.label;
+              return { id: `stept-${i + 1}`, text, x: fpX(r.x + r.w / 2), z: fpZ(r.y + r.h - 4), w: fpU(r.w), d: fpU(r.h), group: 'stepv', rest: 'ink', cap: fpU(L.cap), qw: fpU(L.w), dz: 0, ...(altText ? { altText } : {}) };
+            })
+          : []),
       ]
     : [
       ...RYTM_FACEPLATE.buttons.keys.map((b, i): KeyLabelSpec => {
@@ -537,11 +602,32 @@ const DT2_SILK_TEXTS = (): SilkText[] => {
   const out: SilkText[] = FACE_KNOBS.map((k, i) => ({ text: FP_KNOBS.labels[i] ?? PAGE_KNOB_LETTERS[i], x: k.x, z: k.labelZ, cap: PAGE_KNOBS.cap, maxW: PAGE_KNOBS.labelW, group: 'genc', weight: 700, alpha: 0.9 }));
   for (const s of S.knobs) {
     const cy = s.cy + s.d / 2 + S.legend.gap + S.legend.cap / 2;
-    out.push({ text: s.legend, x: fpX(s.cx), z: fpZ(cy), cap: fpU(S.legend.cap), maxW: fpU(21), group: 'side', weight: 700, alpha: 0.9 });
+    // Le plugin (2026-11-09) : Main Volume, Level/Data, comme la DT2
+    const legend = PLUGIN_RYTM ? (s.id === 'mvol' ? 'Main Volume' : 'Level/Data') : s.legend;
+    out.push({ text: legend, x: fpX(s.cx), z: fpZ(cy), cap: fpU(S.legend.cap), maxW: fpU(21), group: 'side', weight: PLUGIN_RYTM ? 500 : 700, alpha: PLUGIN_RYTM ? 0.75 : 0.9, ...(PLUGIN_RYTM ? { tracking: 0.06 } : {}) });
     if (s.alt) out.push({ text: s.alt, x: fpX(s.cx), z: fpZ(cy + S.legend.cap / 2 + S.alt.gap + S.alt.cap / 2), cap: fpU(S.alt.cap), maxW: fpU(21), group: 'alt', weight: 700, ink: 'alt', alpha: 1 });
   }
   const T = DT2.silk.trackMute;
-  out.push({ text: T.text, x: fpX(T.cx), z: fpZ(T.cy), cap: fpU(T.cap), group: 'alt', weight: 700, ink: 'alt', alpha: 1 });
+  // Le plugin (2026-11-13, Mika : "je n'ai pas besoin de l'ecriture Track/Mute entre les pads, ca ne me sert a rien") : ni le
+  // mot ni son accolade (theme.ts SILK_STROKES) ; le site garde TRACK/MUTE
+  if (!PLUGIN_RYTM) out.push({ text: T.text, x: fpX(T.cx), z: fpZ(T.cy), cap: fpU(T.cap), group: 'alt', weight: 700, ink: 'alt', alpha: 1 });
+  if (PLUGIN_RYTM) {
+    // La fonction FUNC de chaque touche imprimee dessous, en orange (la DT2 : Quantize sous TRIG...), 1 sous la touche
+    // 2026-11-11 (Mika : "les ecritures sous les boutons doivent etre plus discretes, regarde la Digitakt") : plus petites,
+    // fines, serrees (l'interlettrage d'un texte courant), l'orange attenue
+    const A = { gap: 0.9, cap: 1.16 };
+    const under = (text: string, cx: number, bottom: number, maxW: number): SilkText => ({ text, x: fpX(cx), z: fpZ(bottom + A.gap + A.cap / 2), cap: fpU(A.cap), maxW: fpU(maxW), group: 'funcAlt', weight: 400, ink: 'alt', alpha: 0.82, tracking: 0.04 });
+    for (const b of DT2.buttons.keys) {
+      const t = PLUGIN_SILK[b.id];
+      if (t) out.push(under(t, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h, b.cls === 'P' ? 16.5 : 21));
+    }
+    // Les scenes et le crossfader (a la place des fleches de la DT2) : leurs noms dessous, en blanc
+    const Sc = DT2.scenes;
+    const name = (text: string, cx: number, bottom: number): SilkText => ({ text, x: fpX(cx), z: fpZ(bottom + A.gap + A.cap / 2), cap: fpU(A.cap), maxW: fpU(14), group: 'funcAlt', weight: 400, alpha: 0.68, tracking: 0.04 });
+    out.push(name('Scene A', Sc.a.rect.x + Sc.a.rect.w / 2, Sc.a.rect.y + Sc.a.rect.h));
+    out.push(name('Crossfade', (Sc.xfade.x0 + Sc.xfade.x1) / 2, Sc.a.rect.y + Sc.a.rect.h));
+    out.push(name('Scene B', Sc.b.rect.x + Sc.b.rect.w / 2, Sc.b.rect.y + Sc.b.rect.h));
+  }
   return out;
 };
 
@@ -608,7 +694,8 @@ export const TWIN_ARIA = {
   no: 'No (NO), Escape: back; after a page key, reload that page from the save point; FUNC + NO: reload everything',
   ptn: 'Pattern (PTN), key E: the 16 patterns on the steps; press twice: KIT, the presets; FUNC + PTN: banks',
   trig: 'Trig page (TRIG): note, velocity, length, probability, condition, micro timing; press again for retrig; then YES: a random beat; FUNC + TRIG: tempo',
-  mod: 'Modulation page (MOD): two LFOs per voice, press again for LFO 2; FUNC + MOD: mixer',
+  // le plugin (2026-11-19, Mika : "appelle le LFO sur la machine, pas MOD")
+  mod: PLUGIN_RYTM ? 'LFO page (LFO): the two LFOs of the track, press again for LFO 2/2 (VAR); FUNC + LFO: mixer' : 'Modulation page (MOD): two LFOs per voice, press again for LFO 2; FUNC + MOD: mixer',
   group: 'MM-RYTM drum machine',
   soundNoVoice: PORTRAIT ? 'Sound: tap a pad first' : 'Sound: pick a voice first, keys A S D F and Z X C V',
   // Le crossfader (2026-10-27, P2-20) : son jumeau, un curseur natif

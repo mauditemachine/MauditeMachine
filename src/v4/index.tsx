@@ -66,6 +66,7 @@ import { djDecks } from './dj/theme';
 import { presskit } from './state/presskit';
 import { useReducedMotion } from './state/motion';
 import { section } from './state/section';
+import { installFullPlugins } from './state/fullPlugins';
 import { HOOD_SECTIONS, SECTION_ROUTES, missingTrack, sectionFromPath, sectionTitle, trackSlugOf } from './state/sectionRoute';
 import { TRACKS } from './data';
 import { view } from './state/view';
@@ -824,6 +825,8 @@ const V4Shell: React.FC = () => {
 const V4App: React.FC = () => {
   // Drapeaux relus a chaque montage (navigation SPA comprise)
   useMemo(() => syncFlags(), []);
+  // Sur ordi, les full plugins a la place de la table (2026-11-28, state/fullPlugins.ts)
+  useEffect(() => installFullPlugins(), []);
   return (
     <EngineProvider>
       <EngineBridge />

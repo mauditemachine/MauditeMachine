@@ -1,8 +1,8 @@
 {
   "mm808": {
     "name": "MM-RYTM",
-    "version": "7.3",
-    "fingerprint": "sha256:9671407572742cf38a547f0ad767965022cbc023cd4aa6d0bb6f9d0d7e2e16ea",
+    "version": "7.4",
+    "fingerprint": "sha256:cccc65383eabbad6ece91083dfc219425ea3870cfcca051cfe0a4367de797fd2",
     "history": [
       { "version": "3.0", "date": "2026-10-08", "note": "machine Elektron, pages, P-LOCK" },
       { "version": "4.0", "date": "2026-10-27", "note": "face V.4.0 256 x 156 mm, ecran 4.3 pouces, 8 potards, 12 touches, sans pads" },
@@ -27,7 +27,8 @@
       { "version": "7.0", "date": "2026-11-10", "note": "face V.7.0 du site : ecran cliquable, 8 potards A a H a droite qui suivent la page, voix et 16 pas en bas ; telephone : languette TOUCH CONTROLS, cadrage sous la barre de Safari 26", "sha": "e4bf991" },
       { "version": "7.1", "date": "2026-11-10", "note": "DIST refaite facon gros hardcore (gain jusqu'a 40 dB, ecretage dur, mordant a 2.5 kHz) et COMP qui pousse (plus dense, il pompe, plafonne a 0 dB)", "sha": "5ef8e6a" },
       { "version": "7.2", "date": "2026-11-13", "note": "telephone : knobs GLOBAL FX plus gros, numeros sur les pas et noms sur les pads, plus de crochets", "sha": "e5ac5e9" },
-      { "version": "7.3", "date": "2026-11-16", "note": "telephone : moins de charge pendant la lecture avec MM-ARP (la machine cachee ne fait plus rendre d'images, les reglages tournes au doigt sont regroupes)", "sha": "c603f74" }
+      { "version": "7.3", "date": "2026-11-16", "note": "telephone : moins de charge pendant la lecture avec MM-ARP (la machine cachee ne fait plus rendre d'images, les reglages tournes au doigt sont regroupes)", "sha": "c603f74" },
+      { "version": "7.4", "date": "2026-12-06", "note": "plugin MM-RYTM : face B, OPEN facon MM-ARP, knobs Moog, PAGE 64 pas, COND simple", "sha": "73a2c695" }
     ]
   },
   "voy": {

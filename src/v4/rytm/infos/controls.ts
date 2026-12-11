@@ -170,7 +170,7 @@ export const RAW_CONTROLS = {
     section: 'MASTER',
     title: 'MASTER',
     text: "Le volume de tout le MM-RYTM, voix et effets compris (les envois REVERB et DELAY suivent) : un gain au carré, -3,9 dB au réglage d'usine (102), 0 dB tout en haut. Il est dans l'écran, en haut à droite, à gauche du tempo (sur HOME et dans la vue PAGE) : sept barres qui montent avec lui. Il se règle au potard A du MIXER, onglet 2/2 MASTER (FUNC + MOD, puis MOD encore) : glisse-le de haut en bas (Maj : plus fin), ou sa molette ; deux clics le remettent à -3,9 dB. Il ne touche ni le MM-BASS, ni le MM-ARP, ni le volume du site.",
-    tip: 'Règle MASTER une fois, puis équilibre les machines au MIXER du MM-DECKS (voie 1).',
+    tip: 'Règle MASTER une fois, puis équilibre les machines entre elles.',
     phone: {
       text: "Le volume de tout le MM-RYTM, voix et effets compris (les envois REVERB et DELAY suivent) : un gain au carré, -3,9 dB au réglage d'usine (102), 0 dB tout en haut. Il est dans l'écran, en haut à droite, à gauche du tempo (sur HOME et dans la vue PAGE) : sept barres qui montent avec lui, son niveau en dB à côté quand la place le permet. Glisse-le de haut en bas, il se cerne tant que tu le tiens ; deux tapes le remettent à -3,9 dB ; le pied de l'écran dit sa valeur. Il ne touche ni le MM-BASS, ni le MM-ARP, ni le volume du site.",
     },
@@ -178,9 +178,9 @@ export const RAW_CONTROLS = {
   tempo: {
     section: 'TEMPO',
     title: 'TEMPO',
-    text: "Le tempo de tout le studio, de 100 à 150 BPM : le MM-BASS et le MM-ARP le suivent. Il est dans l'écran, en haut à droite, à côté du i. Il se règle au potard A de la page TEMPO (FUNC + TRIG ; B y est le SWING), ou au potard B du MIXER MASTER (FUNC + MOD, puis MOD) : glisse-le vers le haut pour accélérer (Maj : plus fin), sa molette va de 1 BPM, deux clics le remettent à 130. Sur la page TEMPO, chaque tape sur YES est un TAP : après 4 tapes, le tempo suit leur moyenne, arrondie au BPM. Pendant le SYNC du MIXER (MM-DECKS), il suit le tempo de la platine MASTER (124.4 SYNC à l'écran). Le DELAY suit ce tempo.",
+    text: "Le tempo de tout le studio, de 100 à 150 BPM : le MM-BASS et le MM-ARP le suivent. Il est dans l'écran, en haut à droite, à côté du i. Il se règle au potard A de la page TEMPO (FUNC + TRIG ; B y est le SWING) : glisse-le vers le haut pour accélérer (Maj : plus fin), sa molette va de 1 BPM, deux clics le remettent à 130. Sur la page TEMPO, chaque tape sur YES est un TAP : après 4 tapes, le tempo suit leur moyenne, arrondie au BPM. Le DELAY suit ce tempo.",
     phone: {
-      text: "Le tempo de tout le studio, de 100 à 150 BPM : le MM-BASS et le MM-ARP le suivent. Il est dans l'écran, en haut à droite, à côté du i (sur HOME et dans la vue PAGE) : son nombre et sa course dessous. Glisse-le vers le haut pour accélérer (100 px = 50 BPM), il se cerne tant que tu le tiens ; deux tapes le remettent à 130 ; le pied de l'écran dit TEMPO 128 BPM. Pendant le SYNC du MIXER (MM-DECKS), il suit le tempo de la platine MASTER : l'écran le dit au dixième (124.4 SYNC), et le TEMPO glissé revient à celui des platines tant que le SYNC le mène. Le DELAY suit ce tempo (TIME, sur sa page de GLOBAL FX).",
+      text: "Le tempo de tout le studio, de 100 à 150 BPM : le MM-BASS et le MM-ARP le suivent. Il est dans l'écran, en haut à droite, à côté du i (sur HOME et dans la vue PAGE) : son nombre et sa course dessous. Glisse-le vers le haut pour accélérer (100 px = 50 BPM), il se cerne tant que tu le tiens ; deux tapes le remettent à 130 ; le pied de l'écran dit TEMPO 128 BPM. Le DELAY suit ce tempo (TIME, sur sa page de GLOBAL FX).",
     },
     tip: '118 à 124 BPM pour l’indie dance et la dark disco, 124 à 128 pour le minimal et la house, 130 et plus pour la techno.',
   },

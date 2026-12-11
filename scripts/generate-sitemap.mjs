@@ -74,9 +74,8 @@ const ROUTES = [
   { path: '/mixtapes/', changefreq: 'monthly' },
   { path: '/contact/', changefreq: 'yearly' },
   { path: '/goodies/', changefreq: 'monthly' },
-  // les pages des plugins (2026-11-25) ; /mm-rytm/play/ et /mm-arp/play/ (noindex) n'y sont pas
-  { path: '/mm-rytm/', changefreq: 'monthly' },
-  { path: '/mm-arp/', changefreq: 'monthly' },
+  // la page des plugins (2026-12-01, avant /mm-rytm/ et /mm-arp/) ; /mm-rytm/play/ et /mm-arp/play/ (noindex) n'y sont pas
+  { path: '/vst3/', changefreq: 'monthly' },
   { path: '/merch/', changefreq: 'monthly' },
   { path: '/studio/', changefreq: 'yearly' },
   // la page Radar de la v2
@@ -235,10 +234,9 @@ const llmsLines = [
   '',
   '- [MM-RYTM](https://mauditemachine.com/mm-studio/drum-machine/): drum machine, eight voices (BD, SD, CH, OH, CP, TOM, HT, CY), 16 steps, parameter locks, 16 patterns, a SYNTH or SAMPLE layer per voice, voice and global effects',
   '- [MM-ARP](https://mauditemachine.com/mm-studio/synth/): synth with two oscillators and a sub, a ladder filter, an arpeggiator and eight chord pads in F# minor',
-  '- [MM-DECKS](https://mauditemachine.com/mm-studio/dj-decks/): two to four DJ decks and a mixer (GAIN -12 to +12 dB, three band EQ, VU meters) that also takes MM-RYTM and MM-ARP, with a sampler in each deck',
   '- MIDI: every parameter can be assigned with MIDI LEARN (Web MIDI: Chrome, Edge, Opera, Firefox); ready-made setups for a Melbourne Instruments Roto-Control, downloaded from the MIDI panel and imported in ROTO-SETUP, with no MIDI LEARN needed',
   '- UNDO and REDO, presets saved in the browser, Dark and Light appearances',
-  '- Free VST3 plugins: [MM-RYTM](https://mauditemachine.com/mm-rytm/) (Mac and Windows, playable in the browser at https://mauditemachine.com/mm-rytm/play/) and [MM-ARP](https://mauditemachine.com/mm-arp/) (Mac, playable in the browser at https://mauditemachine.com/mm-arp/play/), sent by email',
+  '- Free VST3 plugins: [MM-RYTM and MM-ARP](https://mauditemachine.com/vst3/) (Mac and Windows; playable in the browser at https://mauditemachine.com/mm-rytm/play/ and https://mauditemachine.com/mm-arp/play/), download at https://mauditemachine.com/download/',
   '- SHARE: the MM-RYTM beat as a link (https://mauditemachine.com/?m=rytm&b=...) that opens it, steps, sounds and effects included',
   '- [Drum patterns](https://mauditemachine.com/mm-studio/drum-patterns/): ten styles (acid house, dark disco, indie dance, minimal, rolling techno, techno, house, electro, EBM, italo disco), each with its 16-step grid and velocities, a MIDI file and a link that plays it on MM-RYTM; also in [French](https://mauditemachine.com/fr/mm-studio/rythmes/) and [Spanish](https://mauditemachine.com/es/mm-studio/ritmos/)',
   ...patternEn.map((p) => {
@@ -252,7 +250,7 @@ const llmsLines = [
   '## Main pages',
   '',
   '- [Home](https://mauditemachine.com/): bio, upcoming shows, listening links, booking',
-  '- [MM-STUDIO](https://mauditemachine.com/mm-studio/): the drum machine, synth and DJ decks of the home page, playable in the browser',
+  '- [MM-STUDIO](https://mauditemachine.com/mm-studio/): the drum machine and synth of the home page, playable in the browser',
   '- [Accueil en français](https://mauditemachine.com/fr/)',
   '- [Inicio en español](https://mauditemachine.com/es/)',
   '- [Tracks and releases](https://mauditemachine.com/tracks/): every original track and remix, one page each',

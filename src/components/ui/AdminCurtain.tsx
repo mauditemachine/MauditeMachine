@@ -10,6 +10,7 @@
  */
 
 import React, { useState } from 'react';
+import { getSession } from '../../admin/panel/api';
 
 const HASH = (import.meta.env.VITE_STATS_PASSWORD_HASH || '').trim().toLowerCase();
 const SESSION_KEY = 'mm_stats_ok';
@@ -26,7 +27,7 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 const AdminCurtain: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [open, setOpen] = useState(() => isLocalhost() || sessionStorage.getItem(SESSION_KEY) === HASH);
+  const [open, setOpen] = useState(() => isLocalhost() || !!getSession() || sessionStorage.getItem(SESSION_KEY) === HASH);
   const [value, setValue] = useState('');
   const [error, setError] = useState(false);
 

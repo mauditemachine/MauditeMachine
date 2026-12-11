@@ -5,7 +5,7 @@
 
 import { clock, type StepEvent } from '../../audio/clock';
 import { context as audioCtx } from '../../audio/drums';
-import { isLockTrig, lockOf, sameLocks, withLock, withoutLock, type LockId, type Locks } from '../../audio/locks';
+import { isLockTrig, lockOf, sameLocks, slideBit, withLock, withoutLock, type LockId, type Locks } from '../../audio/locks';
 import { VEL_MAX, pattern, velocity, type Steps } from '../../audio/pattern';
 import { lcdMessage } from '../../state/lcdMessage';
 import { lcdSamples } from '../../state/lcdSamples';
@@ -23,6 +23,7 @@ import { hiLockable, lockTrack, slotDomain } from './locks';
 import { noHolders } from './face';
 import { curScreen, layerIdOf, soundFamily } from '../kit';
 import { liveOn } from '../live';
+import { extHead, trackStepAt } from '../../plugin/head';
 
 export const liveRunning = (): boolean => liveOn() && clock.running;
 
@@ -43,6 +44,34 @@ export function heardNow(ts = -1): number | null {
   return c.currentTime - ((c.outputLatency || 0) + (c.baseLatency || 0)) - age;
 }
 
+/**
+ * Le pas entendu maintenant. Au site : le journal de l'horloge a l'heure entendue. Dans le plugin (2026-11-11, Mika : "en
+ * cliquant deux fois dans REC je veux pouvoir faire des enregistrements d'automations en live") : le moteur C++ joue, son
+ * horloge n'a pas de journal ici ; le pas est celui de sa tete de lecture (plugin/head.ts, mm_transport), le pattern celui
+ * qu'il joue. null : a l'arret.
+ */
+export function heardEntry(ts = -1): StepEvent | null {
+  if (extHead.active()) {
+    const h = extHead.get();
+    if (!h) return null;
+    return { seq: h.seq, step: ((h.step % 16) + 16) % 16, when: 0, expected: 0, at: 0, mask: h.mask, off: 0, abs: h.seq, slot: typeof h.pat === 'number' ? h.pat : -1 };
+  }
+  const t = heardNow(ts);
+  return t === null ? null : clock.entryAt(t);
+}
+
+/**
+ * Le pas d'une piste au pas entendu e. Au site, celui du motif. Dans le plugin, une piste a sa longueur (TLEN) boucle
+ * depuis le debut du pattern sans repartir avec lui (Engine.cpp : rel modulo TLEN) : son pas a elle, pas celui du pattern.
+ */
+export function liveStepOf(e: StepEvent, inst: TrackKey): number {
+  if (!extHead.active() || !liveCur(e.slot)) return e.step;
+  const h = extHead.get();
+  if (!h) return e.step;
+  const tlen = Math.round(pattern.get().trigs?.[inst]?.tlen ?? 0);
+  return trackStepAt(h, pattern.stepCount(), pattern.loopPage(), tlen) % 16;
+}
+
 let liveTimer = 0;
 /** Le dernier pas entendu (sa position depuis PLAY) : livePoll ecrit a chaque nouveau. */
 let liveAbs = -1;
@@ -58,7 +87,22 @@ export interface LiveKnob {
   screen: RytmScreenId;
   face: number;
   at: number;
+  /**
+   * Le plugin (2026-11-12, le geste fluide) : le dernier pas que ce geste a ecrit (sa position depuis PLAY, son pas de
+   * piste, son emplacement ; -1 : aucun), et dirty : il a tourne depuis, le pas suivant prendra sa valeur meme s'il ne
+   * tourne plus.
+   */
+  abs?: number;
+  step?: number;
+  pat?: number;
+  dirty?: boolean;
 }
+/**
+ * Le plugin : les gestes en cours, un par reglage (pageDial remet st.liveKnob a null a chaque cran ; eux disent si ce cran
+ * continue un geste). Un geste vit tant que son potard tourne, est tenu, ou attend le pas suivant (dirty).
+ */
+const gestures = new Map<string, LiveKnob>();
+const gestureKey = (slot: PageSlot, inst: TrackKey, screen: RytmScreenId): string => `${inst}|${screen}|${slot.lock ?? ''}`;
 /** Tourne il y a moins de ce temps (ou tenu) : le potard ecrit encore sur le pas qui arrive. */
 const LIVE_KNOB_MS = 220;
 /** Les voix qu'on efface (NO tenue + leur pad). */
@@ -76,10 +120,13 @@ export function liveEnter(): void {
   dtFace.setRec(true);
   dtFace.setLive(true);
   liveAbs = -1;
+  gestures.clear();
   window.clearInterval(liveTimer);
   liveTimer = window.setInterval(livePoll, 15);
   // La face DT2 (la relecture de la V.6.0) : les 16 TRIG jouent et s'ecrivent
-  lcdMessage.show(clock.running ? (DT2_FACE ? 'LIVE REC: PLAY TRIG 1-16, TURN A KNOB' : 'LIVE REC: PLAY STEPS 1-8, TURN A KNOB') : 'LIVE REC ARMED · PLAY: GO', 2000);
+  // Le plugin : l'en-tete de l'ecran montre 26 lettres, des messages courts
+  if (extHead.active()) lcdMessage.show(clock.running ? '● LIVE REC: TURN A KNOB' : 'LIVE REC ARMED: PRESS PLAY', 2400);
+  else lcdMessage.show(clock.running ? (DT2_FACE ? 'LIVE REC: PLAY TRIG 1-16, TURN A KNOB' : 'LIVE REC: PLAY STEPS 1-8, TURN A KNOB') : 'LIVE REC ARMED · PLAY: GO', 2000);
 }
 
 /** Sortir de LIVE REC ; rec : le grid rec reste allume (● en LIVE REC), sinon tout l'enregistrement s'eteint. */
@@ -91,6 +138,7 @@ export function liveExit(rec: boolean): void {
   liveTimer = 0;
   liveErase.clear();
   st.liveKnob = null;
+  gestures.clear();
   // Sortir n'arme jamais le double appui (la revue de D3b R5)
   st.recTapAt = -Infinity;
   undo.hold('mm808', false);
@@ -143,8 +191,8 @@ function liveLockable(slot: PageSlot, t: TrackKey): boolean {
  * Le verrou du potard sur le pas s (le manuel [M1] 10.2.3 et 10.9.1 : en LIVE RECORDING, les reglages "are recorded as parameter
  * locks and add lock trigs where needed") : un pas sans trig de la voix recoit un lock trig.
  */
-function liveLockAt(k: LiveKnob, e: StepEvent): void {
-  const s = e.step;
+function liveLockAt(k: LiveKnob, e: StepEvent, from = -1): void {
+  const s = liveStepOf(e, k.inst);
   const id = k.slot.lock as LockId;
   const v = k.v;
   const val = id === 'pan' || id === 'fenv' ? (Math.abs(v) < 0.02 ? 0 : v) : id === 'tune' ? Math.round(v * 24) / 24 : v;
@@ -152,14 +200,37 @@ function liveLockAt(k: LiveKnob, e: StepEvent): void {
   const x = Math.max(lo, Math.min(hi, val));
   const p = liveRow(e.slot);
   const trig = velocity(p.steps, k.inst, s) === 0 && !isLockTrig(p.locks, k.inst, s);
+  // Le plugin : l'ecran dit ce qui s'ecrit et sur quel pas (Mika : "ca ne fait rien" : rien ne le montrait)
+  if (extHead.active()) lcdMessage.show(`● REC ${k.slot.lockName ?? k.slot.label} > STEP ${String(s + 1).padStart(2, '0')}`, 900);
+  // Le plugin (le geste fluide) : le pas d'avant du meme geste (from) GLISSE vers celui-ci (audio/locks.ts sld)
+  const bit = from >= 0 && from !== s ? slideBit(id) : 0;
+  const sldOf = (locks: Readonly<Locks>): number => (lockOf(locks, k.inst, from)?.sld ?? 0) | bit;
   if (liveCur(e.slot)) {
     if (trig) pattern.setLock(k.inst, [s], 'ltrg', 1);
     pattern.setLock(k.inst, [s], id, x);
+    if (bit) pattern.setLock(k.inst, [from], 'sld', sldOf(pattern.get().locks));
     return;
   }
   // Le pattern qu'on entend n'est plus le courant (la revue de D3b R9) : son emplacement
-  const l = withLock(trig ? withLock(p.locks, k.inst, [s], 'ltrg', 1) : p.locks, k.inst, [s], id, x);
+  let l = withLock(trig ? withLock(p.locks, k.inst, [s], 'ltrg', 1) : p.locks, k.inst, [s], id, x);
+  if (bit) l = withLock(l, k.inst, [from], 'sld', sldOf(l));
   liveWrite(e.slot, p.steps, l);
+}
+
+/**
+ * Le plugin (2026-11-12, Mika : "je voudrais que ce soit encore plus fin, quand je bouge des knobs ca doit etre fluide") :
+ * un geste ecrit UNE valeur par pas, celle du potard quand la tete y entre (ce que le pas a joue pendant la prise), et le
+ * pas d'avant du geste glisse vers elle (sld) : a la relecture le moteur va d'une valeur a la suivante sur la duree du
+ * pas, au lieu d'un escalier. Le premier pas d'un geste prend sa premiere valeur ; le dernier, celle ou le potard s'arrete.
+ */
+function liveStepWrite(k: LiveKnob, e: StepEvent): void {
+  const s = liveStepOf(e, k.inst);
+  const link = (k.abs ?? -1) >= 0 && e.abs === (k.abs as number) + 1 && k.pat === e.slot;
+  liveLockAt(k, e, link ? (k.step ?? -1) : -1);
+  k.abs = e.abs;
+  k.step = s;
+  k.pat = e.slot;
+  k.dirty = false;
 }
 
 /**
@@ -169,22 +240,49 @@ function liveLockAt(k: LiveKnob, e: StepEvent): void {
 export function liveKnobTurn(slot: PageSlot, v: number, screen: RytmScreenId): void {
   // La piste du P-LOCK (la face DT2 : la piste active, T9 a T16 comprises ; sinon la voix du motif)
   const inst = lockTrack();
-  if (!inst || !liveLockable(slot, inst)) return;
-  st.liveKnob = { slot, v, inst, screen, face: st.liveFace, at: performance.now() };
-  const t = heardNow();
-  const e = t === null ? null : clock.entryAt(t);
+  if (!inst || !liveLockable(slot, inst)) {
+    // Le plugin : jamais un geste qui ne fait rien en silence. Un reglage de toute la machine (PERFORM, la page FX globale)
+    // ne s'ecrit pas sur des pas ; sans piste choisie, ou un bloc sans verrou (le sample, la machine) : l'ecran le dit
+    if (extHead.active() && slot.label) {
+      if (!inst) lcdMessage.show('LIVE REC: PICK A TRACK', 1600);
+      else if (slot.scope === 'all') lcdMessage.show(`${slot.label}: GLOBAL, NO REC`, 1600);
+      else lcdMessage.show(`${slot.label}: NOT RECORDED`, 1400);
+    }
+    return;
+  }
+  const now = performance.now();
+  if (extHead.active()) {
+    // Le plugin : ce cran continue-t-il le geste (le meme potard, la meme piste, la meme page, sans pause) ?
+    const key = gestureKey(slot, inst, screen);
+    const g = gestures.get(key);
+    const cont = !!g && g.face === st.liveFace && (now - g.at < LIVE_KNOB_MS || (g.face >= 0 && faceTouch.held(g.face)) || g.dirty === true);
+    const k: LiveKnob = cont && g ? g : { slot, v, inst, screen, face: st.liveFace, at: now, abs: -1, step: -1, pat: -1, dirty: false };
+    k.slot = slot;
+    k.v = v;
+    k.at = now;
+    gestures.set(key, k);
+    st.liveKnob = k;
+    const e = heardEntry();
+    if (!e) return;
+    // Le pas deja ecrit par ce geste garde sa valeur d'entree : celle-ci ira au pas suivant
+    if (cont && e.abs === k.abs) k.dirty = true;
+    else liveStepWrite(k, e);
+    return;
+  }
+  st.liveKnob = { slot, v, inst, screen, face: st.liveFace, at: now };
+  const e = heardEntry();
   if (e) liveLockAt(st.liveKnob, e);
 }
 
 /** Le potard d'avant ecrit-il encore (la revue de D3b R2 R11) : lui, tourne il y a moins de LIVE_KNOB_MS ou tenu, sur sa page et sa voix, hors CONTROL ALL. */
 function liveKnobOn(k: LiveKnob): boolean {
   if (ctlAllOn() || lockTrack() !== k.inst || curScreen() !== k.screen) return false;
-  return performance.now() - k.at < LIVE_KNOB_MS || (k.face >= 0 && faceTouch.held(k.face));
+  return performance.now() - k.at < LIVE_KNOB_MS || (k.face >= 0 && faceTouch.held(k.face)) || k.dirty === true;
 }
 
 /** Efface la voix au pas entendu e (son trig et ses verrous), dans le pattern qu'on entend. */
 export function liveEraseAt(inst: TrackKey, e: StepEvent): void {
-  const s = e.step;
+  const s = liveStepOf(e, inst);
   if (liveCur(e.slot)) {
     const p = pattern.get();
     if (velocity(p.steps, inst, s) > 0) pattern.clearStep(inst, s);
@@ -201,15 +299,24 @@ export function liveEraseAt(inst: TrackKey, e: StepEvent): void {
 function livePoll(): void {
   if (!liveRunning()) {
     liveAbs = -1;
+    if (gestures.size > 0) gestures.clear();
     return;
   }
-  const t = heardNow();
-  const e = t === null ? null : clock.entryAt(t);
+  const e = heardEntry();
   if (!e || e.abs === liveAbs) return;
   liveAbs = e.abs;
   // L'effacement : seulement tant que NO est tenue (la revue de D3b R15)
   if (noHolders.size === 0) liveErase.clear();
   for (const inst of liveErase) liveEraseAt(inst, e);
+  // Le plugin : chaque geste en cours ecrit la valeur de son potard a l'entree du pas (pageDial vide st.liveKnob a chaque
+  // cran, les gestes restent) ; un geste fini s'en va
+  if (extHead.active()) {
+    for (const [key, g] of gestures) {
+      if (liveKnobOn(g)) liveStepWrite(g, e);
+      else gestures.delete(key);
+    }
+    return;
+  }
   const k = st.liveKnob;
   if (k && liveKnobOn(k)) liveLockAt(k, e);
 }

@@ -28,7 +28,18 @@ export const TOPIC_SUBJECT: Readonly<Record<ContactTopic, string>> = {
   other: 'Message',
 };
 
-let draft: ContactDraft = { topic: 'booking', subject: TOPIC_SUBJECT.booking, message: '', seq: 0, scroll: false };
+/**
+ * 2026-12-02 : /contact/?topic=live ou ?topic=press (boutons Book a set et Interview de la page /presskit/, hors de la
+ * machine) : l'objet propose au chargement.
+ */
+function initialTopic(): ContactTopic {
+  if (typeof window === 'undefined') return 'booking';
+  const t = new URLSearchParams(window.location.search).get('topic');
+  return t && t in TOPIC_SUBJECT ? (t as ContactTopic) : 'booking';
+}
+
+const firstTopic = initialTopic();
+let draft: ContactDraft = { topic: firstTopic, subject: TOPIC_SUBJECT[firstTopic], message: '', seq: 0, scroll: false };
 const listeners = new Set<() => void>();
 
 export const contactDraft = {

@@ -14,7 +14,9 @@ const TABS = [
   { to: '/mm-admin/stats', label: 'Stats', end: false },
 ];
 
-const AdminNav: React.FC = () => (
+const AdminNav: React.FC = () =>
+  // 2026-12-10 : sous /admin, le panneau a sa propre navigation (bouton Admin en haut)
+  typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? null : (
   <nav
     aria-label="Navigation admin"
     className="flex items-center gap-2 mb-6"

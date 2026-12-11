@@ -1153,3 +1153,15 @@ Mika : « retourne à la version de base avant que nous décidions de rajouter p
   section 6 de contexte.md) ; firmware:stamp (sources de src/v4 changees en v54 a v56, versions inchangees, le site ne
   bouge pas) ; contexte.md : etat v56, piege de mm-arp-latest, releases publiques verifiees, attentes de Mika.
 - Tests apres fusion : tsc 105 ; firmware:check OK ; npm run plugin:arp:web ; dbl54 (double clic) TOUT OK.
+
+## 2026-12-11 : v54 a v56 fusionnees dans main
+
+- Mika : "oui fusionne dans main". main avait 161 commits de plus depuis le 25 nov (MM-ARP Windows, niveau -3 dBFS du
+  site, MM-DECKS VST3, MM-RYTM des lots 31 a 47 V.7.4, pages a part, /admin). Fusion de main dans la branche : conflits
+  dans contexte.md (version de main reprise, section 6 reecrite pour la v56) et src/v4/firmware.json (empreintes
+  reposees, MM-RYTM V.7.4 515 fichiers, MM-ARP V.2.6 33 fichiers) ; ui/Hotspots.tsx fusionne seul (le double clic
+  PLUGIN_ARP intact a cote du travail du MM-RYTM).
+- Tests sur la fusion : tsc 105 (main seul : 105) ; firmware:check OK ; presets:test 5/5 ; face:test 7/7 ;
+  plugin:arp:web ; face en Chromium muet : __mmProbe present, vivid B, console sans erreur.
+- Branche d'essai claude/arp-3-lfo (7 dec, trois LFO, SF Pro sur les ecrans) : non fusionnee, sans les v54 a v56 ;
+  elle avait ecrit mm-arp-latest le 7 dec, le build de main la remplace.

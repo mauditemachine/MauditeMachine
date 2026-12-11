@@ -1,5 +1,32 @@
 # Page d'Administration - Maudite Machine
 
+## /admin : le panneau en ligne (depuis le 10 dec 2026)
+
+`https://mauditemachine.com/admin` : connexion obligatoire (courriel + mot de passe), un seul compte, celui de
+l'artiste. Interface sombre : tableau de bord (prochain show, chiffres, etat de la mise en ligne, derniers
+commits), Agenda des shows, Archives des shows, Discographie, Mixtapes, Radar, Merch, Bio presse, Stats.
+
+- Front : `src/admin/panel/` (`Panel.tsx` coquille + connexion, `schema.ts` les sections et leurs champs,
+  `CollectionPage.tsx` l'editeur, `Fields.tsx`, `BioPage.tsx`, `Dashboard.tsx`, `api.ts`, `panel.css`).
+- Serveur : fonction Supabase `mm-admin` (source `supabase/functions/mm-admin/index.ts`, projet Supabase
+  massive-medias, `verify_jwt` false car l'auth est dans la fonction). Le verrou est la : sans jeton signe par la
+  fonction, aucune lecture ni ecriture. Courriel et mot de passe compares a temps constant, 8 echecs par IP et par
+  15 min au plus (table `mm_admin_login_attempts`), jeton HMAC de 24 h.
+- Reglages (table `mm_admin_config`, service role seulement) : remplis une seule fois depuis l'ecran d'activation
+  de `/admin` (`/admin?code=XXXX-XXXX`), avec le code a usage unique de la cle `setup_code` : courriel autorise,
+  empreinte PBKDF2 du mot de passe (10 caracteres au moins), jeton GitHub a grain fin (depot
+  mauditemachine/MauditeMachine seulement, Contents en lecture et ecriture, Actions en lecture). Le code est
+  efface apres l'activation. Pour recommencer : vider la table et inserer un nouveau `setup_code`. Les secrets
+  `MM_ADMIN_EMAIL`, `MM_ADMIN_PASSWORD`, `MM_GITHUB_TOKEN`, s'ils existent, passent avant la table. Changer le
+  mot de passe (`POST /password`) deconnecte toutes les sessions.
+- Publier = un commit sur `main` par l'API GitHub (`admin(<section>): ...`), GitHub Actions republie le site en
+  1 a 2 minutes. Les images deposees sont converties en WebP dans le navigateur (1600 px max) puis ajoutees au
+  depot (`public/events`, `public/images/mixtapes`, `public/images/merch`, `public/images/releases`).
+- Redeployer la fonction apres modification : outil Supabase `deploy_edge_function` (nom `mm-admin`,
+  `verify_jwt` false) ou `supabase functions deploy mm-admin --no-verify-jwt`.
+- `/mm-admin` redirige vers `/admin` en ligne ; l'ancien panneau local reste sur le Mac (`npm run admin`,
+  samples du MM-RYTM).
+
 ## Accès à la page d'administration
 
 En local, serveur d'écriture démarré : `localhost:5173/ms-admin` pour les

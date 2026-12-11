@@ -26,7 +26,7 @@
 
 import { clock } from '../audio/clock';
 import { anyLocks, cleanLocks, sameLocks, type Locks } from '../audio/locks';
-import { INSTRUMENTS, STEP_COUNT, cleanPmutes, extraRows, pattern, type Steps } from '../audio/pattern';
+import { INSTRUMENTS, STEP_COUNT, cleanPmutes, extraRows, pattern, type PagesMore, type Steps } from '../audio/pattern';
 import { TRACK_KEYS } from '../audio/tracks';
 import { anyTrigs, cleanTrigs, sameTrigs, type TrigSet } from '../audio/trig';
 import { DT2_FACE, DT_FACE, type Inst } from '../theme';
@@ -95,7 +95,21 @@ function validSteps(x: unknown): Steps | null {
  * Les champs d'une sauvegarde que cette version ne connait pas (V.5.9, cahier 4.5 : ceux de V.6.1 et V.6.2, les pas 17 a
  * 128 de chaque emplacement par exemple) : recopies tels quels a chaque ecriture, pour qu'un retour arriere ne perde rien.
  */
-const KNOWN_KEYS = new Set(['slots', 'locks', 'scenes', 'pmutes', 'trigs', 'cur', 'chain']);
+const KNOWN_KEYS = new Set(['slots', 'locks', 'scenes', 'pmutes', 'trigs', 'cur', 'chain', 'more']);
+/**
+ * Les pages 2 a 4 de chaque emplacement (2026-12-06, PAGE du plugin) : sa longueur et ses pas 17 a 64 (audio/pattern.ts
+ * PagesMore) ; null : 16 pas. A cote de l'etat (qui garde les 16 premiers pas de chaque emplacement).
+ */
+let slotMore: (PagesMore | null)[] = [];
+const cleanMore = (v: unknown): PagesMore | null => {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as { len?: unknown; pages?: unknown };
+  if (typeof o.len !== 'number' || !Number.isInteger(o.len) || o.len <= STEP_COUNT || o.len > 64) return null;
+  const pages: Record<string, string> = {};
+  if (o.pages && typeof o.pages === 'object') for (const [k, r] of Object.entries(o.pages as Record<string, unknown>)) if (typeof r === 'string' && /^[0-9]{16,48}$/.test(r)) pages[k] = r;
+  return Object.keys(pages).length > 0 ? { len: o.len, pages } : { len: o.len };
+};
+const sameMore = (a: PagesMore | null | undefined, b: PagesMore | null | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 let unknownKeys: Record<string, unknown> = {};
 
 /** Les verrous a garder dans un emplacement : null sans verrou (le JSON reste court). */
@@ -118,8 +132,9 @@ function load(): PatternsState {
   const trigs: (Readonly<TrigSet> | null)[] = Array.from({ length: PATTERN_SLOTS }, () => null);
   let cur = 0;
   let chain: number[] = [0];
+  slotMore = Array.from({ length: PATTERN_SLOTS }, () => null);
   try {
-    const raw = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as { slots?: unknown[]; locks?: unknown[]; scenes?: unknown[]; pmutes?: unknown[]; trigs?: unknown[]; cur?: unknown; chain?: unknown[] } | null;
+    const raw = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as { slots?: unknown[]; locks?: unknown[]; scenes?: unknown[]; pmutes?: unknown[]; trigs?: unknown[]; cur?: unknown; chain?: unknown[]; more?: unknown[] } | null;
     if (raw && Array.isArray(raw.slots)) {
       unknownKeys = Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN_KEYS.has(k)));
       for (let i = 0; i < PATTERN_SLOTS; i += 1) slots[i] = raw.slots[i] ? validSteps(raw.slots[i]) : null;
@@ -131,6 +146,8 @@ function load(): PatternsState {
       if (Array.isArray(raw.pmutes)) for (let i = 0; i < PATTERN_SLOTS; i += 1) pmutes[i] = keepPmutes(cleanPmutes(raw.pmutes[i]));
       // Les reglages de trig de chaque pattern (V.5.1) : une sauvegarde d'avant n'en a pas
       if (Array.isArray(raw.trigs)) for (let i = 0; i < PATTERN_SLOTS; i += 1) trigs[i] = keepTrigs(cleanTrigs(raw.trigs[i]));
+      // Les pages 2 a 4 (2026-12-06)
+      if (Array.isArray(raw.more)) for (let i = 0; i < PATTERN_SLOTS; i += 1) slotMore[i] = cleanMore(raw.more[i]);
       if (Number.isInteger(raw.cur) && (raw.cur as number) >= 0 && (raw.cur as number) < PATTERN_SLOTS) cur = raw.cur as number;
       if (Array.isArray(raw.chain)) {
         const c = raw.chain.filter((v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < PATTERN_SLOTS).slice(0, CHAIN_MAX);
@@ -141,7 +158,8 @@ function load(): PatternsState {
     /* rien de retenu */
   }
   // Le motif du moment (retenu par audio/pattern.ts) est celui de l'emplacement courant, ses verrous aussi
-  slots[cur] = { ...pattern.get().steps };
+  slots[cur] = { ...pattern.page0Steps() };
+  slotMore[cur] = pattern.pagesMore();
   locks[cur] = keepLocks(pattern.get().locks);
   scenes[cur] = keepScenes(pattern.scenes.get());
   pmutes[cur] = keepPmutes(pattern.get().pmutes);
@@ -169,7 +187,8 @@ function save(): void {
       const pmutes = state.pmutes.some((m) => m !== null) ? state.pmutes : undefined;
       // Les reglages de trig de meme (V.5.1)
       const trigs = state.trigs.some((t) => t !== null) ? state.trigs : undefined;
-      window.localStorage.setItem(KEY, JSON.stringify({ slots: state.slots, ...(locks ? { locks } : {}), ...(scenes ? { scenes } : {}), ...(pmutes ? { pmutes } : {}), ...(trigs ? { trigs } : {}), cur: state.cur, chain: state.chain, ...unknownKeys }));
+      const more = slotMore.some((m) => m !== null) ? slotMore : undefined;
+      window.localStorage.setItem(KEY, JSON.stringify({ slots: state.slots, ...(locks ? { locks } : {}), ...(scenes ? { scenes } : {}), ...(pmutes ? { pmutes } : {}), ...(trigs ? { trigs } : {}), ...(more ? { more } : {}), cur: state.cur, chain: state.chain, ...unknownKeys }));
     } catch {
       /* stockage indisponible : les patterns vivent pour la visite */
     }
@@ -187,6 +206,8 @@ function apply(i: number): void {
   const steps = state.slots[i] ?? emptySteps();
   loading = true;
   pattern.replace(steps, state.locks[i] ?? {});
+  // Ses pages 2 a 4 (2026-12-06)
+  pattern.loadPages(slotMore[i] ?? null);
   // Son mute (V.5.0, 2026-10-29) : celui du pattern pose
   pattern.setPmutes(state.pmutes[i] ?? []);
   // Ses reglages de trig (V.5.1) : ceux du pattern pose
@@ -200,7 +221,14 @@ function apply(i: number): void {
 if (typeof window !== 'undefined') {
   pattern.subscribe(() => {
     if (loading) return;
-    const { steps, locks, pmutes, trigs } = pattern.get();
+    const { locks, pmutes, trigs } = pattern.get();
+    // Les 16 premiers pas, quelle que soit la page editee ; les pages 2 a 4 a cote (2026-12-06)
+    const steps = pattern.page0Steps();
+    const pm = pattern.pagesMore();
+    if (!sameMore(slotMore[state.cur], pm)) {
+      slotMore[state.cur] = pm;
+      save();
+    }
     const had = state.slots[state.cur];
     const sameL = sameLocks(state.locks[state.cur], keepLocks(locks));
     // Le mute du pattern (V.5.0) : garde dans l'emplacement courant, comme ses verrous
@@ -318,9 +346,10 @@ export const patterns = {
   },
   /** Tenir un emplacement vide : il recoit une copie du pattern courant ; false s'il est plein (ou le courant vide). */
   copyTo(i: number): boolean {
-    if (i < 0 || i >= PATTERN_SLOTS || patterns.filled(i) || isEmpty(pattern.get().steps)) return false;
+    if (i < 0 || i >= PATTERN_SLOTS || patterns.filled(i) || isEmpty(pattern.page0Steps())) return false;
     const slots = state.slots.slice();
-    slots[i] = { ...pattern.get().steps };
+    slots[i] = { ...pattern.page0Steps() };
+    slotMore[i] = pattern.pagesMore();
     // Ses verrous aussi (2026-10-08)
     const locks = state.locks.slice();
     locks[i] = keepLocks(pattern.get().locks);
@@ -337,6 +366,16 @@ export const patterns = {
     return true;
   },
   /** La chaine redevient le pattern courant seul. */
+  /**
+   * Le plugin (2026-11-08) : son moteur joue les patterns (le changement a la fin du pattern, un program change d'Ableton) ;
+   * la face suit celui qu'il joue, comme au debut d'une mesure (ses pas, ses verrous, ses scenes posees), sans rien
+   * programmer.
+   */
+  follow(i: number): void {
+    if (i < 0 || i >= PATTERN_SLOTS || (i === state.cur && state.next < 0)) return;
+    const c = state.chain;
+    switchTo(i, Math.max(0, c.indexOf(i)));
+  },
   unchain(): void {
     if (state.chain.length === 1 && state.chain[0] === state.cur) return;
     setState({ ...state, chain: [state.cur], pos: 0, next: -1 });
@@ -373,6 +412,8 @@ export const patterns = {
   },
   /** Les pas et les verrous retenus d'un emplacement (V.5.3, LIVE REC : un emplacement qui n'est pas le courant). */
   stepsOf: (i: number): Steps => state.slots[i] ?? emptySteps(),
+  /** La longueur et les pages 2 a 4 de l'emplacement i (null : 16 pas). */
+  moreOf: (i: number): PagesMore | null => slotMore[i] ?? null,
   locksOf: (i: number): Readonly<Locks> => state.locks[i] ?? {},
   /**
    * LIVE REC (V.5.3, la revue de D3b R9) : un emplacement qui n'est pas le courant recoit une frappe, un verrou ou un
@@ -415,7 +456,9 @@ export const patterns = {
     window.clearTimeout(saveTimer);
     lastTap = -Infinity;
     const slots: (Steps | null)[] = Array.from({ length: PATTERN_SLOTS }, () => null);
-    slots[0] = { ...pattern.get().steps };
+    slots[0] = { ...pattern.page0Steps() };
+    slotMore = Array.from({ length: PATTERN_SLOTS }, () => null);
+    slotMore[0] = pattern.pagesMore();
     const locks: (Readonly<Locks> | null)[] = Array.from({ length: PATTERN_SLOTS }, () => null);
     locks[0] = keepLocks(pattern.get().locks);
     const scenes: (SceneSet | null)[] = Array.from({ length: PATTERN_SLOTS }, () => null);

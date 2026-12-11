@@ -1,0 +1,139 @@
+/* Pages du site hors des machines (2026-11-27) : les couleurs et polices de la machine (src/v4/v4.css), sans rien en charger. */
+@font-face { font-family: 'MMS Radicals'; src: url('/fonts/RobotRadicals.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'MMS SF'; src: url('/fonts/SF-Pro-Display-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'MMS SF'; src: url('/fonts/SF-Pro-Display-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'MMS SF'; src: url('/fonts/SF-Pro-Display-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+html.mm-site-root, html.mm-site-root body { background: #0c0b09 !important; margin: 0 !important; padding: 0 !important; }
+
+.mms {
+  --ink: #0c0b09;
+  --line: #2e3036;
+  --bone: #f6f1e7;
+  --mute: #9a968e;
+  --yellow: #f2c230;
+  --yellow-hi: #ffd75e;
+  min-height: 100vh;
+  background: var(--ink);
+  color: var(--bone);
+  font-family: 'MMS SF', 'SF Pro Display', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.mms a { color: inherit; text-decoration: none; }
+.mms a:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; border-radius: 4px; }
+
+.mms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px 40px;
+  border-bottom: 1px solid #1d1d20;
+}
+.mms-logo img { display: block; width: 150px; height: auto; }
+.mms-burger {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bone);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.mms-burger:hover, .mms-burger[data-open='1'] { border-color: var(--yellow); }
+.mms-burger:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+.mms-burger-bars { display: grid; gap: 4px; width: 18px; }
+.mms-burger-bars i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.2s, opacity 0.2s; }
+.mms-burger[data-open='1'] .mms-burger-bars i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.mms-burger[data-open='1'] .mms-burger-bars i:nth-child(2) { opacity: 0; }
+.mms-burger[data-open='1'] .mms-burger-bars i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+.mms-head { position: relative; z-index: 30; background: var(--ink); }
+html.mms-menu-open, html.mms-menu-open body { overflow: hidden; }
+.mms-menu { position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--ink); padding: 110px 40px 40px; }
+.mms-menu[hidden] { display: none; }
+.mms-menu-list { list-style: none; margin: 0 auto; padding: 0; max-width: 1320px; }
+.mms-menu-list li { border-bottom: 1px solid #1d1d20; }
+.mms-menu-list a {
+  display: flex;
+  align-items: baseline;
+  gap: 28px;
+  padding: 14px 0;
+  font-family: 'MMS Radicals', 'Robot Radicals', 'MMS SF', sans-serif;
+  font-size: clamp(36px, 6vw, 72px);
+  line-height: 1;
+  color: var(--bone);
+  transition: color 0.15s;
+}
+.mms-menu-list a:hover, .mms-menu-list a[aria-current='page'] { color: var(--yellow); }
+.mms-menu-machines { color: var(--yellow) !important; }
+.mms-menu-num { font-family: 'MMS SF', system-ui, sans-serif; font-size: 13px; letter-spacing: 0.1em; color: var(--mute); }
+.mms-crumbs { padding: 14px 40px 0; max-width: 1320px; margin: 0 auto; }
+.mms-crumbs ol { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute); }
+.mms-crumbs li + li::before { content: '/'; margin-right: 8px; color: var(--line); }
+.mms-crumbs a:hover { color: var(--bone); }
+.mms-crumbs [aria-current='page'] { color: var(--bone); }
+
+.mms-main { max-width: 1320px; margin: 0 auto; padding: 32px 40px 40px; }
+.mms-wait { color: var(--mute); }
+
+.mms-k {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--yellow);
+}
+
+.mms-title {
+  margin: 14px 0 18px;
+  font-family: 'MMS Radicals', 'Robot Radicals', 'MMS SF', sans-serif;
+  font-weight: 400;
+  font-size: clamp(44px, 6vw, 84px);
+  line-height: 0.95;
+  overflow-wrap: anywhere;
+}
+.mms-up-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
+.mms-up-head .mms-title { margin: 0; }
+.mms-btn {
+  display: inline-block;
+  background: var(--yellow);
+  color: #111 !important;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 15px 24px;
+  border-radius: 999px;
+  transition: background 0.15s, transform 0.15s;
+}
+.mms-btn:hover { background: var(--yellow-hi); transform: translateY(-1px); }
+
+.mms-foot { display: flex; gap: 26px; flex-wrap: wrap; margin-top: 56px; padding-top: 24px; border-top: 1px solid #1d1d20; }
+.mms-foot a { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); }
+.mms-foot a:hover { color: var(--bone); }
+
+
+@media (max-width: 640px) {
+  .mms-head { padding: 14px 16px; }
+  .mms-logo img { width: 120px; }
+  .mms-main { padding: 24px 16px 32px; }
+  .mms-crumbs { padding: 12px 16px 0; }
+  .mms-menu { padding: 90px 16px 32px; }
+  .mms-menu-list a { gap: 16px; }
+  .mms-btn { display: block; text-align: center; }
+  .mms-up-head { margin-bottom: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mms-btn { transition: none; }
+  .mms-btn:hover { transform: none; }
+}

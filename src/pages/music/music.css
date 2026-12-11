@@ -1,0 +1,62 @@
+/* TRACKS et MIXTAPES (2026-11-28, MusicPage.tsx) */
+.mmm-player {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 16px;
+  margin-bottom: 32px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #141311;
+}
+.mmm-player-cover { flex: none; width: 96px; height: 96px; border-radius: 10px; object-fit: cover; }
+.mmm-blank { display: block; background: #23221f; }
+.mmm-player-body { flex: 1; min-width: 0; }
+.mmm-player-title { margin: 0; font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mmm-player-meta { margin: 2px 0 10px; font-size: 14px; color: var(--mute); }
+.mmm-player-ctrl { display: flex; align-items: center; gap: 12px; }
+.mmm-ico, .mmm-play { display: inline-grid; place-items: center; border: 0; cursor: pointer; color: var(--bone); background: transparent; }
+.mmm-ico { width: 40px; height: 40px; border-radius: 999px; }
+.mmm-ico:disabled { opacity: 0.35; cursor: default; }
+.mmm-play { width: 52px; height: 52px; border-radius: 999px; background: var(--yellow); color: #111; }
+.mmm-play:hover { background: var(--yellow-hi); }
+.mmm-buy { margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--yellow) !important; }
+.mmm-pos { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.mmm-pos input { flex: 1; accent-color: var(--yellow); }
+.mmm-time { flex: none; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.mmm-notice { margin: 6px 0 0; font-size: 12px; color: var(--mute); }
+
+.mmm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.mmm-count { margin-left: 6px; color: var(--mute); }
+.mmm-list { list-style: none; margin: 14px 0 0; padding: 0; }
+.mmm-list li { border-bottom: 1px solid #1d1d20; }
+.mmm-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--bone);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mmm-row:hover .mmm-row-title, .mmm-list li[data-current='1'] .mmm-row-title { color: var(--yellow); }
+.mmm-row:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; border-radius: 6px; }
+.mmm-row-cover { flex: none; width: 52px; height: 52px; border-radius: 6px; object-fit: cover; }
+.mmm-row-text { flex: 1; min-width: 0; display: grid; }
+.mmm-row-title { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mmm-row-meta { font-size: 13px; color: var(--mute); }
+.mmm-row-state { flex: none; width: 32px; display: grid; place-items: center; color: var(--mute); }
+.mmm-list li[data-current='1'] .mmm-row-state { color: var(--yellow); }
+
+@media (max-width: 640px) {
+  .mmm-player { gap: 12px; padding: 12px; margin-bottom: 20px; }
+  .mmm-player-cover { width: 64px; height: 64px; }
+  .mmm-player-title { font-size: 16px; }
+}

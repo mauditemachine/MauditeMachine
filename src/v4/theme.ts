@@ -15,14 +15,21 @@
 import seoMeta from '../data/seo-meta.json';
 import { fwText } from './firmware';
 import { DT2_FACEPLATE, RYTM_FACEPLATE, dt2TrackMuteDots, fpU, fpX, fpZ, type FpMark } from './rytm/faceplate';
-import { PLUGIN_ACCENT } from './theme/base';
-import { DT2_FACE, GLOBAL_FX_RULE, HEAD, type Inst, KEY_MARK, OLED, OLED_UH, PAD, PAD_FACE, PAGE_KNOB_IDS, type PageId, type PageKnobId, PLUGIN, PLUGIN_ARP, PORTRAIT, RYTM_FACE_VER, SIDE_FACE, SIDE_PADS, SILK, type SilkLogoId, type SilkText, VOICE_COLS } from './theme/base';
+import { PLUGIN_ACCENT as ARP_ACCENT } from './theme/base';
+import { DT2_FACE, GLOBAL_FX_RULE, HEAD, type Inst, KEY_MARK, OLED, OLED_UH, PAD, PAD_FACE, PAGE_KNOB_IDS, type PageId, type PageKnobId, PLUGIN, PLUGIN_RYTM, PLUGIN_ARP, PORTRAIT, RYTM_FACE_VER, SIDE_FACE, SIDE_PADS, SILK, type SilkLogoId, type SilkText, VOICE_COLS } from './theme/base';
 import { keyDz, KEYS, keyX, KNOB_RING, SILK_TEXTS } from './theme/face';
 export * from './theme/face';
-export { PLUGIN, PLUGIN_ARP, PLUGIN_KIND, type PluginKind, PORTRAIT, SILK, OLED_UH, OLED, SCENE_KEY, faceKeyX, PAD, VOICE_COLS, VOICE_KEYS, OPEN_KEY, EDIT_KEY, PADS, PAGE_KNOB_IDS, PAGE_KNOB_LETTERS, GLOBAL_FX_RULE, pageKnobX, GLOBAL_ENC_LABELS, RYTM_PAGE_KEYS, KEY_MARK, DT2_FACE, FP_OPEN } from './theme/base';
+export { PLUGIN, PLUGIN_ARP, PLUGIN_RYTM, PLUGIN_KIND, type PluginKind, PORTRAIT, SILK, OLED_UH, OLED, SCENE_KEY, faceKeyX, PAD, VOICE_COLS, VOICE_KEYS, OPEN_KEY, EDIT_KEY, PADS, PAGE_KNOB_IDS, PAGE_KNOB_LETTERS, GLOBAL_FX_RULE, pageKnobX, GLOBAL_ENC_LABELS, RYTM_PAGE_KEYS, KEY_MARK, DT2_FACE, FP_OPEN } from './theme/base';
 export type { FaceKeyId, Inst, PageId, VoicePad, PagePad, OpenPad, EditPad, PadSpec, PageKnobId, FaceKnobId, EncPlace, KeyLabelSpec, SilkText, SilkLogoId } from './theme/base';
 
 /* ---------- couleurs (spec 4.4 et 20.3) ---------- */
+
+/**
+ * La couleur secondaire du plugin (2026-11-17, Mika : "la couleur secondaire au lieu du orange boring je veux #FFD900") :
+ * l'orange des fonctions imprimees, de FUNC, des touches allumees en orange, des noms des pads de PERFORM ; OPEN a la sienne
+ * (plugin/OpenPanel.tsx). Le site garde son orange.
+ */
+export const PLUGIN_ACCENT = '#FFD900';
 
 export const HEX = {
   ink: '#0A0A0B',
@@ -34,8 +41,8 @@ export const HEX = {
   yellow: '#F2C230',
   yellowHi: '#FFD75E',
   red: '#C8442F',
-  /** orange de navigation : noms des pages et des puces, pas programmes (demande de Mika, 2026-09-30) */
-  orange: PLUGIN_ARP ? PLUGIN_ACCENT : '#FF6A13',
+  /** orange de navigation : noms des pages et des puces, pas programmes (demande de Mika, 2026-09-30) ; les plugins : leur accent */
+  orange: PLUGIN_ARP ? ARP_ACCENT : PLUGIN_RYTM ? PLUGIN_ACCENT : '#FF6A13',
   /** pas programme : orange, pour voir d'un coup d'oeil quels pas sont mis (velocite forte) */
   ledSet: '#FF6A13',
   /** velocite moyenne : l'orange a 68 % */
@@ -109,7 +116,8 @@ export const COLOR = Object.fromEntries(
 export const DT_FACE: boolean = !PORTRAIT && !PAD_FACE && RYTM_FACE_VER !== '4.0';
 export type DtTone = 'red' | 'yellow' | 'white' | 'green' | 'magenta' | 'blue' | 'orange';
 /** La palette de la machine noire : aussi celle du boitier (hw/snapshot.ts, la revue de D1, R10 : le boitier n'a pas de creme). */
-export const DT_HEX_DARK: Readonly<Record<DtTone, string>> = { red: '#FF2B2B', yellow: '#FFD75E', white: '#F4F1EA', green: '#3DDC5A', magenta: '#E04DD8', blue: '#4DA3FF', orange: '#FF6A13' };
+// Le plugin (2026-11-17) : l'orange devient sa couleur secondaire, PLUGIN_ACCENT
+export const DT_HEX_DARK: Readonly<Record<DtTone, string>> = { red: '#FF2B2B', yellow: '#FFD75E', white: '#F4F1EA', green: '#3DDC5A', magenta: '#E04DD8', blue: '#4DA3FF', orange: PLUGIN_RYTM ? PLUGIN_ACCENT : '#FF6A13' };
 // L'orange de la creme (la revue de D1, R3) : #A84300, l'encre des fonctions secondaires sous l'eclairage (le #D9560A d'avant
 // lisait a 2,4:1 sur le panneau eclaire)
 const DT_HEX_LIGHT: Readonly<Record<DtTone, string>> = { red: '#D81E1E', yellow: '#E09A10', white: '#191919', green: '#1F9E3A', magenta: '#B23AAB', blue: '#2F78D6', orange: '#A84300' };
@@ -549,6 +557,8 @@ export type EncId =
   | 'vchorus'
   | 'vdelay'
   | 'vreverb'
+  // HELL (2026-11-13, le plugin) : l'envoi de la voix vers HELL
+  | 'vhell'
   // TUNE, PAN et START de la voix (2026-10-08, l'etape R2 des P-locks) : sur les pages (SRC, AMP, SMPL), pas sur la face
   | 'vtune'
   | 'vpan'
@@ -574,6 +584,8 @@ export type EncId =
   | 'rsize'
   | 'rtone'
   | 'rpre'
+  // Le GATE de la REVERB (2026-11-16, le plugin : audio/pattern.ts LAB_FX rgate)
+  | 'rgate'
   | 'xtone'
   | 'crate'
   | 'cdepth'
@@ -600,6 +612,7 @@ export const VOICE_PARAM = {
   vchorus: 'chorus',
   vdelay: 'delay',
   vreverb: 'reverb',
+  vhell: 'hell',
   vtune: 'tune',
   vpan: 'pan',
   vstart: 'start',
@@ -645,6 +658,7 @@ export const VOICE_ENCODERS: readonly VoiceEncId[] = [
   'vfenv',
   'vfatk',
   'vfdec',
+  'vhell',
 ];
 export const isVoiceEnc = (id: EncId): id is VoiceEncId => (VOICE_ENCODERS as readonly string[]).includes(id);
 
@@ -733,6 +747,7 @@ export const ENCODERS: readonly { id: EncId; label: string; aria: string }[] = [
   { id: 'vchorus', label: 'CHORUS', aria: 'Voice chorus' },
   { id: 'vdelay', label: 'DELAY', aria: 'Voice delay' },
   { id: 'vreverb', label: 'REVERB', aria: 'Voice reverb' },
+  { id: 'vhell', label: 'HELL', aria: 'Voice send into HELL, the frequency shifter echo' },
   // Sur les pages seulement (2026-10-08) : SRC TUNE, AMP PAN, SMPL START ; PITCH de VOICE, PAN et START de ENV depuis le 2026-10-09
   { id: 'vtune', label: 'PITCH', aria: 'Voice pitch, in semitones' },
   { id: 'vpan', label: 'PAN', aria: 'Voice pan, left to right' },
@@ -755,6 +770,7 @@ export const ENCODERS: readonly { id: EncId; label: string; aria: string }[] = [
   { id: 'rsize', label: 'REV SIZE', aria: 'Reverb size, the length of its tail' },
   { id: 'rtone', label: 'REV TONE', aria: 'Reverb tone, the brightness of its tail' },
   { id: 'rpre', label: 'REV PRE', aria: 'Reverb pre-delay' },
+  { id: 'rgate', label: 'REV GATE', aria: 'Reverb gate: each hit opens the reverb this long, then a sharp cut (OFF: the whole tail)' },
   { id: 'xtone', label: 'DIST TONE', aria: 'Distortion tone, the low pass after the drive' },
   { id: 'crate', label: 'CHO RATE', aria: 'Chorus rate' },
   { id: 'cdepth', label: 'CHO DEPTH', aria: 'Chorus depth' },
@@ -780,7 +796,8 @@ export const DT_PAGE_KEYS = [
   { id: 'fltr', btn: 'fltr', label: 'FLTR' },
   { id: 'env', btn: 'amp', label: 'AMP' },
   { id: 'fx', btn: 'fx', label: 'FX' },
-  { id: 'mod', btn: 'mod', label: 'MOD' },
+  // le plugin (2026-11-19, Mika : "appelle le LFO sur la machine, pas MOD")
+  { id: 'mod', btn: 'mod', label: PLUGIN_RYTM ? 'LFO' : 'MOD' },
 ] as const;
 const FP_SCENES_XF = DT2_FACE ? DT2_FACEPLATE.scenes : RYTM_FACEPLATE.scenes;
 export const XFADE = {
@@ -807,7 +824,7 @@ export const BTN_LED = { w: 0.46, d: 0.05, back: 0.13, y: 0.002, flashMs: 520, h
  * MM-RYTM et MM-ARP (2026-11-25, Mika : "laisse MM-RYTM et MM-ARP dans le menu mais cette fois pour les telechargements
  * et les presentations").
  */
-export type SectionId = PageId | 'goodies' | 'merch' | 'studio' | 'mmrytm' | 'mmarp';
+export type SectionId = PageId | 'goodies' | 'merch' | 'studio' | 'vst3';
 export type PadId = Inst | PageId | 'open' | 'edit';
 
 /** Les cinq pages, dans l'ordre du site (onglets de la feuille, touches 1 a 5). */
@@ -982,8 +999,32 @@ export const KEY_LABEL = PORTRAIT
   : ({ cap: 0.062, dz: 0.024, margin: 0.08, weight: 700, inkRest: { dark: 'rgba(246, 241, 231, 0.96)', light: 'rgba(38, 38, 41, 0.96)' } } as const);
 /** La largeur des signes d'une legende (en unites) : chacun sa largeur, l'air entre eux. */
 // Les chevrons (V.6.0, la face DT2) : < et > etroits (KEY_MARK.chevron.narrow), ^ et v de la largeur des autres signes
-export const markW = (k: FpMark): number => (k === 'play' ? KEY_MARK.h * KEY_MARK.playW : k === 'left' || k === 'right' ? KEY_MARK.h * KEY_MARK.chevron.narrow : KEY_MARK.h);
+/**
+ * Les pictogrammes du plugin (2026-11-09, la face facon Digitakt II, rytm/faceplate.ts FpIcon) : s, leur hauteur en fois
+ * celle des signes (KEY_MARK.h) ; a, leur largeur en fois leur hauteur ; line, leur trait en fois leur hauteur.
+ */
+export const MARK_ICON: Readonly<Partial<Record<FpMark, { s: number; a: number }>>> = {
+  list: { s: 1.85, a: 1.05 },
+  perf: { s: 1.85, a: 1.05 },
+  dice: { s: 1.75, a: 1 },
+  gear: { s: 1.9, a: 1 },
+  disk: { s: 1.8, a: 1 },
+  wave: { s: 1.85, a: 1.1 },
+  metro: { s: 1.9, a: 0.95 },
+  piano: { s: 1.85, a: 1.2 },
+  recO: { s: 1.9, a: 1 },
+  playO: { s: 1.9, a: 0.92 },
+  stopO: { s: 1.75, a: 1 },
+};
+export const ICON_LINE = 0.09;
+export const markW = (k: FpMark): number => {
+  const I = MARK_ICON[k];
+  if (I) return KEY_MARK.h * I.s * I.a;
+  return k === 'play' ? KEY_MARK.h * KEY_MARK.playW : k === 'left' || k === 'right' ? KEY_MARK.h * KEY_MARK.chevron.narrow : KEY_MARK.h;
+};
 export const marksW = (m: readonly FpMark[]): number => m.reduce((w, k, i) => w + markW(k) + (i > 0 ? KEY_MARK.gap : 0), 0);
+/** La hauteur d'une rangee de signes : celle des signes, ou celle du plus grand pictogramme. */
+export const marksH = (m: readonly FpMark[]): number => KEY_MARK.h * Math.max(1, ...m.map((k) => MARK_ICON[k]?.s ?? 1));
 /** Le rond de REC (V.5.0, 2026-10-29) : son diametre, en part de la hauteur des signes (le carre de STOP en fait 1). */
 export const REC_MARK_D = 1;
 /**
@@ -1029,12 +1070,15 @@ export const FACE_INERT: ReadonlySet<string> = new Set<string>(DT2_FACE ? [...DT
  */
 // dyellow (V.5.1, 2026-10-29) : un lock trig sur les pas (le jaune des verrous de la Digitakt, DT_HEX.yellow)
 export type KeyLitTone = 'orange' | 'run' | 'red' | 'blue' | 'dred' | 'dgreen' | 'dwhite' | 'dmagenta' | 'dblue' | 'dorange' | 'dyellow';
+/** Le jaune du plugin allume sur une touche de la machine noire (lineaire, avant l'ACES) */
+const PLUGIN_ACCENT_GLOW: readonly number[] = [1.3, 0.85, 0];
 export const KEY_LIT = {
   // Cales par lecture de pixels a 1440 x 900 (2026-10-18) : orange 244,110,56 (l'orange d'OPEN : 235,111,38), RUN 243,97,62
   // (au repos 192,70,52), MUTE 239,59,57, SOLO 97,133,230 ; plus fort, l'ACES les palissait en peche (252,160,75)
   // V.5.0 : les teintes d* a 0.9 de leur couleur lineaire environ (le blanc plus bas, il eblouissait)
   glow: {
-    orange: [0.95, 0.08, 0],
+    // Le plugin (2026-11-17) : le jaune #FFD900 (lineaire 1, 0.69, 0), cale a la lecture des pixels de FUNC
+    orange: PLUGIN_RYTM ? PLUGIN_ACCENT_GLOW : [0.95, 0.08, 0],
     run: [0.5, 0.015, 0],
     red: [0.8, 0, 0],
     blue: [0.03, 0.15, 1.05],
@@ -1044,7 +1088,7 @@ export const KEY_LIT = {
     dmagenta: [0.66, 0.05, 0.6],
     dblue: [0.05, 0.3, 0.95],
     // La revue de D1 (R7) : 0.16 de vert (0.08 lisait a 11 degres de teinte, pres du rouge d'une touche allumee)
-    dorange: [0.95, 0.16, 0],
+    dorange: PLUGIN_RYTM ? PLUGIN_ACCENT_GLOW : [0.95, 0.16, 0],
     // V.5.1 : le jaune #FFD75E des lock trigs (lineaire 1, 0.68, 0.11), un peu plus sature (l'ACES le palissait en paille)
     dyellow: [0.9, 0.52, 0.03],
   } as Readonly<Record<KeyLitTone, readonly number[]>>,
@@ -1102,6 +1146,11 @@ export const STEP_LIT = {
   /** un lock trig (V.5.1, au desktop) : le pas allume en jaune (dyellow), a cette part ; sans velocite, il ne joue pas */
   lockTrig: 0.9,
 } as const;
+/**
+ * Un pas que la piste ne joue pas (2026-11-12, le plugin : au-dela de sa longueur TLEN, ou du pattern) : sa touche s'eteint
+ * (ni coup, ni verrou, ni tete de lecture), son dessus fonce a key de sa teinte et ses legendes a label de leur encre.
+ */
+export const STEP_OUT = { key: 0.42, label: 0.3 } as const;
 /** La teinte d'un pas mis (V.5.0) : le rouge de la Digitakt au desktop, l'orange de la machine au telephone. */
 export const STEP_TONE: KeyLitTone = !DT_FACE ? 'orange' : 'dred';
 
@@ -1109,7 +1158,10 @@ export const STEP_TONE: KeyLitTone = !DT_FACE ? 'orange' : 'dred';
  * Tenir une touche (2026-10-27, la phase 2) : TRK, SCENE A et B ; plus court, c'est une tape (la touche se garde) ; la
  * valeur de LOCK_HOLD_MS (ui/Hotspots.tsx) et de HOLD_MS (midi/seqlink.ts), qui gardent leur constante.
  */
-export const FACE_HOLD_MS = 350;
+// Le plugin (2026-11-11, Mika : "quand j'appuie sur TRK ca disparait trop rapidement, j'ai pas le temps de selectionner la
+// track") : une souris ne tient pas une touche en cliquant ailleurs ; tout clic, meme lent, garde la touche (TRK jusqu'au choix
+// d'une piste, une scene jusqu'a la tape suivante, FUNC pour la touche suivante)
+export const FACE_HOLD_MS = PLUGIN_RYTM ? Number.POSITIVE_INFINITY : 350;
 
 /**
  * Les gestes de la face facon Digitakt (V.5.0, 2026-10-29, docs/v4/digitakt-d1-spec.md section 3), en ms : FUNC tapee deux
@@ -1271,6 +1323,7 @@ export const POT_UI = {
     vchorus: 0,
     vdelay: 0,
     vreverb: 0,
+    vhell: 0,
     vtune: 0,
     vpan: 0,
     vstart: 0,
@@ -1293,6 +1346,7 @@ export const POT_UI = {
     rsize: 0.566,
     rtone: 0.442,
     rpre: 0.167,
+    rgate: 0,
     xtone: 1,
     crate: 0.624,
     cdepth: 0.5,
@@ -1333,8 +1387,7 @@ export const SECTION_TITLES: Readonly<Record<SectionId, string>> = {
   goodies: 'GOODIES',
   merch: 'MERCH',
   studio: 'STUDIO',
-  mmrytm: 'MM-RYTM',
-  mmarp: 'MM-ARP',
+  vst3: 'PLUGINS',
 };
 
 /**
@@ -1414,7 +1467,10 @@ const SILK_WORDMARK = { id: 'wordmark', src: '/logo/mauditemachine-logo-aligned.
 // La face DT2 (V.6.0, ?face=dt2) : le logotype se place sur la face a droite de l'ecran
 export const SILK_LOGOS: readonly { id: SilkLogoId; src: string; x: number; z: number; w?: number; h?: number; align: 'left' | 'right' }[] = DT2_FACE
   ? [
-      { id: 'mark', src: '/logo/mauditemachine-logotype.svg', x: fpX(185), z: fpZ(91), h: fpU(22), align: 'right' },
+      // Le plugin (2026-11-09) : au-dessus du crossfader, dans le cadre des fleches de la DT2 (le M fait 1891 x 1612, centre en x 187)
+      PLUGIN_RYTM
+        ? { id: 'mark', src: '/logo/mauditemachine-logotype.svg', x: fpX(203.5 + (11 * 1891) / 1612 / 2), z: fpZ(85), h: fpU(11), align: 'right' }
+        : { id: 'mark', src: '/logo/mauditemachine-logotype.svg', x: fpX(185), z: fpZ(91), h: fpU(22), align: 'right' },
     ]
   : [
       SILK_WORDMARK,
@@ -1463,9 +1519,9 @@ export const SILK_FRAMES: readonly { x: number; z: number; w: number; d: number;
 /**
  * Les traits de la face DT2 a part des filets (V.6.0, cahier 2.3) : l'accolade pointillee de TRACK/MUTE, en orange (alt,
  * DT_HEX.orange, comme le mot), un pointille de dash et son trou, une petite barre au bout (tick), en unites. Vide sur
- * la face de la V.5.3.
+ * la face de la V.5.3 et dans le plugin (2026-11-13 : Mika n'en a pas l'usage).
  */
-export const SILK_STROKES: readonly { pts: readonly number[]; ink: 'alt'; width: number; dash: readonly [number, number] | null }[] = DT2_FACE
+export const SILK_STROKES: readonly { pts: readonly number[]; ink: 'alt'; width: number; dash: readonly [number, number] | null }[] = DT2_FACE && !PLUGIN_RYTM
   ? dt2TrackMuteDots().flatMap((t, i) => {
       const T = DT2_FACEPLATE.silk.trackMute;
       // La barre au bout de l'accolade, du cote du pas 1 (a gauche) ou du pas 8 (a droite), qui remonte vers le pas
@@ -1554,6 +1610,13 @@ export const FIT_H = 0.86;
  * defaut (mesure sur les sommets reels) ; la vue eclatee la monte vers
  * EXPLODE.targetY.
  */
+/** La vue du plugin (2026-11-09) : penchee de leanDeg vers soi, un champ de fovDeg (un peu de perspective, pas de deformation). */
+// fit : la demi-largeur cadree en fois celle de la face (un rien d'air) ; dz : le pivot avance vers le bord avant, le long du
+// panneau (la perspective grandit l'avant : sans lui, le bas de la face sortait de la fenetre)
+// 2026-11-10 (Mika : "je voudrais que ce soit vu du dessus, la machine parait un peu inclinee") : droit au-dessus du
+// panneau, de loin (le champ etroit d'avant : la face reste plate), cadree bord a bord
+export const PLUGIN_VIEW = { leanDeg: 0, fovDeg: 10, fit: 1, dz: 0 } as const;
+
 export const ORBIT = {
   /**
    * Vue d'arrivee (2026-10-01) : la machine de face, droite, vue de haut
@@ -1566,7 +1629,9 @@ export const ORBIT = {
   // Le plugin (2026-11-08) : la camera perpendiculaire au panneau (incline de TILT), la face vue comme une photo
   // Le plugin MM-ARP (2026-11-09) : son plateau (plat) et son panneau (pente de VOY_PANEL.angle, 26.5 deg) vus d'aussi pres
   // de la perpendiculaire l'un que l'autre, la camera a mi-pente (voyager/theme.ts VOY_PLUGIN_EL, le meme calcul)
-  elDeg: PLUGIN_ARP ? 90 - (Math.atan2(3.36 - 1.32, 0.15 + 3.95) * 90) / Math.PI : PLUGIN ? 90 - (TILT * 180) / Math.PI : 69,
+  // Le MM-RYTM (2026-11-09, Mika : "je veux que la 3D fonctionne a merveille, presque du realisme") : un peu penchee vers soi
+  // (PLUGIN_VIEW.leanDeg), le relief des touches et des potards se voit
+  elDeg: PLUGIN_ARP ? 90 - (Math.atan2(3.36 - 1.32, 0.15 + 3.95) * 90) / Math.PI : PLUGIN ? 90 - (TILT * 180) / Math.PI - PLUGIN_VIEW.leanDeg : 69,
   zoom: 1,
   elMinDeg: 18,
   elMaxDeg: PLUGIN ? 90 : 78,
@@ -1593,7 +1658,7 @@ export const ORBIT = {
    * cadrage de photo produit : la perspective se voit sans deformer.
    */
   // Le plugin : un champ etroit, de loin (la perspective ne se voit presque plus, la face reste plate)
-  fovDeg: PLUGIN ? 10 : 30,
+  fovDeg: PLUGIN_RYTM ? PLUGIN_VIEW.fovDeg : 30,
   /**
    * near 0.1 jusqu'au 2026-10-05 : de loin (l'intro, la vue d'ensemble), la
    * profondeur n'etait plus assez fine pour les serigraphies et les LED
@@ -1768,11 +1833,15 @@ export const COPY = {
  * 7.2 (1 - cos 60)) ; glisse vers l'arriere comme sur desktop, il cachait
  * la carte, plus longue que large, sauf sa bande avant.
  */
+/** Le recul du capot ouvert du plugin (unites) : son bord avant affleure le haut de la carte. */
+const PLUGIN_LID_SLIDE = -7.18;
 export const EXPLODE = {
   ms: 900,
   staggerMs: 80,
   /** desktop (2026-10-03) : plus haut et plus loin, la rangee des pages au milieu de la carte se voit en entier */
-  lift: PORTRAIT ? 7.5 : 5.0,
+  // Le plugin (2026-11-11, OPEN rouvre le capot : la carte noire et son ecran) : vu de dessus, le capot se souleve a peine et
+  // part vers le haut de la fenetre, a plat, tout entier hors du cadre
+  lift: PORTRAIT ? 7.5 : PLUGIN_RYTM ? 1.2 : 5.0,
   /**
    * 2026-10-08 (revue de l'OPEN moins zoome) : le capot leve sort tout entier
    * du cadre ouvert, au-dessus du haut de l'ecran (desktop 1440 x 900 : 84 px
@@ -1781,8 +1850,11 @@ export const EXPLODE = {
    * 7.5 / -7.4 ; desktop -3.9 -> -6.4. Ses commandes ne repondent plus
    * capot ouvert (renderer.ts syncChips).
    */
-  slideZ: PORTRAIT ? -7.4 : -6.4,
-  tiltOpenDeg: PORTRAIT ? -60 : -24,
+  // Le plugin (2026-11-11, la suite, Mika : "j'aimerais que le dessus soit visible pour que les gens pensent qu'ils peuvent
+  // rabaisser le capot, mais a peine visible pour pas gener") : le capot ne sort plus tout entier, son bord avant reste en
+  // haut de la fenetre (une bande, plugin/OpenPanel.tsx y pose un clic : fermer) ; avant : -12.5, hors du cadre
+  slideZ: PORTRAIT ? -7.4 : PLUGIN_RYTM ? PLUGIN_LID_SLIDE : -6.4,
+  tiltOpenDeg: PORTRAIT ? -60 : PLUGIN_RYTM ? 0 : -24,
   pcbRise: 0.9,
   /**
    * Ouverture du 2026-10-01 (plus grande) : la pile fait 11.30 de haut a la
@@ -1827,10 +1899,20 @@ export const EXPLODE = {
  * (y, z du monde, l'open* de chaque machine).
  */
 export const OPEN_VIEW = {
-  fill: PORTRAIT ? 0.86 : 0.7,
+  // Le plugin (2026-11-11) : la carte remplit la fenetre (ses bords et ses vis juste dedans)
+  fill: PORTRAIT ? 0.86 : PLUGIN_RYTM ? 0.965 : 0.7,
   margin: 0,
   h: PORTRAIT ? 10.9 : 7.6,
 } as const;
+/**
+ * L'ecran de la carte du plugin (2026-11-11, Mika : "je veux que ca se retrouve quand meme dans un PCB, eventuellement encore
+ * avec un ecran a l'interieur ; au lieu du PCB vert je veux PCB noir avec quelques composants ca et la mais plus visible") :
+ * sa zone sur la carte (repere de la carte, x a droite, z vers soi), a la place des TWEAKS du site ; aucun composant ni piste
+ * ne la traverse (scene/pcb.ts clear) ; le panneau d'OPEN s'y pose (plugin/OpenPanel.tsx, Stage.pcbScreenRect).
+ */
+// 2026-11-11 (la suite, Mika : "bien ! mais doit prendre vraiment plus de place") : presque toute la carte (ses quatre vis
+// et une bande de composants en haut restent visibles) ; avant : x 3.3 au plus, z -1.42 au moins.
+export const PLUGIN_PCB_SCREEN = { x0: -5.0, x1: 5.0, z0: -2.45, z1: 3.16 } as const;
 
 /**
  * Puce cliquable d'une carte : GOODIES, MERCH et STUDIO sur la 808 ; sur
@@ -1943,7 +2025,7 @@ export const PAGE_CHIPS: readonly ChipSpec[] = [
 export const CHIPS: readonly ChipSpec[] = [
   { id: 'goodies', silk: 'GOODIES', ...pcbAt(-3.4, 2.45), aria: 'Goodies: wallpapers and covers', href: null, section: 'goodies' },
   { id: 'merch', silk: 'MERCH', ...pcbAt(0, 2.45), aria: 'Merch: apparel and stickers', href: null, section: 'merch' },
-  { id: 'studio', silk: 'STUDIO', ...pcbAt(3.4, 2.45), aria: 'Studio: setup, lessons, print', href: null, section: 'studio' },
+  { id: 'studio', silk: 'STUDIO', ...pcbAt(3.4, 2.45), aria: 'Studio: MM-RYTM, MM-ARP and the VST3 downloads', href: null, section: 'studio' },
 ];
 
 /** Toutes les puces cliquables d'une carte (les deux machines) : GOODIES, MERCH, STUDIO et les pages. */
@@ -1955,7 +2037,7 @@ export const BOARD_CHIPS: readonly ChipSpec[] = [...CHIPS, ...PAGE_CHIPS];
  * (z 0 a 3.9) et la bande droite (x > 4.4) se voient depuis la vue par
  * defaut, le reste passe sous le panneau leve.
  */
-export const PCB_PARTS = {
+const PCB_PARTS_SITE = {
   small: [pcbAt(-5.3, 2.6), pcbAt(5.3, 2.6), { x: 4.45, z: -2.75 }, pcbAt(-2.7, -2.9)],
   /** references serigraphiees en blanc sur le dessus des petites puces */
   smallRefs: ['TL072', 'NE555', '74HC595', 'LM386'],
@@ -2012,6 +2094,35 @@ export const PCB_PARTS = {
   ceramic3: { w: 0.26, h: 0.12, d: 0.14 },
   crystal3: { r: 0.12, l: 0.5 },
 } as const;
+
+/**
+ * La carte du plugin (2026-11-11, Mika : l'ecran d'OPEN "doit prendre vraiment plus de place", et "PCB noir avec quelques
+ * composants ca et la mais plus visible") : l'ecran prend presque toute la carte (PLUGIN_PCB_SCREEN), ses composants se
+ * rangent autour : une bande en haut (le regulateur, trois condensateurs, deux puces, le connecteur, le bornier, quelques
+ * CMS) et des CMS le long des deux bords. Les memes tableaux, aux memes longueurs (les references R1, C1, U1 suivent leur
+ * rang) ; une piece a OFF est dans l'ecran : la carte ne la pose pas (scene/pcb.ts clear).
+ */
+const PB = -2.95;
+const OFF = { x: 0, z: 0.4 } as const;
+const PLUGIN_PCB_PARTS = {
+  ...PCB_PARTS_SITE,
+  small: [{ x: -2.3, z: PB }, { x: 2.1, z: PB }, OFF, OFF],
+  caps: [{ x: -3.3, z: PB }, { x: -0.3, z: PB }, OFF, OFF, OFF, OFF],
+  resistors: [
+    { x: -1.5, z: -3.15 },
+    { x: -1.05, z: -3.15 },
+    ...[-2.0, -1.5, -1.0, 1.6, 2.0, 2.4].map((z) => ({ x: 5.31, z })),
+    ...[-2.0, -1.0, 1.6, 2.4].map((z) => ({ x: -5.31, z })),
+    ...Array.from({ length: 7 }, () => OFF),
+  ],
+  ceramics: [{ x: -1.5, z: -2.74 }, { x: -1.05, z: -2.74 }, { x: -5.31, z: -1.5 }, { x: -5.31, z: 2.0 }, ...Array.from({ length: 10 }, () => OFF)],
+  crystals: [OFF, OFF],
+  regulator: { x: -4.35, z: -2.8 },
+  header: { x: 0.9, z: PB, cols: 8 },
+  terminal: { x: 3.25, z: PB, n: 3 },
+  led: { x: 4.15, z: -3.02 },
+};
+export const PCB_PARTS: typeof PCB_PARTS_SITE = PLUGIN_RYTM ? (PLUGIN_PCB_PARTS as unknown as typeof PCB_PARTS_SITE) : PCB_PARTS_SITE;
 
 
 /* ---------- jumeaux HTML et clavier (spec 6.1, 6.3, 13 et 20.7) ---------- */

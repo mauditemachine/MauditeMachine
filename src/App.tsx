@@ -7,7 +7,6 @@ import NotFoundPage from './pages/NotFoundPage';
 const Layout = React.lazy(() => import('./components/Layout'));
 const HomePage = React.lazy(() => import('./pages/HomePage'));
 const AdminGate = React.lazy(() => import('./components/ui/AdminGate'));
-const AdminStatsPage = React.lazy(() => import('./pages/AdminStatsPage'));
 
 // Pages v1 (archivees sous /v1) : lazy load pour code-splitting
 const AboutPage = React.lazy(() => import('./pages/AboutPage'));
@@ -27,12 +26,24 @@ const V3App = React.lazy(() => import('./v3/V3App'));
 const V4App = React.lazy(() => import('./v4/index'));
 // Panneau admin local (shell sidebar : dashboard, contenu, medias, publier)
 const AdminApp = React.lazy(() => import('./admin/AdminApp'));
+// 2026-12-10 : le panneau /admin (connexion obligatoire, un seul compte, ecriture par la fonction Supabase mm-admin)
+const AdminPanel = React.lazy(() => import('./admin/panel/Panel'));
+const isLocalHost = () => typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 // Page cachee : inventaire complet des plugins et synthes studio de Mika (chunk lazy)
 const PluginsPage = React.lazy(() => import('./pages/PluginsPage'));
 // Le plugin MM-RYTM en entier dans le navigateur (2026-11-25, /mm-rytm/play/, desktop) : la face du VST3, le moteur du VST3 en WebAssembly
 const WebRytmPlugin = React.lazy(() => import('./v4/plugin/WebRytmPlugin'));
 // Le plugin MM-ARP en entier dans le navigateur (2026-11-25, /mm-arp/play/, desktop) : la face du VST3, le moteur du VST3 en WebAssembly
 const WebArpPlugin = React.lazy(() => import('./v4/plugin/WebArpPlugin'));
+
+// La page des dates (2026-11-27, Mika : une page a part, hors de la machine) : chunk lazy, sans three
+const ShowsStandalone = React.lazy(() => import('./pages/shows/ShowsPage'));
+// GOODIES aussi (2026-11-27, Mika : "je veux tout separer des machines")
+const GoodiesStandalone = React.lazy(() => import('./pages/goodies/GoodiesPage'));
+// Tracks et Mixtapes (2026-11-28, Mika : "une page dedie pour les track et mixtape") : page a part, sans three
+const MusicStandalone = React.lazy(() => import('./pages/music/MusicPage'));
+// PRESS (2026-12-02, Mika : "une page pleine page pour la presse") : page a part, sans three
+const PressStandalone = React.lazy(() => import('./pages/press/PressPage'));
 
 // Admin panels : lazy load (panels internes, ~1750 lignes hors du chunk principal)
 const Admin = React.lazy(() => import('./components/Admin'));
@@ -76,7 +87,7 @@ export default function App() {
           <Route path="/radar" element={lazyEl(<V2RadarPage />)} />
           <Route path="/techrider" element={lazyEl(<V2TechRiderPage />)} />
           {/* 2026-10-01 : la machine, et le press kit par-dessus (src/v4) */}
-          <Route path="/presskit" element={lazyEl(<V4App />)} />
+          <Route path="/presskit" element={lazyEl(<PressStandalone />)} />
           <Route path="/v3" element={lazyEl(<V3App />)} />
           {/* Compat : les liens /v4 deja partages menent a l'accueil */}
           <Route path="/v4" element={<Navigate to="/" replace />} />
@@ -89,16 +100,18 @@ export default function App() {
 
           {/* 2026-10-02 (referencement) : chaque section de la machine a son
               adresse ; la machine s'ouvre sur elle (src/v4/state/sectionRoute.ts) */}
-          <Route path="/tracks" element={lazyEl(<V4App />)} />
+          <Route path="/tracks" element={lazyEl(<MusicStandalone />)} />
           {/* 2026-10-03 : une page par morceau (scripts/prerender-seo.mjs) ; la machine ouvre TRACKS */}
-          <Route path="/tracks/:track" element={lazyEl(<V4App />)} />
-          <Route path="/mixtapes" element={lazyEl(<V4App />)} />
-          <Route path="/shows" element={lazyEl(<V4App />)} />
+          <Route path="/tracks/:track" element={lazyEl(<MusicStandalone />)} />
+          <Route path="/mixtapes" element={lazyEl(<MusicStandalone />)} />
+          {/* 2026-11-27 : SHOWS est une page a part (src/pages/shows/ShowsPage.tsx), plus un panneau de la machine */}
+          <Route path="/shows" element={lazyEl(<ShowsStandalone />)} />
           <Route path="/contact" element={lazyEl(<V4App />)} />
-          <Route path="/goodies" element={lazyEl(<V4App />)} />
+          <Route path="/goodies" element={lazyEl(<GoodiesStandalone />)} />
           <Route path="/merch" element={lazyEl(<V4App />)} />
           <Route path="/studio" element={lazyEl(<V4App />)} />
           {/* 2026-11-25 : les pages des plugins (sections de la machine) et les plugins MM-RYTM et MM-ARP en entier dans le navigateur */}
+          <Route path="/vst3" element={lazyEl(<V4App />)} />
           <Route path="/mm-rytm" element={lazyEl(<V4App />)} />
           <Route path="/mm-arp" element={lazyEl(<V4App />)} />
           <Route path="/mm-rytm/play" element={lazyEl(<WebRytmPlugin />)} />
@@ -135,10 +148,10 @@ export default function App() {
               </AdminGate>
             )}
           />
-          <Route path="/mm-admin/stats" element={lazyEl(<AdminStatsPage />)} />
-          {/* Shell admin : la route statique stats ci-dessus gagne sur le
-              splat (ranking React Router). */}
-          <Route path="/mm-admin/*" element={lazyEl(<AdminApp />)} />
+          <Route path="/admin/*" element={lazyEl(<AdminPanel />)} />
+          <Route path="/mm-admin/stats" element={<Navigate to="/admin/stats" replace />} />
+          {/* L'ancien panneau ne sert plus que sur le Mac (npm run admin : samples du MM-RYTM, SEO) ; en ligne, /admin */}
+          <Route path="/mm-admin/*" element={isLocalHost() ? lazyEl(<AdminApp />) : <Navigate to="/admin" replace />} />
 
           {/* 2026-10-11 (referencement) : toute autre adresse, la page 404 (src/pages/NotFoundPage.tsx) ;
               404.html reste en noindex (scripts/prerender-seo.mjs) */}

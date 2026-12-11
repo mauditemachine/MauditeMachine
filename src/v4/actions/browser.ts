@@ -12,9 +12,7 @@ import { requestSample, sampleByKey, sampleLabel, samplePcm, sampleStatus, type 
 import { UserSampleError, userSamples } from '../audio/usersamples';
 import { VEL_GAIN, pattern, velocity } from '../audio/pattern';
 import { sc } from '../audio/soundcloud';
-import { djLoad } from '../state/djload';
-import { DJ, focus } from '../state/focus';
-import { section } from '../state/section';
+import { focus } from '../state/focus';
 import { lcdMessage } from '../state/lcdMessage';
 import { BROWSER_ARM_MS, BROWSER_ROWS, lcdSamples } from '../state/lcdSamples';
 import type { ShotId } from '../audio/shotsdsp';
@@ -24,9 +22,9 @@ import { rytmPage } from '../state/rytmPage';
 import { rytmLock } from '../state/rytmLock';
 import { dtFace } from '../state/dtFace';
 import { voices } from '../state/voices';
-import { DT2_FACE, LCD_DROP_NO_VOICE, LCD_NO_VOICE, PORTRAIT, POT_UI, type Inst } from '../theme';
+import { DT2_FACE, LCD_DROP_NO_VOICE, LCD_NO_VOICE, POT_UI, type Inst } from '../theme';
 import { KIT_FAMILIES } from '../audio/kitlaw';
-import { TRACK_NAMES, isLegacyTrack, sampleFamily, trackIndex, tracks, type TrackKey } from '../audio/tracks';
+import { TRACK_NAMES, TYPED_TRACKS, isLegacyTrack, sampleFamily, trackIndex, tracks, type TrackKey } from '../audio/tracks';
 import { dialSpecOf } from '../scene/screen/menus/registry';
 import { activeTrack } from '../state/trk';
 import { gesture, two } from './shared';
@@ -39,16 +37,11 @@ import { browserClampTop, browserReveal } from './internal/browser';
 import { type VoiceSound, voiceSounds } from './kit';
 import { lockMode, stepPlays } from './locks';
 
-/** Ligne TRACKS ou MIXTAPES : joue directement dans le MIXER avec les platines (MM-DECKS, demande de Mika 2026-11-02). */
+/**
+ * TRACKS et MIXTAPES : le lecteur simple, sur ordi comme au telephone (2026-11-28, Mika : "Track et mixtape doit
+ * lancer un lecteur et pas le deck") ; plus de chargement dans les platines de MM-DECKS.
+ */
 export function playItem(track: V2Track, queue: V2Track[]): void {
-  if (DJ && !PORTRAIT) {
-    resume();
-    section.set(null);
-    focus.set('dj');
-    void djLoad.load();
-    void import('../dj/actions').then((m) => m.djOpenCatalog(track.id.startsWith('mix-') ? 'mixtapes' : 'tracks', track));
-    return;
-  }
   sc.play(track, queue);
 }
 
@@ -451,13 +444,23 @@ export function trackSoundList(): { track: TrackKey; name: string; rows: readonl
   return { track: t, name: TRACK_NAMES[trackIndex(t)] ?? t, rows, cur: Math.max(0, list.findIndex((x) => x.key === snd)) };
 }
 
+/** + LOAD A FILE... dans le plugin (plugin/bridge.ts) : le moteur ouvre le choix de fichiers du Mac ; null au site. */
+export const fileImport: {
+  plugin: ((t: TrackKey) => void) | null;
+  /** le plugin (2026-11-09) : le dossier des samples perso dans le Finder (une famille : son sous-dossier), le relire */
+  reveal: ((family: string | null) => void) | null;
+  rescan: (() => void) | null;
+} = { plugin: null, reveal: null, rescan: null };
+
 /** Le sample i de la liste pour la piste active 9 a 16 (par le potard D, sa fiche t:snd) ; + LOAD A FILE... : tes fichiers. */
 export function trackSoundPick(i: number): void {
   const v = trackSoundList();
   const row = v?.rows[i];
   if (!v || !row) return;
   if (row.key === null) {
-    soundFilesPick(v.track, true);
+    // Le plugin : le choix de fichiers du Mac, copies dans le dossier de samples perso du type de la piste
+    if (fileImport.plugin) fileImport.plugin(v.track);
+    else soundFilesPick(v.track, true);
     return;
   }
   dialSpecOf('t:snd')?.set(i);
@@ -466,7 +469,8 @@ export function trackSoundPick(i: number): void {
 /** La piste active quand c'est une piste 9 a 16 (la face DT2 ; sans elle, la piste active est la voix du motif) ; null sinon. */
 function activeHi(): TrackKey | null {
   const t = activeTrack.get();
-  return t && !isLegacyTrack(t) ? t : null;
+  // Le plugin (pistes typees, des samples seulement) : la liste de SAMP pour les 16 pistes, sans les machines de synthese
+  return t && (TYPED_TRACKS || !isLegacyTrack(t)) ? t : null;
 }
 
 /** La categorie des fichiers importes pour une piste 9 a 16 : celle de son sample, sinon de sa machine, sinon BD. */
@@ -524,6 +528,11 @@ let fileInput: HTMLInputElement | null = null;
 export function soundFilesPick(inst: TrackKey | null = pattern.get().instrument ?? (DT2_FACE ? (activeTrack.get() ?? 'BD') : null), fromList = false): void {
   if (!inst) {
     lcdMessage.show(LCD_NO_VOICE);
+    return;
+  }
+  // Le plugin (2026-11-09, FUNC + OPEN : + SAMPLE ; SAMPLES : IMPORT FILES) : le choix de fichiers du Mac, pas le navigateur
+  if (fileImport.plugin) {
+    fileImport.plugin(inst);
     return;
   }
   if (typeof document === 'undefined') return;

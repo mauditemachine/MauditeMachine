@@ -64,7 +64,7 @@ async function fetchYouTube() {
   let videos = [];
   if (uploads) {
     const list = await getJson(
-      `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${uploads}&maxResults=10&key=${key}`,
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${uploads}&maxResults=50&key=${key}`,
     );
     const ids = (list.items || []).map((v) => v.contentDetails?.videoId).filter(Boolean);
     if (ids.length) {
@@ -125,9 +125,44 @@ async function fetchYouTubeGeo() {
 
 /* ---------------- Spotify (client credentials) ---------------- */
 async function fetchSpotify() {
+  try {
+    return await fetchSpotifyApi();
+  } catch (err) {
+    // L'API refuse les applis en mode developpement (403) : la page publique de l'artiste donne au moins
+    // les auditeurs mensuels.
+    const page = await fetchSpotifyPage();
+    if (page) return { ...page, apiError: String(err.message).slice(0, 120) };
+    throw err;
+  }
+}
+
+const BROWSER_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  'Accept-Language': 'en-US,en;q=0.9',
+};
+
+/** "1,234" / "1.2K" / "3M" -> nombre */
+function parseCount(raw) {
+  const m = String(raw).trim().replace(/,/g, '').match(/^([\d.]+)\s*([KkMm]?)$/);
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2].toLowerCase() === 'k' ? 1e3 : m[2].toLowerCase() === 'm' ? 1e6 : 1);
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+
+async function fetchSpotifyPage() {
+  const res = await fetch(`https://open.spotify.com/artist/${SPOTIFY_ARTIST_ID}`, { headers: BROWSER_HEADERS });
+  if (!res.ok) return null;
+  const html = await res.text();
+  const m = html.match(/([\d][\d,.]*\s*[KkMm]?)\s+monthly listeners/);
+  const listeners = m ? parseCount(m[1]) : null;
+  if (listeners == null) return null;
+  return { status: 'ok', source: 'page', monthlyListeners: listeners };
+}
+
+async function fetchSpotifyApi() {
   const id = env('SPOTIFY_CLIENT_ID');
   const secret = env('SPOTIFY_CLIENT_SECRET');
-  if (!id || !secret) return unavailable('SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET manquants');
+  if (!id || !secret) throw new Error('SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET manquants');
 
   const tok = await getJson('https://accounts.spotify.com/api/token', {
     method: 'POST',
@@ -264,7 +299,7 @@ async function fetchFacebook() {
 /* ---------------- SoundCloud (optionnel) ---------------- */
 async function fetchSoundCloud() {
   const clientId = env('SOUNDCLOUD_CLIENT_ID');
-  if (!clientId) return { status: 'disabled', error: 'SOUNDCLOUD_CLIENT_ID absent (module optionnel)' };
+  if (!clientId) return fetchSoundCloudPage();
 
   const user = await getJson(
     `https://api-v2.soundcloud.com/resolve?url=https://soundcloud.com/mauditemachine&client_id=${clientId}`,
@@ -283,6 +318,44 @@ async function fetchSoundCloud() {
       reposts: Number(t.reposts_count || 0),
     })),
   };
+}
+
+/** Sans cle : les chiffres publics du profil (abonnes, morceaux, j'aime, playlists), lus dans la page. */
+async function fetchSoundCloudPage() {
+  const res = await fetch('https://soundcloud.com/mauditemachine', { headers: BROWSER_HEADERS });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = await res.text();
+  const m = html.match(/window\.__sc_hydration\s*=\s*(\[[\s\S]*?\]);\s*<\/script>/);
+  if (!m) throw new Error('profil illisible');
+  const user = JSON.parse(m[1]).find((x) => x.hydratable === 'user')?.data;
+  if (!user) throw new Error('profil introuvable');
+  return {
+    status: 'ok',
+    source: 'page',
+    followers: Number(user.followers_count || 0),
+    following: Number(user.followings_count || 0),
+    trackCount: Number(user.track_count || 0),
+    playlistCount: Number(user.playlist_count || 0),
+    likesGiven: Number(user.likes_count || 0),
+  };
+}
+
+/* ---------------- Telechargements des VST3 (releases GitHub publiques) ---------------- */
+async function fetchVst3() {
+  const token = env('GH_TOKEN') || env('GITHUB_TOKEN');
+  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'mm-stats', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const releases = await getJson('https://api.github.com/repos/mauditemachine/MauditeMachine/releases?per_page=100', { headers });
+  const files = [];
+  for (const r of releases) {
+    if (!/-public$/.test(r.tag_name)) continue; // les releases -latest servent aux essais de Mika
+    const plugin = r.tag_name.replace(/-public$/, '').toUpperCase();
+    for (const a of r.assets || []) {
+      const os = /mac/i.test(a.name) ? 'mac' : /windows|\.exe$/i.test(a.name) ? 'windows' : 'zip';
+      files.push({ plugin, name: a.name, os, downloads: Number(a.download_count || 0) });
+    }
+  }
+  const total = files.reduce((n, f) => n + f.downloads, 0);
+  return { status: 'ok', total, files };
 }
 
 /* ---------------- Assemblage ---------------- */
@@ -376,7 +449,7 @@ async function main() {
     }
   };
 
-  const [youtube, youtubeGeo, spotify, instagram, facebook, soundcloud, ga4] = await Promise.all([
+  const [youtube, youtubeGeo, spotify, instagram, facebook, soundcloud, ga4, vst3] = await Promise.all([
     run('youtube', fetchYouTube),
     run('youtube-geo', fetchYouTubeGeo),
     run('spotify', fetchSpotify),
@@ -384,6 +457,7 @@ async function main() {
     run('facebook', fetchFacebook),
     run('soundcloud', fetchSoundCloud),
     run('ga4', fetchGA4),
+    run('vst3', fetchVst3),
   ]);
 
   const snapshot = {
@@ -396,6 +470,7 @@ async function main() {
     facebook,
     soundcloud,
     ga4,
+    vst3,
   };
 
   let current = { snapshots: [], manual: {} };
@@ -408,10 +483,10 @@ async function main() {
   await fs.mkdir(path.dirname(PUBLIC_FILE), { recursive: true });
   await fs.writeFile(PUBLIC_FILE, JSON.stringify(current, null, 2) + '\n');
 
-  const okCount = [youtube, youtubeGeo, spotify, instagram, facebook, soundcloud, ga4].filter(
+  const okCount = [youtube, youtubeGeo, spotify, instagram, facebook, soundcloud, ga4, vst3].filter(
     (s) => s.status === 'ok',
   ).length;
-  console.log(`\nSnapshot ajoute (${okCount}/7 sources ok) -> public/data/stats-public.json (${current.snapshots.length} snapshots)`);
+  console.log(`\nSnapshot ajoute (${okCount}/8 sources ok) -> public/data/stats-public.json (${current.snapshots.length} snapshots)`);
 }
 
 main().catch((err) => {
