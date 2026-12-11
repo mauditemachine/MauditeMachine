@@ -1,0 +1,578 @@
+{
+  "updated": "2026-12-11T20:39:27.045Z",
+  "source": "spotify",
+  "artist": {
+    "id": "2FHPGWPEBQbCsgkLP9uuI4",
+    "name": "Maudite Machine",
+    "url": "https://open.spotify.com/artist/2FHPGWPEBQbCsgkLP9uuI4",
+    "image": "https://i.scdn.co/image/ab6761610000e5eb207efa67899d61214eb10c69",
+    "genres": []
+  },
+  "releases": [
+    {
+      "id": "1y39vBcrMYQbdlNwy0QC3t",
+      "name": "Zenith",
+      "type": "single",
+      "date": "2026-07-10",
+      "url": "https://open.spotify.com/album/1y39vBcrMYQbdlNwy0QC3t",
+      "upc": "5064020829268",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273d04dafec30c85e0ff2b854ef",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851d04dafec30c85e0ff2b854ef",
+      "tracks": [
+        {
+          "name": "Zenith - Alex Decker Remix",
+          "isrc": "GXF9Q2684629",
+          "url": "https://open.spotify.com/track/5DIyvBISZeuJv80JGUq8Zz",
+          "durationMs": 382871
+        },
+        {
+          "name": "Zenith - Jabba2.3 Remix",
+          "isrc": "GXF9Q2684630",
+          "url": "https://open.spotify.com/track/2TorZAVI8FYwi2gLn63rNw",
+          "durationMs": 387977
+        },
+        {
+          "name": "Zenith - Misanthropix Remix",
+          "isrc": "GXF9Q2684631",
+          "url": "https://open.spotify.com/track/4g77pP6xEDSIU8b3BegN5Z",
+          "durationMs": 299637
+        },
+        {
+          "name": "Zenith - Okin Remix",
+          "isrc": "GXF9Q2684632",
+          "url": "https://open.spotify.com/track/0JBWwyQiap4eA9hWGZ5axW",
+          "durationMs": 369375
+        },
+        {
+          "name": "Zenith",
+          "isrc": "GXHUT2509022",
+          "url": "https://open.spotify.com/track/7zTCXqNtReJHMP7xyo3Elz",
+          "durationMs": 370323
+        },
+        {
+          "name": "Zenith - Thomas' Church Remix",
+          "isrc": "GXF9Q2684633",
+          "url": "https://open.spotify.com/track/0keepzUUteAwjRnIKJD8Uy",
+          "durationMs": 459178
+        }
+      ]
+    },
+    {
+      "id": "71c8PMUkTgW6Z5mwRCyDBp",
+      "name": "Voodoo",
+      "type": "single",
+      "date": "2026-02-11",
+      "url": "https://open.spotify.com/album/71c8PMUkTgW6Z5mwRCyDBp",
+      "upc": "5063904791295",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27336794b8cbaf5d021c0d88943",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485136794b8cbaf5d021c0d88943",
+      "tracks": [
+        {
+          "name": "Voodoo",
+          "isrc": "GXJBL2687693",
+          "url": "https://open.spotify.com/track/0wHWgfbuYa5QvNIBuwAJN5",
+          "durationMs": 359000
+        }
+      ]
+    },
+    {
+      "id": "0LbwUlaoX1rZMaEI3vKVsQ",
+      "name": "Limbos",
+      "type": "album",
+      "date": "2025-11-06",
+      "url": "https://open.spotify.com/album/0LbwUlaoX1rZMaEI3vKVsQ",
+      "upc": "5063807941513",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273f6c0f457406b78764311b509",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851f6c0f457406b78764311b509",
+      "tracks": [
+        {
+          "name": "Abyss",
+          "isrc": "GBMA22620675",
+          "url": "https://open.spotify.com/track/7onSE3uOoH8mURCqRrPzEY",
+          "durationMs": 352438
+        },
+        {
+          "name": "Cephal",
+          "isrc": "GXHUT2509016",
+          "url": "https://open.spotify.com/track/6sywPtpJSgxvE2s60GTS1x",
+          "durationMs": 376000
+        },
+        {
+          "name": "Limbos",
+          "isrc": "GXHUT2509017",
+          "url": "https://open.spotify.com/track/3TpiMoi0okFtfekOzwHgRp",
+          "durationMs": 387096
+        },
+        {
+          "name": "Reaper",
+          "isrc": "GBMA22620676",
+          "url": "https://open.spotify.com/track/3DASyk67iOxrMIzOjxgQk6",
+          "durationMs": 399360
+        },
+        {
+          "name": "Nortkele",
+          "isrc": "GBMA22620677",
+          "url": "https://open.spotify.com/track/1SQqfeyzOzcM9Jqkr3yWtl",
+          "durationMs": 325161
+        },
+        {
+          "name": "Muld",
+          "isrc": "GBMA22620678",
+          "url": "https://open.spotify.com/track/1cJyhIenPbBuGTggC1mIml",
+          "durationMs": 375070
+        },
+        {
+          "name": "Simetra",
+          "isrc": "GBMA22620679",
+          "url": "https://open.spotify.com/track/56Z9cHJnN1yUVtUj2eg9wx",
+          "durationMs": 379389
+        },
+        {
+          "name": "Zenith",
+          "isrc": "GXHUT2509022",
+          "url": "https://open.spotify.com/track/3yi1O7yHVTiRd3uXdtjaPe",
+          "durationMs": 370323
+        },
+        {
+          "name": "Chimie Electrique - Emotional Remix",
+          "isrc": "GBMA22620680",
+          "url": "https://open.spotify.com/track/3yLSeswY6XFzqLudcBhyR2",
+          "durationMs": 360000
+        }
+      ]
+    },
+    {
+      "id": "5iH5UiuWYDThCTg40snBVD",
+      "name": "Tati Cardi (Remixes)",
+      "type": "single",
+      "date": "2025-06-18",
+      "url": "https://open.spotify.com/album/5iH5UiuWYDThCTg40snBVD",
+      "upc": "5063655955120",
+      "cover": "https://i.scdn.co/image/ab67616d0000b2735421568fc98a0abda4d8a1c3",
+      "coverSmall": "https://i.scdn.co/image/ab67616d000048515421568fc98a0abda4d8a1c3",
+      "tracks": [
+        {
+          "name": "Tati Cardi",
+          "isrc": "GX53U2575089",
+          "url": "https://open.spotify.com/track/3WbxzaRWaTo8a8xwIlw7Ot",
+          "durationMs": 361152
+        },
+        {
+          "name": "Tati Cardi - Lealtica Remix",
+          "isrc": "GX53U2575088",
+          "url": "https://open.spotify.com/track/6JphihItVDvgYLTPYbNPb8",
+          "durationMs": 348387
+        },
+        {
+          "name": "Tati Cardi - Digital Committee Remix",
+          "isrc": "GX53U2575087",
+          "url": "https://open.spotify.com/track/6mW2xOtHUmdAGfutr3Wi4u",
+          "durationMs": 600000
+        }
+      ]
+    },
+    {
+      "id": "0oFe3nlIqBAt2jWCgLX3ZU",
+      "name": "Kouklikou",
+      "type": "single",
+      "date": "2025-05-21",
+      "url": "https://open.spotify.com/album/0oFe3nlIqBAt2jWCgLX3ZU",
+      "upc": "5063655629465",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27390ae03851c7a94498b951b13",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485190ae03851c7a94498b951b13",
+      "tracks": [
+        {
+          "name": "Kouklikou",
+          "isrc": "GBMA22566989",
+          "url": "https://open.spotify.com/track/2v7QkFzwdCN15lZkqaDmHG",
+          "durationMs": 351428
+        }
+      ]
+    },
+    {
+      "id": "6qIXnnDmf7ZoTDQPOYaJ7y",
+      "name": "Where Is the Sync Button",
+      "type": "single",
+      "date": "2025-05-17",
+      "url": "https://open.spotify.com/album/6qIXnnDmf7ZoTDQPOYaJ7y",
+      "upc": "5063655614430",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27371dc3c56f76da5f35e579869",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485171dc3c56f76da5f35e579869",
+      "tracks": [
+        {
+          "name": "Where Is the Sync Button",
+          "isrc": "GBMA22561829",
+          "url": "https://open.spotify.com/track/2XFIMPRgvq5YT4r78Doqix",
+          "durationMs": 434586
+        }
+      ]
+    },
+    {
+      "id": "42grQx8FiWado1nmyWek6t",
+      "name": "Anarchic",
+      "type": "single",
+      "date": "2025-05-14",
+      "url": "https://open.spotify.com/album/42grQx8FiWado1nmyWek6t",
+      "upc": "5063655550851",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273ac318a21d5b5028f69a264ae",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851ac318a21d5b5028f69a264ae",
+      "tracks": [
+        {
+          "name": "Anarchic",
+          "isrc": "GBMA22538336",
+          "url": "https://open.spotify.com/track/5937AEVREMDKBlyAUmXC4n",
+          "durationMs": 370000
+        }
+      ]
+    },
+    {
+      "id": "1v5ETeFlpccn2aj3m2pm2g",
+      "name": "Autopsynth",
+      "type": "single",
+      "date": "2025-03-31",
+      "url": "https://open.spotify.com/album/1v5ETeFlpccn2aj3m2pm2g",
+      "upc": "5063655030582",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273318cba03311786920a55ac30",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851318cba03311786920a55ac30",
+      "tracks": [
+        {
+          "name": "Autopsynth",
+          "isrc": "GX3Q92593896",
+          "url": "https://open.spotify.com/track/00xDNlfQxU5ZvoY0GARt3E",
+          "durationMs": 354782
+        }
+      ]
+    },
+    {
+      "id": "7fG0JQzvVVHmyLuikg47jY",
+      "name": "Back on Track (Luminarium Mix)",
+      "type": "single",
+      "date": "2025-03-17",
+      "url": "https://open.spotify.com/album/7fG0JQzvVVHmyLuikg47jY",
+      "upc": "5063654888856",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273343ed1af74a16bc9eed4e625",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851343ed1af74a16bc9eed4e625",
+      "tracks": [
+        {
+          "name": "Back on Track - Luminarium Mix",
+          "isrc": "GX3Q92559097",
+          "url": "https://open.spotify.com/track/3I5t6ssjGd4LsuM2Ta5opD",
+          "durationMs": 357333
+        }
+      ]
+    },
+    {
+      "id": "1IVzpQxjSPLlZo8vddf9RY",
+      "name": "Back on Track",
+      "type": "single",
+      "date": "2025-03-06",
+      "url": "https://open.spotify.com/album/1IVzpQxjSPLlZo8vddf9RY",
+      "upc": "5063654763733",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27329a9f0a7ef8fe818759e8177",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485129a9f0a7ef8fe818759e8177",
+      "tracks": [
+        {
+          "name": "Back on Track",
+          "isrc": "GX3Q92527157",
+          "url": "https://open.spotify.com/track/5iAkLvai7l3erLylGWNAre",
+          "durationMs": 389552
+        }
+      ]
+    },
+    {
+      "id": "0d55aGIVVOVHvQkPpaX4Og",
+      "name": "Nocturne",
+      "type": "single",
+      "date": "2025-02-13",
+      "url": "https://open.spotify.com/album/0d55aGIVVOVHvQkPpaX4Og",
+      "upc": "5063654542970",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273bbe08704d4bf0f5613d00dc9",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851bbe08704d4bf0f5613d00dc9",
+      "tracks": [
+        {
+          "name": "Nocturne",
+          "isrc": "UKXN22566699",
+          "url": "https://open.spotify.com/track/14hAZgxXmZWzbwJKA2Qb4Y",
+          "durationMs": 396097
+        }
+      ]
+    },
+    {
+      "id": "6N5QTor9eftoiUz27cdNNv",
+      "name": "Coagule",
+      "type": "single",
+      "date": "2025-02-05",
+      "url": "https://open.spotify.com/album/6N5QTor9eftoiUz27cdNNv",
+      "upc": "5063654435968",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273394ba74ce7c90401015537b7",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851394ba74ce7c90401015537b7",
+      "tracks": [
+        {
+          "name": "Coagule",
+          "isrc": "UKXN22538422",
+          "url": "https://open.spotify.com/track/01NAetArjhfL9gANutexb2",
+          "durationMs": 370731
+        }
+      ]
+    },
+    {
+      "id": "6BX0KIRwr3LLfqvHPWYAkK",
+      "name": "Richie",
+      "type": "single",
+      "date": "2025-01-16",
+      "url": "https://open.spotify.com/album/6BX0KIRwr3LLfqvHPWYAkK",
+      "upc": "5063654232857",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27320f2a09cdc5b8f23c604551b",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485120f2a09cdc5b8f23c604551b",
+      "tracks": [
+        {
+          "name": "Richie",
+          "isrc": "GXF9Q2587530",
+          "url": "https://open.spotify.com/track/31A9cQ3lmfjDebWYGLvQVy",
+          "durationMs": 360000
+        }
+      ]
+    },
+    {
+      "id": "4Td3BAGW776r45dDEJ0WdG",
+      "name": "Tati Cardi",
+      "type": "single",
+      "date": "2024-12-25",
+      "url": "https://open.spotify.com/album/4Td3BAGW776r45dDEJ0WdG",
+      "upc": "5063654033331",
+      "cover": "https://i.scdn.co/image/ab67616d0000b27383019752800c09988da8b165",
+      "coverSmall": "https://i.scdn.co/image/ab67616d0000485183019752800c09988da8b165",
+      "tracks": [
+        {
+          "name": "Tati Cardi",
+          "isrc": "GXF9Q2523898",
+          "url": "https://open.spotify.com/track/0Vwp7DLyIStD0wjq08cfSs",
+          "durationMs": 361152
+        },
+        {
+          "name": "Crush on You",
+          "isrc": "GXF9Q2523899",
+          "url": "https://open.spotify.com/track/6YNFJJPyUf8R2cMOoFRxcM",
+          "durationMs": 293333
+        }
+      ]
+    },
+    {
+      "id": "5DvymoMothGIEtWZClf5H0",
+      "name": "Drama Queen",
+      "type": "single",
+      "date": "2024-12-06",
+      "url": "https://open.spotify.com/album/5DvymoMothGIEtWZClf5H0",
+      "upc": "5063616797660",
+      "cover": "https://i.scdn.co/image/ab67616d0000b2739cc988daddd1dbbbf3e239e8",
+      "coverSmall": "https://i.scdn.co/image/ab67616d000048519cc988daddd1dbbbf3e239e8",
+      "tracks": [
+        {
+          "name": "Drama Queen",
+          "isrc": "GXF9Q2447852",
+          "url": "https://open.spotify.com/track/2gCi3JgpWVwYX0woE0H4mg",
+          "durationMs": 406183
+        }
+      ]
+    },
+    {
+      "id": "2rBshja3DG46f9ZSvbriOn",
+      "name": "Discowriders",
+      "type": "single",
+      "date": "2024-07-04",
+      "url": "https://open.spotify.com/album/2rBshja3DG46f9ZSvbriOn",
+      "upc": "5063549073954",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273cfacdb0a90e3e874ff16acc2",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851cfacdb0a90e3e874ff16acc2",
+      "tracks": [
+        {
+          "name": "Discowriders",
+          "isrc": "GBMA22420292",
+          "url": "https://open.spotify.com/track/5vTaSOdDDt2G9gOuYYr3oP",
+          "durationMs": 412558
+        }
+      ]
+    },
+    {
+      "id": "2dykRZfDgPwiiHJ2dO7yg1",
+      "name": "Montreal Calling",
+      "type": "single",
+      "date": "2021-04-26",
+      "url": "https://open.spotify.com/album/2dykRZfDgPwiiHJ2dO7yg1",
+      "upc": "681378373431",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273e3a8811517b1a7f1dada2448",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851e3a8811517b1a7f1dada2448",
+      "tracks": [
+        {
+          "name": "Montreal Calling",
+          "isrc": "QZMHL2036033",
+          "url": "https://open.spotify.com/track/5qBZCK3LeZ5ag1HjdRH0c7",
+          "durationMs": 405853
+        }
+      ]
+    },
+    {
+      "id": "1IxH2AW3VojtgcDWNFxUXG",
+      "name": "Digital",
+      "type": "single",
+      "date": "2020-04-21",
+      "url": "https://open.spotify.com/album/1IxH2AW3VojtgcDWNFxUXG",
+      "upc": "672985211797",
+      "cover": "https://i.scdn.co/image/ab67616d0000b2739cd5c7ec5cdec34fe144f50a",
+      "coverSmall": "https://i.scdn.co/image/ab67616d000048519cd5c7ec5cdec34fe144f50a",
+      "tracks": [
+        {
+          "name": "No regrets",
+          "isrc": "CACWV2034732",
+          "url": "https://open.spotify.com/track/3zJytfRfPa11tSSwiqViPz",
+          "durationMs": 378536
+        },
+        {
+          "name": "Digital Worms Attack",
+          "isrc": "CACWV2034745",
+          "url": "https://open.spotify.com/track/63LptPOHrwcPdtsmx26N00",
+          "durationMs": 305263
+        },
+        {
+          "name": "KalderGen",
+          "isrc": "CACWV2034731",
+          "url": "https://open.spotify.com/track/4qycsmfauDt5WLvdFVyyVM",
+          "durationMs": 398709
+        }
+      ]
+    },
+    {
+      "id": "2ZuAfJZYMDqJauMqv6wVpk",
+      "name": "Keys",
+      "type": "single",
+      "date": "2017-07-17",
+      "url": "https://open.spotify.com/album/2ZuAfJZYMDqJauMqv6wVpk",
+      "upc": "4250887890072",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273afbc08ec9f5607f4f96bd467",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851afbc08ec9f5607f4f96bd467",
+      "tracks": [
+        {
+          "name": "Keys",
+          "isrc": "DEAR41787651",
+          "url": "https://open.spotify.com/track/2AUkAHH3WegbCTwm00xVs8",
+          "durationMs": 441904
+        }
+      ]
+    },
+    {
+      "id": "0tvDbgHuIjMwbMCDRj1n71",
+      "name": "Calcium",
+      "type": "album",
+      "date": "2017-05-22",
+      "url": "https://open.spotify.com/album/0tvDbgHuIjMwbMCDRj1n71",
+      "upc": "4250887884507",
+      "cover": "https://i.scdn.co/image/ab67616d0000b2737f00024b2a055b1782bb7a24",
+      "coverSmall": "https://i.scdn.co/image/ab67616d000048517f00024b2a055b1782bb7a24",
+      "tracks": [
+        {
+          "name": "Calcium",
+          "isrc": "DEAR41741569",
+          "url": "https://open.spotify.com/track/6TZuHLGcHcc76oLdzrjGT5",
+          "durationMs": 437057
+        },
+        {
+          "name": "Cardiod",
+          "isrc": "DEAR41799041",
+          "url": "https://open.spotify.com/track/7dcNO618lr61gStOC93Dmc",
+          "durationMs": 403222
+        },
+        {
+          "name": "Darkside",
+          "isrc": "DEAR41767375",
+          "url": "https://open.spotify.com/track/5FSILsGBiU8JpEcA3iXkkN",
+          "durationMs": 439850
+        },
+        {
+          "name": "Fuck That",
+          "isrc": "DEAR41726575",
+          "url": "https://open.spotify.com/track/4RvhEmpW5eSFToC8Rgr10h",
+          "durationMs": 375289
+        },
+        {
+          "name": "Origan",
+          "isrc": "DEAR41724380",
+          "url": "https://open.spotify.com/track/2dAG45oLr9oNhSSAUilAx7",
+          "durationMs": 268814
+        },
+        {
+          "name": "Passport",
+          "isrc": "DEAR41795481",
+          "url": "https://open.spotify.com/track/0zcl0qJdG9LZ8El8HR8G76",
+          "durationMs": 451658
+        },
+        {
+          "name": "Postit",
+          "isrc": "DEAR41792262",
+          "url": "https://open.spotify.com/track/3h17pGVLAviQTm5vSZWK3R",
+          "durationMs": 308838
+        },
+        {
+          "name": "Ruckus",
+          "isrc": "DEAR41783784",
+          "url": "https://open.spotify.com/track/0MWOhxvBcfpXKjs3BFmJap",
+          "durationMs": 351451
+        },
+        {
+          "name": "So Hard",
+          "isrc": "DEAR41786913",
+          "url": "https://open.spotify.com/track/21son1HYded0rkrXSHEkSb",
+          "durationMs": 270245
+        }
+      ]
+    },
+    {
+      "id": "23OclgwL315C30NvT9ASaA",
+      "name": "Face Hugger",
+      "type": "single",
+      "date": "2015-10-19",
+      "url": "https://open.spotify.com/album/23OclgwL315C30NvT9ASaA",
+      "upc": "4250887804154",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273d2f682f93719f87cf133ef66",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851d2f682f93719f87cf133ef66",
+      "tracks": [
+        {
+          "name": "Timeout",
+          "isrc": "DEAR41524771",
+          "url": "https://open.spotify.com/track/5uTRk70pKLZaGIcUJSmU2b",
+          "durationMs": 503606
+        },
+        {
+          "name": "Face Hugger",
+          "isrc": "DEAR41524770",
+          "url": "https://open.spotify.com/track/6TbkiG43KIDWYw2kux3VM9",
+          "durationMs": 687874
+        }
+      ]
+    },
+    {
+      "id": "74R1ASlr4B4uGvYyluueMU",
+      "name": "Cpu",
+      "type": "single",
+      "date": "2015-09-07",
+      "url": "https://open.spotify.com/album/74R1ASlr4B4uGvYyluueMU",
+      "upc": "4250887804147",
+      "cover": "https://i.scdn.co/image/ab67616d0000b273e52a7ce386d8ccd1193f48a3",
+      "coverSmall": "https://i.scdn.co/image/ab67616d00004851e52a7ce386d8ccd1193f48a3",
+      "tracks": [
+        {
+          "name": "Cpu",
+          "isrc": "DEAR41524769",
+          "url": "https://open.spotify.com/track/4eZSqMgDNhjHH07yCMIYd8",
+          "durationMs": 291162
+        },
+        {
+          "name": "Analog",
+          "isrc": "DEAR41524768",
+          "url": "https://open.spotify.com/track/24HebdXCIqcZGXLe8zxzaD",
+          "durationMs": 364958
+        }
+      ]
+    }
+  ],
+  "topTracks": null
+}
