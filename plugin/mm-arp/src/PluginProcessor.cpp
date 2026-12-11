@@ -183,6 +183,7 @@ MMArpProcessor::MMArpProcessor()
     seed_ = static_cast<uint32_t>(juce::Random::getSystemRandom().nextInt());
     bpmId_ = mmarp::Voyager::paramIndex("bpm");
     driveId_ = mmarp::Voyager::paramIndex("drive");
+    stackId_ = mmarp::Voyager::paramIndex("stack");
     const char* xk[13] = {"xl1Dest", "xl1Amt", "l2Beats", "l2Shape", "l2Dest", "l2Amt", "xRing", "xFold", "xNoiseCol", "xUnison", "xHpf", "xComb", "xCombFb"};
     for (size_t i = 0; i < 13; ++i) xId_[i] = mmarp::Voyager::paramIndex(xk[i]);
     for (int i = 0; i < kModN; ++i) {
@@ -936,6 +937,12 @@ int MMArpProcessor::engineKv(double bpm, bool withBpm) {
         kv_[static_cast<size_t>(n++)] = {xId_[11], ex_[mmx::ex_xComb]};
         kv_[static_cast<size_t>(n++)] = {xId_[12], 2 * ex_[mmx::ex_xCombFb] - 1};
     }
+    // UNISON (2026-12-11, Mika : "cette fonction ne fonctionne pas") : le moteur desaccorde les 5 ou 7 exemplaires de
+    // l'ecart STACK ; STACK a 0 (le depart) les laissait a l'unisson, rien ne s'entendait. UNISON engage et STACK a 0 :
+    // l'ecart passe a UNI_CENTS ; STACK > 0 garde son ecart. UNISON OFF : rien ne change (le moteur du site au bit pres).
+    if (mmx::exStep(mmx::ex_xUnison, ex_[mmx::ex_xUnison]) != 0)
+        for (int i = 0; i < n; ++i)
+            if (kv_[static_cast<size_t>(i)].id == stackId_ && kv_[static_cast<size_t>(i)].value <= 0) kv_[static_cast<size_t>(i)].value = UNI_CENTS;
     // La matrice de modulation, les modes de voix, FEEDBACK, AMP MODE
     {
         for (int l = 0; l < 6; ++l) {

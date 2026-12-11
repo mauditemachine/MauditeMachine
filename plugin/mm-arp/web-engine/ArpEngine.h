@@ -180,6 +180,8 @@ private:
     int hellV2Was_ = -1;
     mmarp::Decap decap_;
     int driveId_ = -1;
+    int stackId_ = -1;
+    static constexpr double UNI_CENTS = 15;  // UNISON avec STACK a 0 : l'ecart des exemplaires (cents)
     double hellNoteHz_ = 0;
     float hellLfo_ = std::numeric_limits<float>::quiet_NaN();
     float distoVu_ = std::numeric_limits<float>::quiet_NaN();

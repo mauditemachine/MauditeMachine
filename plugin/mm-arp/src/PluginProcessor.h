@@ -213,6 +213,8 @@ private:
     // DISTO facon Decapitator (2026-11-16) : entre le moteur et la chaine ; contournee au bit pres a DRIVE 0 ou en MM
     mmarp::Decap decap_;
     int driveId_ = -1;
+    int stackId_ = -1;
+    static constexpr double UNI_CENTS = 15;  // UNISON avec STACK a 0 : l'ecart des exemplaires (cents)
     double hellNoteHz_ = 0;
     std::atomic<float> hellLfo_{std::numeric_limits<float>::quiet_NaN()};
     std::atomic<float> distoVu_{std::numeric_limits<float>::quiet_NaN()};
