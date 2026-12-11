@@ -50,13 +50,33 @@ CANDIDATES = {
     "drive": ["drive", "inputdrive", "gain"],
     "punish": ["punish"],
     "low": ["lowcut", "locut", "lowcutfreq", "lowcutfrequency", "hpf", "highpass"],
-    "thump": ["thump"],
+    "thump": ["thump", "lowbump", "bump"],
     "tone": ["tone", "tilt"],
     "high": ["highcut", "hicut", "highcutfreq", "highcutfrequency", "lpf", "lowpass"],
     "steep": ["steep"],
     "mix": ["mix", "drywet", "wet", "drywetmix"],
     "out": ["output", "out", "outputgain", "outgain", "outputlevel"],
     "auto": ["auto", "autogain", "autooutput"],
+}
+
+
+# Les profils (2026-12-11, Mika : recaler le plugin MM-DISTO sur le Decapitator). styles : le circuit de l'appareil
+# mesure pour chaque style du Decapitator (A, E, N, T, P) ; map : cle -> nom du parametre ; fix : les reglages hors
+# Decapitator mis a leur neutre (une etiquette, ou {"number": valeur affichee}).
+PROFILES = {
+    "decapitator": {"styles": {s: s for s in STYLES}, "map": {}, "fix": {}},
+    "mm-disto": {
+        # A preampli a lampes de magnetophone -> TAPE ; E console -> CONSOLE ; N transformateur -> IRON ;
+        # T triode -> WARM (TRIODE TUBE) ; P pentode -> HOT (PENTODE TUBE) : les rappels de plugin/mm-disto/src/Params.h
+        "styles": {"A": "TAPE", "E": "CONSOLE", "N": "IRON", "T": "WARM", "P": "HOT"},
+        "map": {"style": "Band 1 Style", "drive": "Band 1 Drive", "punish": "Punish", "low": "Low Cut", "thump": "Low Bump",
+                "tone": "Tone", "high": "High Cut", "steep": "Steep", "mix": "Mix", "out": "Output", "auto": "Auto Gain"},
+        # une bande, stereo, la meilleure qualite (ULTRA, x8), rien d'autre qui colore : la comparaison porte sur le circuit
+        "fix": {"Quality": "ULTRA", "Bands": "1", "Channels": "STEREO", "Input": {"number": 0}, "Drive Balance": {"number": 0},
+                "Band 1 Tone": {"number": 0}, "Band 1 Dynamics": {"number": 0}, "Band 1 Feedback": {"number": 0},
+                "Band 1 Level": {"number": 0}, "Band 1 Mix": {"number": 100}, "Band 1 On": 1.0, "Band 1 Solo": 0.0,
+                "Band 1 Mute": 0.0, "Mod 1 Source": "OFF", "Mod 2 Source": "OFF", "Mod 3 Source": "OFF", "Mod 4 Source": "OFF"},
+    },
 }
 
 
@@ -90,7 +110,7 @@ class PluginDevice:
 
     kind = "plugin"
 
-    def __init__(self, path, overrides):
+    def __init__(self, path, overrides, profile=None):
         from pedalboard import load_plugin  # noqa: import tardif : le mode --cli n'en a pas besoin
 
         self.path = path
@@ -98,9 +118,22 @@ class PluginDevice:
         self.params = dict(self.p.parameters)
         self.map = {}
         names = {norm(n): n for n in self.params}
+        # Le profil : donne, ou devine (une bande 1 : MM-DISTO)
+        if profile is None:
+            profile = "mm-disto" if "band1style" in names else "decapitator"
+        self.profile = profile
+        prof = PROFILES[profile]
+        self.styles = prof["styles"]
+        self.fix = {}
+        for name, want in prof["fix"].items():
+            if norm(name) in names:
+                self.fix[names[norm(name)]] = want
         for key in KEYS:
             if key in overrides:
                 self.map[key] = overrides[key]
+                continue
+            if key in prof["map"] and norm(prof["map"][key]) in names:
+                self.map[key] = names[norm(prof["map"][key])]
                 continue
             hit = next((names[c] for c in CANDIDATES[key] if c in names), None)
             if hit is None:
@@ -114,7 +147,9 @@ class PluginDevice:
         return self.params[self.map[key]]
 
     def _scan(self, key, n=41):
-        prm = self._param(key)
+        return self._scan_param(self._param(key), n)
+
+    def _scan_param(self, prm, n=41):
         keep = prm.raw_value
         out = []
         for i in range(n):
@@ -148,11 +183,27 @@ class PluginDevice:
         """st : style (lettre), drive / low / tone / high / mix / out en position 0..1 (low / high None : OFF), punish /
         thump / steep / auto en booleen ; out None : 0 dB ; tone None : neutre."""
         m = self.map
+        # Les reglages hors Decapitator a leur neutre (profil)
+        for name, want in self.fix.items():
+            prm = self.params[name]
+            law = self._scan_param(prm)
+            if isinstance(want, dict):
+                best = min(((abs((number(sv) if number(sv) is not None else 1e9) - want["number"]), r) for r, sv in law), default=(0, None))[1]
+            elif isinstance(want, str):
+                best = next((r for r, sv in law if sv.strip().upper() == want.upper()), None)
+            else:
+                best = float(want)
+            if best is None:
+                raise SystemExit(f"{name} : {want} introuvable dans {[sv for _, sv in law]}")
+            prm.raw_value = best
         if "style" in m:
             prm = self._param("style")
-            r = self._raw_where("style", lambda s: s.strip().upper().startswith(st["style"]), None)
+            label = self.styles[st["style"]].upper()
+            r = self._raw_where("style", lambda s: s.strip().upper() == label, None)
             if r is None:
-                raise SystemExit(f"style {st['style']} introuvable dans {[s for _, s in self._law['style']]}")
+                r = self._raw_where("style", lambda s: s.strip().upper().startswith(label), None)
+            if r is None:
+                raise SystemExit(f"style {label} introuvable dans {[s for _, s in self._law['style']]}")
             prm.raw_value = r
         if "drive" in m:
             self._param("drive").raw_value = st["drive"]
@@ -180,7 +231,8 @@ class PluginDevice:
         return np.asarray(y, dtype=np.float64)
 
     def info(self):
-        return {"kind": self.kind, "path": self.path, "name": str(self.name), "map": self.map, "all_params": sorted(self.params)}
+        return {"kind": self.kind, "path": self.path, "name": str(self.name), "profile": self.profile, "styles": self.styles,
+                "map": self.map, "fix": self.fix, "all_params": sorted(self.params)}
 
 
 class CliDevice:
@@ -398,7 +450,12 @@ def compare(fa, fb):
     A = json.load(open(fa))
     B = json.load(open(fb))
     na, nb = A["device"]["name"], B["device"]["name"]
-    print(f"A : {na}\nB : {nb}\n")
+    print(f"A : {na}\nB : {nb}")
+    for D, tag in ((A, "A"), (B, "B")):
+        st = D["device"].get("styles")
+        if st and any(k != v for k, v in st.items()):
+            print(f"  styles de {tag} : " + ", ".join(f"{k} = {v}" for k, v in st.items()))
+    print()
     print("LOIS (position -> affichage)")
     for key in ("drive", "low", "high", "tone", "out", "mix"):
         la = {r: s for r, s in A["laws"].get(key, [])}
@@ -482,6 +539,7 @@ def main():
     ap.add_argument("--map", action="append", default=[], help="cle=nom du parametre (si la detection rate), ex. low='Low Cut'")
     ap.add_argument("--list", action="store_true", help="liste les parametres du plugin et leurs valeurs, puis sort")
     ap.add_argument("--quick", action="store_true", help="une grille reduite (essai rapide)")
+    ap.add_argument("--profile", choices=sorted(PROFILES), help="decapitator ou mm-disto (devine sinon)")
     ap.add_argument("--compare", nargs=2, metavar=("A_JSON", "B_JSON"))
     a = ap.parse_args()
 
@@ -492,7 +550,7 @@ def main():
         ap.error("--plugin ou --cli (un seul)")
     overrides = dict(m.split("=", 1) for m in a.map)
     if a.plugin:
-        dev = PluginDevice(a.plugin, overrides)
+        dev = PluginDevice(a.plugin, overrides, a.profile)
         if a.list:
             print(json.dumps({"params": sorted(dev.params), "map": dev.map, "laws": dev.laws()}, indent=1, ensure_ascii=False))
             return
