@@ -418,3 +418,54 @@ html.mma-root, html.mma-root body { background: #0b0a08 !important; margin: 0 !i
 .mma-igposts img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mma-igposts span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.8)); color: var(--bone); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .mma-warn { color: var(--warn); font-size: 12.5px; }
+
+/* Spotify (SpotifyPage.tsx) */
+.mma-sp { max-width: 1100px; }
+.mma-dot.bad { background: var(--bad); }
+.mma-sp-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.mma-sp-facts div { padding: 10px 12px; border-radius: 10px; background: #0e0d0b; border: 1px solid var(--line); min-width: 0; }
+.mma-sp-facts dt { color: var(--dim); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.mma-sp-facts dd { margin: 4px 0 0; color: var(--bone); font-size: 13px; overflow-wrap: anywhere; }
+.mma-sp-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; padding: 12px; border-radius: 12px; background: #0e0d0b; border: 1px solid var(--line); }
+.mma-sp-form .mma-field { grid-column: auto; }
+.mma-sp-form .mma-sp-wide, .mma-sp-form .mma-btn { grid-column: 1 / -1; }
+.mma-sp-profile { display: flex; gap: 22px; align-items: center; }
+.mma-sp-avatar img { width: 128px; height: 128px; border-radius: 50%; object-fit: cover; display: block; background: #1b1914; }
+.mma-sp-profile-body { flex: 1; min-width: 0; }
+.mma-sp-profile-body .mma-card-kicker { margin-bottom: 4px; }
+.mma-sp-profile h2 { margin: 0 0 12px; color: var(--bone); font-size: 24px; }
+.mma-sp-nums { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 10px; }
+.mma-sp-nums div { display: grid; }
+.mma-sp-nums b { color: var(--bone); font-size: 20px; font-variant-numeric: tabular-nums; }
+.mma-sp-nums span { color: var(--mute); font-size: 12px; }
+.mma-sp-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.mma-sp-tools .mma-size { padding: 0 12px; font-size: 12px; text-decoration: none; color: var(--text); }
+.mma-sp-tools .mma-size.is-on { color: var(--acc-ink); }
+.mma-sp-search { flex: 1; min-width: 200px; max-width: 320px; }
+.mma-sp-scroll { overflow-x: auto; margin: 0 -6px; }
+.mma-sp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mma-sp-table th { padding: 8px 10px; color: var(--dim); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; text-align: left; border-bottom: 1px solid var(--line); }
+.mma-sp-table td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid var(--line); }
+.mma-sp-table td .mma-hint { display: block; margin-top: 2px; }
+.mma-sp-table tr.is-hidden td:not(:last-child) { opacity: 0.42; }
+.mma-sp-table td:last-child { white-space: nowrap; }
+.mma-sp-table td:last-child .mma-switch { display: inline-block; vertical-align: middle; }
+.mma-sp-table td:last-child .mma-changed { display: inline-block; margin-left: 8px; vertical-align: middle; }
+.mma-sp-cover { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; display: block; background: #1b1914; }
+.mma-sp-ph { display: block; width: 48px; height: 48px; border-radius: 6px; background: #1b1914; }
+.mma-sp-title { border: 0; background: none; padding: 0; color: var(--bone); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.mma-sp-title:hover { color: var(--acc); }
+.mma-sp-mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; color: var(--text); }
+.mma-sp-nowrap { white-space: nowrap; }
+.mma-sp-tracks td { background: #0e0d0b; }
+.mma-sp-tracks ol, .mma-sp-top { margin: 0; padding: 0 0 0 20px; display: grid; gap: 6px; }
+.mma-sp-tracks li, .mma-sp-top li { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.mma-sp-tracks li a, .mma-sp-top li a { color: var(--bone); font-weight: 500; }
+.mma-sp-tracks li a:hover, .mma-sp-top li a:hover { color: var(--acc); }
+.mma-sp-top img, .mma-sp-top .mma-sp-ph { width: 36px; height: 36px; border-radius: 4px; }
+.mma-sp-rel .mma-pubbar { top: 12px; }
+@media (max-width: 900px) {
+  .mma-sp-facts { grid-template-columns: 1fr 1fr; }
+  .mma-sp-profile { flex-direction: column; align-items: flex-start; }
+  .mma-sp-form { grid-template-columns: 1fr; }
+}

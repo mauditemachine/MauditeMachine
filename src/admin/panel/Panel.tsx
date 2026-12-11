@@ -18,6 +18,7 @@ const CollectionPage = React.lazy(() => import('./CollectionPage'));
 const BioPage = React.lazy(() => import('./BioPage'));
 const StatsPage = React.lazy(() => import('./StatsPage'));
 const ConnectionsPage = React.lazy(() => import('./ConnectionsPage'));
+const SpotifyPage = React.lazy(() => import('./SpotifyPage'));
 
 const LOGO = '/logo/mauditemachine-logo-gold.svg';
 
@@ -190,6 +191,7 @@ const NAV_GROUPS: { title: string; items: { to: string; label: string; icon: str
       { to: '/admin/discography', label: 'Discographie', icon: '♫' },
       { to: '/admin/mixtapes', label: 'Mixtapes', icon: '◎' },
       { to: '/admin/releases', label: 'Radar', icon: '◉' },
+      { to: '/admin/spotify', label: 'Spotify', icon: '♪' },
     ],
   },
   {
@@ -281,6 +283,7 @@ const Shell: React.FC = () => {
               <Route path="bio" element={<BioPage />} />
               <Route path="stats" element={<StatsPage />} />
               <Route path="connexions" element={<ConnectionsPage />} />
+              <Route path="spotify" element={<SpotifyPage />} />
               <Route path=":section" element={<CollectionPage />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>

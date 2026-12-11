@@ -4,7 +4,7 @@
 
 `https://mauditemachine.com/admin` : connexion obligatoire (courriel + mot de passe), un seul compte, celui de
 l'artiste. Interface sombre : tableau de bord (prochain show, chiffres, etat de la mise en ligne, derniers
-commits), Agenda des shows, Archives des shows, Discographie, Mixtapes, Radar, Merch, Bio presse, Stats.
+commits), Agenda des shows, Archives des shows, Discographie, Mixtapes, Radar, Spotify, Merch, Bio presse, Stats.
 
 - Front : `src/admin/panel/` (`Panel.tsx` coquille + connexion, `schema.ts` les sections et leurs champs,
   `CollectionPage.tsx` l'editeur, `Fields.tsx`, `BioPage.tsx`, `Dashboard.tsx`, `api.ts`, `panel.css`).
@@ -26,6 +26,16 @@ commits), Agenda des shows, Archives des shows, Discographie, Mixtapes, Radar, M
   `verify_jwt` false) ou `supabase functions deploy mm-admin --no-verify-jwt`.
 - `/mm-admin` redirige vers `/admin` en ligne ; l'ancien panneau local reste sur le Mac (`npm run admin`,
   samples du MM-RYTM).
+- **Spotify** (`/admin/spotify`, `SpotifyPage.tsx`, 11 dec 2026) : API Spotify for Developers cote serveur seulement.
+  Cles `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_ARTIST_ID` en secrets de la fonction (passent avant),
+  sinon collees une fois dans la page (cles `spotify_client_id`, `spotify_client_secret`, `spotify_artist_id` de
+  `mm_admin_config`). OAuth 2.0 Client Credentials, jeton renouvele tout seul. Synchro (profil, catalogue albums /
+  singles / compils avec pochettes, dates, UPC, ISRC de chaque titre, liens, Top Tracks) en cache 24 h dans la table
+  `mm_spotify_cache` : `GET /spotify` resynchronise si le cache a plus de 24 h, `POST /spotify/sync` force. Le site
+  public lit `public/data/spotify.json` (releases affichees seulement) ; les interrupteurs Site + Publier ecrivent
+  `spotify_hidden` puis le fichier (un commit seulement s'il change). Depuis fevrier 2026, Spotify refuse aux applis
+  en mode developpement followers, popularity, label et `/top-tracks` (champs a null, l'admin l'affiche) ; le
+  proprietaire de l'appli doit avoir Spotify Premium.
 
 ## Accès à la page d'administration
 

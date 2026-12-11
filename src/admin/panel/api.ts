@@ -145,3 +145,42 @@ export const setGaProperty = (property: string) =>
 export const oauthUrl = (p: Provider) => call<{ url: string }>(`/oauth/${p}/start`);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const loadLiveStats = (force = false) => call<Record<string, any>>(`/stats/live${force ? '?force=1' : ''}`);
+
+/* Spotify for Developers (cles et jeton gardes dans la fonction mm-admin, jamais dans le navigateur) */
+export interface SpImage { url: string; width: number | null; height: number | null }
+export interface SpTrack { id: string; name: string; number: number; disc: number; durationMs: number; explicit: boolean; isrc: string | null; url: string; artists: string[] }
+export interface SpRelease {
+  id: string; name: string; type: string; group: string | null; date: string | null; datePrecision: string | null; totalTracks: number;
+  upc: string | null; label: string | null; url: string; images: SpImage[]; artists: string[]; tracks: SpTrack[];
+}
+export interface SpTopTrack { id: string; name: string; album: string | null; image: string | null; durationMs: number; popularity: number | null; isrc: string | null; url: string }
+export interface SpotifyState {
+  configured: boolean;
+  source: 'env' | 'admin' | null;
+  clientId: string;
+  artistId: string;
+  artistFromEnv: boolean;
+  token: { ok: boolean | null; error: string | null; expiresAt: number | null };
+  syncedAt: string | null;
+  nextSync: string | null;
+  error: string | null;
+  errorAt: string | null;
+  publishError: string | null;
+  hidden: string[];
+  publicPath: string;
+  commit?: string | null;
+  data: null | {
+    artist: { id: string; name: string; url: string; images: SpImage[]; genres: string[]; followers: number | null; popularity: number | null };
+    releases: SpRelease[];
+    topTracks: SpTopTrack[] | null;
+    topTracksNote: string | null;
+    fetchedAt: string;
+  };
+}
+export const loadSpotify = () => call<SpotifyState>('/spotify');
+export const syncSpotify = () => call<SpotifyState>('/spotify/sync', { method: 'POST', body: '{}' });
+export const saveSpotifyKeys = (id: string, secret: string, artist: string) =>
+  call<SpotifyState>('/spotify/credentials', { method: 'POST', body: JSON.stringify({ id, secret, artist }) });
+export const disconnectSpotify = () => call<SpotifyState>('/spotify/disconnect', { method: 'POST', body: '{}' });
+export const setSpotifyHidden = (hidden: string[]) =>
+  call<SpotifyState>('/spotify/visibility', { method: 'POST', body: JSON.stringify({ hidden }) });

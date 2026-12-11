@@ -13,6 +13,9 @@
  * Les ecritures sont des commits sur main par l'API GitHub (secret MM_GITHUB_TOKEN) ; GitHub Actions
  * republie le site en 1 a 2 minutes. Changer le mot de passe invalide toutes les sessions.
  *
+ * Spotify (2026-12-11) : GET /spotify, POST /spotify/sync, /spotify/credentials, /spotify/disconnect, /spotify/visibility
+ * (voir la section Spotify for Developers plus bas, table mm_spotify_cache).
+ *
  * Deployee sur le projet Supabase massive-medias (fonction mm-admin, verify_jwt false : l'auth est ici).
  */
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -710,6 +713,312 @@ async function statsLive(req: Request, force: boolean) {
   return json(req, 200, out);
 }
 
+/* ================================== Spotify for Developers ==================================
+ * (2026-12-11, Mika : "integrer l'API Spotify for Developers cote serveur uniquement")
+ * - Cles : SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET / SPOTIFY_ARTIST_ID en secrets de la fonction (le .env du serveur)
+ *   passent avant ; sinon celles collees dans /admin/spotify (table mm_admin_config, service role seulement).
+ *   Le secret ne quitte jamais le serveur.
+ * - OAuth 2.0 Client Credentials : jeton garde en memoire, redemande 60 s avant son expiration et sur un 401.
+ * - Synchro : profil, catalogue (albums, singles, compilations : pochette, date, UPC, ISRC de chaque titre, lien),
+ *   Top Tracks. Cache 24 h dans mm_spotify_cache ; GET /spotify resynchronise tout seul si le cache a plus de 24 h,
+ *   POST /spotify/sync force. Depuis fevrier 2026, Spotify ne donne plus aux applis en mode developpement
+ *   followers, popularity ni label, et a retire /artists/{id}/top-tracks : les champs restent null et l'admin le dit.
+ * - Site public : public/data/spotify.json (releases visibles seulement) ; masquer / afficher = cle spotify_hidden,
+ *   publie par POST /spotify/visibility (un commit sur main, seulement si le fichier change).
+ */
+const SP_DEFAULT_ARTIST = '2FHPGWPEBQbCsgkLP9uuI4'; // Maudite Machine
+const SP_TTL_MS = 24 * 3600 * 1000;
+const SP_PUBLIC_PATH = 'public/data/spotify.json';
+const SP_API = 'https://api.spotify.com/v1';
+let SP_TOKEN: { token: string; exp: number; id: string } | null = null;
+
+function spCreds() {
+  const fromEnv = !!(env('SPOTIFY_CLIENT_ID') && env('SPOTIFY_CLIENT_SECRET'));
+  return {
+    id: fromEnv ? env('SPOTIFY_CLIENT_ID') : RAW.spotify_client_id || '',
+    secret: fromEnv ? env('SPOTIFY_CLIENT_SECRET') : RAW.spotify_client_secret || '',
+    artist: env('SPOTIFY_ARTIST_ID') || RAW.spotify_artist_id || SP_DEFAULT_ARTIST,
+    source: fromEnv ? 'env' : RAW.spotify_client_id ? 'admin' : null,
+  };
+}
+
+async function spRequestToken(id: string, secret: string) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Basic ${btoa(`${id}:${secret}`)}` },
+    body: new URLSearchParams({ grant_type: 'client_credentials' }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) {
+    const why = j.error === 'invalid_client' ? 'Client ID ou Client secret refuse par Spotify' : `${j.error ?? r.status} ${j.error_description ?? ''}`.trim();
+    throw new Error(`Jeton Spotify : ${why}`);
+  }
+  return { token: String(j.access_token), exp: Date.now() + Number(j.expires_in ?? 3600) * 1000, id };
+}
+
+/** Jeton Client Credentials, renouvele tout seul (60 s avant l'expiration, ou apres un 401). */
+async function spToken(force = false) {
+  const c = spCreds();
+  if (!c.id || !c.secret) throw new Error('Cles Spotify manquantes');
+  if (force || !SP_TOKEN || SP_TOKEN.id !== c.id || SP_TOKEN.exp - Date.now() < 60_000) SP_TOKEN = await spRequestToken(c.id, c.secret);
+  return SP_TOKEN.token;
+}
+
+// deno-lint-ignore no-explicit-any
+async function spGet(pathOrUrl: string, tries = 3): Promise<any> {
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${SP_API}${pathOrUrl}`;
+  let renew = false;
+  for (let i = 0; ; i++) {
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${await spToken(renew)}` } });
+    renew = false;
+    if (r.ok) return r.json();
+    const body = await r.json().catch(() => ({}));
+    if (i < tries - 1 && r.status === 401) { renew = true; continue; }
+    if (i < tries - 1 && (r.status === 429 || r.status >= 500)) {
+      const wait = Math.min(8, Number(r.headers.get('retry-after') ?? 2)) * 1000;
+      await new Promise((ok) => setTimeout(ok, wait));
+      continue;
+    }
+    const e = new Error(`Spotify ${r.status} ${body?.error?.message ?? ''}`.trim()) as Error & { status?: number };
+    e.status = r.status;
+    throw e;
+  }
+}
+
+/** Lance fn sur chaque element, n a la fois. */
+async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (k < items.length) {
+      const i = k++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
+
+// deno-lint-ignore no-explicit-any
+const spImages = (imgs: any[] | undefined) => (imgs ?? []).map((i) => ({ url: String(i.url), width: i.width ?? null, height: i.height ?? null })).sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+
+async function spotifyFetchAll() {
+  const c = spCreds();
+  const a = await spGet(`/artists/${c.artist}`);
+  const artist = {
+    id: a.id, name: a.name, url: a.external_urls?.spotify ?? `https://open.spotify.com/artist/${a.id}`,
+    images: spImages(a.images), genres: Array.isArray(a.genres) ? a.genres : [],
+    followers: typeof a.followers?.total === 'number' ? a.followers.total : null,
+    popularity: typeof a.popularity === 'number' ? a.popularity : null,
+  };
+
+  // Catalogue : toutes les pages (limit 10, sur pour tous les modes de quota)
+  // deno-lint-ignore no-explicit-any
+  const simple: any[] = [];
+  let next: string | null = `/artists/${c.artist}/albums?include_groups=album,single,compilation&limit=10`;
+  for (let guard = 0; next && guard < 60; guard++) {
+    const page = await spGet(next);
+    simple.push(...(page.items ?? []));
+    next = page.next ?? null;
+  }
+  const seen = new Set<string>();
+  const albumsSimple = simple.filter((x) => x?.id && !seen.has(x.id) && seen.add(x.id));
+
+  // Detail de chaque sortie (UPC, titres), puis ISRC de chaque titre (plus de lot depuis fevrier 2026)
+  const details = await pool(albumsSimple, 4, (x) => spGet(`/albums/${x.id}`));
+  // deno-lint-ignore no-explicit-any
+  const trackIds = details.flatMap((d: any) => (d.tracks?.items ?? []).map((t: any) => t.id)).filter(Boolean) as string[];
+  const isrc: Record<string, string | null> = {};
+  await pool([...new Set(trackIds)], 6, async (id) => {
+    try {
+      const t = await spGet(`/tracks/${id}`);
+      isrc[id] = t.external_ids?.isrc ?? null;
+    } catch {
+      isrc[id] = null;
+    }
+  });
+
+  // deno-lint-ignore no-explicit-any
+  const releases = details.map((d: any, i: number) => ({
+    id: d.id,
+    name: d.name,
+    type: (albumsSimple[i].album_type ?? d.album_type ?? 'album') as string,
+    group: albumsSimple[i].album_group ?? null,
+    date: d.release_date ?? null,
+    datePrecision: d.release_date_precision ?? null,
+    totalTracks: d.total_tracks ?? d.tracks?.items?.length ?? 0,
+    upc: d.external_ids?.upc ?? null,
+    label: d.label ?? null,
+    url: d.external_urls?.spotify ?? `https://open.spotify.com/album/${d.id}`,
+    images: spImages(d.images),
+    // deno-lint-ignore no-explicit-any
+    artists: (d.artists ?? []).map((x: any) => x.name),
+    // deno-lint-ignore no-explicit-any
+    tracks: (d.tracks?.items ?? []).map((t: any) => ({
+      id: t.id, name: t.name, number: t.track_number, disc: t.disc_number, durationMs: t.duration_ms,
+      explicit: !!t.explicit, isrc: isrc[t.id] ?? null, url: t.external_urls?.spotify ?? `https://open.spotify.com/track/${t.id}`,
+      // deno-lint-ignore no-explicit-any
+      artists: (t.artists ?? []).map((x: any) => x.name),
+    })),
+  })).sort((x, y) => String(y.date ?? '').localeCompare(String(x.date ?? '')));
+
+  // Top Tracks : retire des applis en mode developpement depuis fevrier 2026, garde si l'appli y a droit
+  // deno-lint-ignore no-explicit-any
+  let topTracks: any[] | null = null;
+  let topTracksNote: string | null = null;
+  try {
+    const t = await spGet(`/artists/${c.artist}/top-tracks?market=CA`, 1);
+    // deno-lint-ignore no-explicit-any
+    topTracks = (t.tracks ?? []).map((x: any) => ({
+      id: x.id, name: x.name, album: x.album?.name ?? null, albumId: x.album?.id ?? null, image: spImages(x.album?.images)[0]?.url ?? null,
+      durationMs: x.duration_ms, popularity: typeof x.popularity === 'number' ? x.popularity : null, isrc: x.external_ids?.isrc ?? null,
+      url: x.external_urls?.spotify ?? `https://open.spotify.com/track/${x.id}`,
+    }));
+  } catch (e) {
+    const st = (e as { status?: number }).status;
+    topTracksNote = st === 403 || st === 404
+      ? 'Spotify a retiré les Top Tracks aux applis en mode développement (février 2026).'
+      : String((e as Error).message).slice(0, 160);
+  }
+
+  return { artist, releases, topTracks, topTracksNote, fetchedAt: new Date().toISOString() };
+}
+
+// deno-lint-ignore no-explicit-any
+async function spCacheRow(): Promise<{ data: any; synced_at: string | null; error: string | null; error_at: string | null } | null> {
+  const { data } = await db().from('mm_spotify_cache').select('data, synced_at, error, error_at').eq('id', 1).maybeSingle();
+  return data;
+}
+
+const spHidden = (): string[] => {
+  try { return JSON.parse(RAW.spotify_hidden || '[]'); } catch { return []; }
+};
+
+/** Fichier lu par le site public : sorties visibles seulement, sans les champs internes. */
+// deno-lint-ignore no-explicit-any
+function spPublicJson(data: any, hidden: string[]) {
+  const hide = new Set(hidden);
+  return {
+    source: 'spotify',
+    artist: data.artist ? { id: data.artist.id, name: data.artist.name, url: data.artist.url, image: data.artist.images?.[0]?.url ?? null, genres: data.artist.genres ?? [] } : null,
+    // deno-lint-ignore no-explicit-any
+    releases: (data.releases ?? []).filter((r: any) => !hide.has(r.id)).map((r: any) => ({
+      id: r.id, name: r.name, type: r.type, date: r.date, url: r.url, upc: r.upc,
+      cover: r.images?.[0]?.url ?? null, coverSmall: r.images?.[r.images.length - 1]?.url ?? null,
+      // deno-lint-ignore no-explicit-any
+      tracks: (r.tracks ?? []).map((t: any) => ({ name: t.name, isrc: t.isrc, url: t.url, durationMs: t.durationMs })),
+    })),
+    // deno-lint-ignore no-explicit-any
+    topTracks: data.topTracks ? data.topTracks.map((t: any) => ({ name: t.name, url: t.url, image: t.image, isrc: t.isrc })) : null,
+  };
+}
+
+/** Ecrit public/data/spotify.json sur main, seulement si le contenu change. */
+// deno-lint-ignore no-explicit-any
+async function spPublish(data: any, why: string): Promise<{ commit: string | null }> {
+  const pub = spPublicJson(data, spHidden());
+  const cur = await readFile(SP_PUBLIC_PATH).catch(() => null);
+  if (cur) {
+    try {
+      const old = JSON.parse(cur.text);
+      delete old.updated;
+      if (JSON.stringify(old) === JSON.stringify(pub)) return { commit: null };
+    } catch { /* fichier abime : on le reecrit */ }
+  }
+  const text = JSON.stringify({ updated: new Date().toISOString(), ...pub }, null, 2).replace(/[\u2013\u2014]/g, '-') + '\n';
+  const r = await writeFile(SP_PUBLIC_PATH, utf8b64(text), `admin(spotify): ${why}`, cur?.sha);
+  if (r.conflict) throw new Error('Le fichier du site a change entre-temps, reessaie.');
+  return { commit: r.commit ?? null };
+}
+
+async function spotifySync(why = 'synchro') {
+  const sb = db();
+  try {
+    const data = await spotifyFetchAll();
+    await sb.from('mm_spotify_cache').upsert({ id: 1, data, synced_at: new Date().toISOString(), error: null, error_at: null });
+    let publishError: string | null = null;
+    try { await spPublish(data, why); } catch (e) { publishError = String((e as Error).message).slice(0, 160); }
+    return { ok: true as const, publishError };
+  } catch (e) {
+    const msg = String((e as Error).message).slice(0, 240);
+    await sb.from('mm_spotify_cache').upsert({ id: 1, error: msg, error_at: new Date().toISOString() });
+    return { ok: false as const, error: msg };
+  }
+}
+
+async function spotifyInfo(req: Request, opts: { force?: boolean; extra?: Record<string, unknown> } = {}) {
+  await loadRaw();
+  const c = spCreds();
+  let row = await spCacheRow();
+  let syncResult: Awaited<ReturnType<typeof spotifySync>> | null = null;
+  const age = row?.synced_at ? Date.now() - new Date(row.synced_at).getTime() : Infinity;
+  // Une erreur recente (moins de 15 min) ne relance pas la synchro automatique a chaque visite
+  const recentError = row?.error_at && Date.now() - new Date(row.error_at).getTime() < 15 * 60000;
+  if (c.source && (opts.force || (age > SP_TTL_MS && !recentError))) {
+    syncResult = await spotifySync(opts.force ? 'synchro forcee depuis /admin' : 'synchro automatique (24 h)');
+    row = await spCacheRow();
+  }
+  let tokenOk: boolean | null = null;
+  let tokenError: string | null = null;
+  if (c.source) {
+    try { await spToken(); tokenOk = true; } catch (e) { tokenOk = false; tokenError = String((e as Error).message); }
+  }
+  return json(req, 200, {
+    configured: !!c.source,
+    source: c.source,
+    clientId: c.id ? `${c.id.slice(0, 6)}…${c.id.slice(-4)}` : '',
+    artistId: c.artist,
+    artistFromEnv: !!env('SPOTIFY_ARTIST_ID'),
+    token: { ok: tokenOk, error: tokenError, expiresAt: SP_TOKEN?.exp ?? null },
+    syncedAt: row?.synced_at ?? null,
+    nextSync: row?.synced_at ? new Date(new Date(row.synced_at).getTime() + SP_TTL_MS).toISOString() : null,
+    error: row?.error ?? null,
+    errorAt: row?.error_at ?? null,
+    publishError: syncResult && syncResult.ok ? syncResult.publishError : null,
+    hidden: spHidden(),
+    publicPath: SP_PUBLIC_PATH,
+    data: row?.data ?? null,
+    ...(opts.extra ?? {}),
+  });
+}
+
+async function spotifySaveCreds(req: Request) {
+  if (env('SPOTIFY_CLIENT_ID') && env('SPOTIFY_CLIENT_SECRET')) return json(req, 409, { error: 'Les cles sont fixees par les secrets du serveur.' });
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.id ?? '').trim();
+  const secret = String(b.secret ?? '').trim();
+  const artistIn = String(b.artist ?? '').trim();
+  const artist = (artistIn.match(/artist[/:]([A-Za-z0-9]{22})/)?.[1] ?? artistIn) || SP_DEFAULT_ARTIST;
+  if (!/^[a-f0-9]{32}$/i.test(id)) return json(req, 400, { error: 'Le Client ID Spotify fait 32 caracteres (chiffres et lettres a-f).' });
+  if (!/^[a-f0-9]{32}$/i.test(secret)) return json(req, 400, { error: 'Le Client secret Spotify fait 32 caracteres (chiffres et lettres a-f).' });
+  if (!/^[A-Za-z0-9]{22}$/.test(artist)) return json(req, 400, { error: "ID d'artiste invalide : colle le lien du profil Spotify ou ses 22 caracteres." });
+  // Les cles doivent donner un jeton avant d'etre gardees
+  try {
+    SP_TOKEN = await spRequestToken(id, secret);
+  } catch (e) {
+    return json(req, 400, { error: String((e as Error).message) });
+  }
+  await setRaw({ spotify_client_id: id, spotify_client_secret: secret, spotify_artist_id: artist === SP_DEFAULT_ARTIST ? null : artist });
+  await db().from('mm_spotify_cache').delete().eq('id', 1);
+  return spotifyInfo(req, { force: true });
+}
+
+async function spotifyDisconnect(req: Request) {
+  await setRaw({ spotify_client_id: null, spotify_client_secret: null, spotify_artist_id: null });
+  SP_TOKEN = null;
+  return spotifyInfo(req);
+}
+
+async function spotifyVisibility(req: Request) {
+  const b = await req.json().catch(() => ({}));
+  const hidden = Array.isArray(b.hidden) ? [...new Set(b.hidden.map(String).filter((x: string) => /^[A-Za-z0-9]{22}$/.test(x)))] : null;
+  if (!hidden) return json(req, 400, { error: 'Liste invalide' });
+  await setRaw({ spotify_hidden: JSON.stringify(hidden) });
+  const row = await spCacheRow();
+  if (!row?.data) return json(req, 409, { error: "Pas encore de synchro : clique d'abord Forcer la synchro." });
+  const r = await spPublish(row.data, `${hidden.length} sortie${hidden.length > 1 ? 's' : ''} masquee${hidden.length > 1 ? 's' : ''} sur le site`);
+  return spotifyInfo(req, { extra: { commit: r.commit } });
+}
+
 function sniffImage(b: Uint8Array): string | null {
   if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'webp';
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
@@ -742,6 +1051,11 @@ Deno.serve(async (req) => {
     const os = route.match(/^\/oauth\/(google|instagram)\/start$/);
     if (os && req.method === 'GET') return await oauthStart(req, os[1]);
     if (route === '/stats/live' && req.method === 'GET') return await statsLive(req, url.searchParams.has('force'));
+    if (route === '/spotify' && req.method === 'GET') return await spotifyInfo(req);
+    if (route === '/spotify/sync' && req.method === 'POST') return await spotifyInfo(req, { force: true });
+    if (route === '/spotify/credentials' && req.method === 'POST') return await spotifySaveCreds(req);
+    if (route === '/spotify/disconnect' && req.method === 'POST') return await spotifyDisconnect(req);
+    if (route === '/spotify/visibility' && req.method === 'POST') return await spotifyVisibility(req);
 
     const m = route.match(/^\/data\/([a-z]+)$/);
     if (m) {
