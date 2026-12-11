@@ -1,7 +1,7 @@
 # CONTEXTE : mauditemachine.com
 
 Fichier maitre de l'etat en ligne et des chantiers recents, lu au demarrage par **Claude Code** (`CLAUDE.md`) et **Antigravity / Gemini** (`AGENTS.md`).
-Derniere mise a jour : **6 decembre 2026**.
+Derniere mise a jour : **11 decembre 2026** (MM-ARP v54 a v56 fusionnees dans `main`, section 6).
 
 Regle : quand un chantier modifie ce qui est decrit ici (machines, routes, SEO, dates, press kit), mettre ce fichier a jour dans la meme PR.
 
@@ -11,7 +11,7 @@ Regle : quand un chantier modifie ce qui est decrit ici (machines, routes, SEO, 
 
 - **Branche `main`** : stable, deployee automatiquement sur GitHub Pages via `.github/workflows/pages.yml` (`build` + `deploy` + `indexnow`).
 - **Versions firmware des machines (`src/v4/firmware.json`)** :
-  - `MM-RYTM` (`mm808`) : **V.7.3** (473 fichiers) - synchronisation SOLO/MUTE, selection directe de piste, allegement CPU mobile pendant la lecture pour eviter les craquements audio.
+  - `MM-RYTM` (`mm808`) : **V.7.4** (515 fichiers, 6 dec : COND simple, knobs Moog PNG, PAGE 64 pas au plugin ; section 8) - synchronisation SOLO/MUTE, selection directe de piste, allegement CPU mobile pendant la lecture pour eviter les craquements audio.
   - `MM-ARP` (`voy`) : **V.2.6** (33 fichiers) - bouton presets accessible et interface mobile epuree.
   - `MM-BASS` (`bass`) : **V.3.0** (24 fichiers) - accessible sous `?bass=1`.
   - `MM-DECKS` (`src/v4/dj/`) : controle du pitch / tempo actif y compris sur les morceaux personnalises (`FILES`) charges par l'utilisateur.
@@ -92,7 +92,7 @@ Mika a demande de retirer toute attache a une ville fixe (« Montpellier », « 
 - **Configuration** : `public/data/vst.json` (`emailjsTemplateId`, `donateUrl`). **Etat au 24 nov : `donateUrl` = `https://ko-fi.com/mauditemachine` (Ko-fi : Stripe branche, PayPal non, CA$, minimum 3) ; `emailjsTemplateId` = `template_63bjqgy` (25 nov, modele "VST download" du compte EmailJS Maudite Machine, `service_zeuwh04`)** : le formulaire est actif sur `/mm-rytm/` et `/mm-arp/` (prerendues, lisibles par Google).
 - **Zips publics** : releases fixes `mm-rytm-public` et `mm-arp-public`, remplies a la main par le workflow `Plugin public` (`.github/workflows/plugin-public.yml`) ; jamais les releases `-latest`, ecrasees par chaque build de chantier.
 - **Installeurs (25 nov 2026, Mika : "un systeme d'installation comme tous les bons plugins")** : `Plugin public` fabrique `MM-<PLUGIN>-Installer-Mac.pkg` (pkgbuild + productbuild) et `MM-<PLUGIN>-Installer-Windows.exe` (Inno Setup), habilles sobrement (`plugin/installer/` : logo, textes courts, licence), installes pour de vrai sur les runners (et desinstalle sous Windows) avant publication ; le zip `MM-<PLUGIN>-VST3.zip` les reunit avec le README. `/download/` : un bouton par systeme, aucun depart automatique. Non signes (Apple Developer et certificat Windows a acheter).
-- MM-ARP (plugin) : fusionne dans `main` le 25 nov 2026 (section 6) ; sa release `mm-arp-latest` (workflow `plugin-arp.yml`) est celle que `Plugin public` reprend.
+- MM-ARP (plugin) : fusionne dans `main` a la v53 le 25 nov 2026, puis v54 a v56 le 11 dec (section 6) ; sa release `mm-arp-latest` (workflow `plugin-arp.yml`) est celle que `Plugin public` reprend : verifier son `BUILD.txt` (commit, branche) avant de relancer `Plugin public`, une branche d'essai peut l'avoir ecrasee.
 - **Un zip par plugin** (`MM-RYTM-VST3.zip`, `MM-ARP-VST3.zip`, 24 nov, Mika : "dans le meme package, c'est aux gens de faire ce choix") : depuis le 25 nov, les deux installeurs et le README. **Distribution non signee assumee** (25 nov, Mika : "distribue de cette maniere, pas le choix") : un clic "Ouvrir quand meme" / "Run anyway" la premiere fois, pas de compte Apple Developer pour l'instant. **MM-RYTM Windows (beta)** : job `windows` de `plugin.yml` (MSVC, WebView2), jamais essaye sur un PC avant publication. **MM-ARP Windows (beta, 28 nov 2026, Mika : "MM-ARP en vst3 sur le site ... mac ou windows")** : job `windows` de `plugin-arp.yml` (MSVC /MT, WebView2 statique, `mmarp_arp_test` compile par MSVC), `MM-ARP-Windows.zip` dans `mm-arp-latest` (job `publish-windows`, un Windows en panne ne bloque pas le Mac) ; sans runtime WebView2, la fenetre affiche un message et le plugin joue. Jamais essaye sur un PC avant publication. Plus de mention "beta" (28 nov, Mika : "on s'en fout de beta... c surtout pour les copains"). Guides (README du zip, `/download/`) : commandes `xattr` si macOS bloque encore le .pkg ou le .vst3 non signe.
 - **Navigation (25 nov 2026, Mika : "Goodies est trop petit dans le menu" ; "laisse MM-RYTM et MM-ARP dans le menu mais cette fois pour les telechargements et les presentations")** :
   - Menu : `TRACKS, MIXTAPES, MM-RYTM, MM-ARP, GOODIES (badge FREE), SHOWS, PRESS, CONTACT` (`src/v4/ui/Header.tsx` `PAGE_LINKS`) ; la pastille GOODIES de "Under the hood" est retiree (reste MERCH).
@@ -101,69 +101,36 @@ Mika a demande de retirer toute attache a une ville fixe (« Montpellier », « 
   - **GOODIES** : Play online (MM-RYTM, MM-ARP, MM-DECKS), fonds d'ecran et pochettes. **Les plugins n'y sont plus** (25 nov, Mika : "les goodies ce sont les goodies.. les plugins ne sont pas des goodies !") : seulement sur `/mm-rytm/` et `/mm-arp/`.
   - **`/download/`** (6 dec 2026, Mika : "ne met pas de download automatique lol ! clairement les gens vont jamais me donner de sous !") : encart "Before you download" en haut, BUY ME A COFFEE (Ko-fi) en premier, NO THANKS, JUST DOWNLOAD a cote ; **jamais de telechargement automatique**, le fichier part seulement sur un clic. Sur Mac, encart jaune "On a Mac, the first time" sous les cartes (Mika, 6 dec : "les gens quand ils telechargent ils font quoi ? je veux que ca fonctionne pour tout le monde") : 4 etapes guidees (ouvrir le .pkg ; Done, avec une reproduction de l'alerte ; bouton OPEN PRIVACY & SECURITY = lien `x-apple.systempreferences:com.apple.preference.security` ; Open Anyway), la page y defile et le met en surbrillance apres chaque telechargement Mac (NO THANKS ou bouton Mac). En option sous les etapes : la ligne `curl -fsSL https://mauditemachine.com/install/mac.sh | bash -s rytm|arp` (sans argument : les deux) avec Copy, sans aucune alerte (`public/install/mac.sh` : .pkg officiel par curl donc sans quarantaine, puis `sudo installer`). Compte Apple Developer refuse par Mika le 6 dec. En-tete du site recopie en HTML (logo, MENU plein ecran, fil d'Ariane Maudite Machine / Studio / Download, comme `SiteShell.tsx` : penser a le tenir a jour si `SITE_NAV` change) et les deux plugins toujours affiches, celui de `?p=` d'abord, l'autre sous "Also free" (Mika, 6 dec : "jaimerais avoir le menu aussi et aussi que je puisse avoir la possibilite de download ARP"). Seule vraie suppression de l'alerte au double-clic : compte Apple Developer (99 USD/an) ; `plugin-public.yml` signe (Developer ID) et notarise le .pkg des que les secrets `MAC_CERTS_P12`, `MAC_CERTS_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` existent (`docs/mac-signing.md`), sinon publie non signe comme avant.
   - **`/mm-rytm/play/`** (25 nov, `WebRytmPlugin.tsx`, noindex, desktop ; au telephone, un message) : la face du VST3 et son processeur C++ compile en WebAssembly (`plugin/mm-rytm/web-engine/`, worklet `src/v4/plugin/rytm/web/rytmEngine.worklet.js`, sons calcules dans un Worker `rytmRender.worker.js`, faux backend JUCE `webBackend.ts`, Mika : "fais pareil pour le RYTM apres"). Verifie : le moteur natif est identique au bit pres au vrai `MMRytmProcessor` JUCE (49 programmes, 18 M d'echantillons, 0 ecart) ; le wasm differe au dernier bit (libm de WASI, ecart RMS -93 dB ou moins), inaudible. Etat du plugin isole du site (cles `mm.web.rytm.ls:*`). Samples de la banque telecharges a la demande depuis `public/samples/rytm`. Le wasm est construit par `pages.yml` ; sans lui, la page le dit.
-  - **`/mm-arp/play/`** (25 nov, `WebArpPlugin.tsx`, noindex, desktop) : la face v53 du VST3 et son processeur C++ compile en WebAssembly (`plugin/mm-arp/web-engine/`, worklet `src/v4/plugin/arp/web/arpEngine.worklet.js`, faux backend JUCE `webBackend.ts`). Verifie : le moteur natif est identique au bit pres au vrai processeur JUCE (80 presets, automation, MIDI) ; le wasm sort les memes echantillons sauf des ecarts infimes sur des valeurs quasi nulles (sous-normaux, au plus 7e-15), inaudibles. Etat du plugin isole du site (cles `mm.web.arp.ls:*`). Presets disque dans le navigateur, SAVE .MID en telechargement, MIDI LEARN par Web MIDI. Le wasm est construit par `pages.yml` (clang 18 + paquets wasi d'Ubuntu) ; sans lui, la page le dit.
-- **Publie (25 nov 2026, installeurs)** : `mm-rytm-public` = version `2026.11.25.8`, build `2fd52a6` de `main` (`.pkg` Mac universel, `.exe` Windows x64 beta, zip des deux) ; `mm-arp-public` = version `2026.11.25.6`, build `9744576` (v53) de `claude/nifty-bohr-7ixmpf` (`.pkg` Mac universel, zip). MM-RYTM se publie depuis le dernier build vert de `main` (artefacts de `plugin.yml`), MM-ARP depuis `mm-arp-latest`.
+  - **`/mm-arp/play/`** (25 nov, `WebArpPlugin.tsx`, noindex, desktop) : la face v56 du VST3 (depuis le 11 dec) et son processeur C++ compile en WebAssembly (`plugin/mm-arp/web-engine/`, worklet `src/v4/plugin/arp/web/arpEngine.worklet.js`, faux backend JUCE `webBackend.ts`). Verifie : le moteur natif est identique au bit pres au vrai processeur JUCE (80 presets, automation, MIDI) ; le wasm sort les memes echantillons sauf des ecarts infimes sur des valeurs quasi nulles (sous-normaux, au plus 7e-15), inaudibles. Etat du plugin isole du site (cles `mm.web.arp.ls:*`). Presets disque dans le navigateur, SAVE .MID en telechargement, MIDI LEARN par Web MIDI. Le wasm est construit par `pages.yml` (clang 18 + paquets wasi d'Ubuntu) ; sans lui, la page le dit.
+- **Publie (verifie le 11 dec 2026)** : `mm-rytm-public` = version `2026.12.06.12`, build `6214dad` de `main` (Mac et Windows) ; `mm-arp-public` = version `2026.11.28.10`, Mac `0934418` (`claude/sans-burger`, face v53) et Windows `1397f8b` (`claude/mm-arp-windows`) : le public n'a pas encore les v54 a v56 de MM-ARP. MM-RYTM se publie depuis le dernier build vert de `main` (artefacts de `plugin.yml`), MM-ARP depuis `mm-arp-latest`.
 
 ---
 
-## 6. Plugin MM-ARP (VST3 macOS, Ableton) : etat et conventions (repris du CLAUDE.md de sa branche, fusionnee le 25 nov 2026)
+## 6. Plugin MM-ARP (VST3 macOS + Windows, Ableton) : etat et conventions
 
-Branche de travail : claude/nifty-bohr-7ixmpf, fusionnee dans `main` le 25 nov 2026 (Mika : "fusionne la branche de MM-ARP") ; la suite se fait depuis `main`. Journal detaille :
-docs/reports/2026-11-09-plugin-mm-arp.md (une section par publication).
-
-- Code : face WebView dans src/v4/plugin/arp (tout gate PLUGIN_ARP, le site
-  et MM-RYTM ne doivent jamais changer) ; C++ dans plugin/mm-arp (src/ JUCE,
-  dsp/ moteur et effets, tests/). Build face : npm run plugin:arp:web.
-- Publication : commit sans [skip ci] + push, lancer le workflow
-  plugin-arp.yml (workflow_dispatch) ; release fixe mm-arp-latest, BUILD.txt
-  DANS le zip. Si le job mac est "cancelled" (pas de runner) : rerun.
-  Installation Mika :
-  curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm-arp-latest/update.sh | bash
-- Invariants : tsc --noEmit reste a 105 erreurs ; moteur CLASSIC au bit pres
-  du site (voyager_compare 85/85) ; nouveaux parametres hote TOUJOURS en fin
-  de liste, les anciens gardes en "OLD ..." avec conversion au chargement ;
-  banque d'usine (presets/build.mjs + src/v4/plugin/arp/analog.ts) : v53,
-  effets LEGERS bornes (ANALOG_FX, jamais de reverbe sur une basse), passe-bas
-  modere, pas trop aigu ; RANDOM suit les memes regles.
-  Valider le YAML du workflow avant push.
-- Mika veut des IMAGES avant tout changement de design (maquette, il valide,
-  puis code + publication). Choix A/B/C : voir la regle plus haut.
-- Etat (v53, 2026-11-25 ; v52 le 2026-11-24) : face cuir, knobs = PNG de Mika (vknob : k1, k3,
-  sel, tiny ; ne JAMAIS les redessiner), touches pilules a LED partout,
-  accent reglable (SETTINGS), pads = 7 degres de la tonalite choisie +
-  tonique a 4 sons (v52 : CHORDS F# MINOR par defaut, KeySelect.tsx), liste
-  des presets souris / Entree. Pages OPEN : barre C (touches mates, LED
-  dans la touche), SOUND A (EQ en haut, Maj = Q, Alt = fin), DISTO A
-  (un seul EQ, CLEAN LOW, PUNISH v2 en levier, xDPunish2), DELAY A (echos
-  facon Echo, cale sur le ppq de l'hote), HELL v2 (vortex, six cercles,
-  xHellV2..xHellDescent), REVERB A (cascade 3D, EQ / WIDTH / DUCK /
-  FREEZE sur le mouille), SEQ refaite (tete commune, crayon, END ; sans
-  matrice depuis v50 ; v51 : touches hautes, plus de bande vide). Encart EDIT (v50, option C) : SYNTH | LFO | SQ |
-  FX MOD ; LFO 1 a 4 (LFO 3 = LFO de la DISTO) + MOD MATRIX 8 lignes au
-  viseur (xMx1..8, cibles 32 + k = reglage hote k, table generee
-  modTable.ts / ModTable.inc par extra-gen.mjs) ; anciennes routes jamais
-  converties, montrees en "lignes liees" ; section MOD retiree de la face
-  du plugin (le site la garde). 297 parametres hote (dernier : xScale ;
-  xLatency : LATENCY EXACT / ZERO, ZERO pour les instances neuves, jamais
-  change par un preset ; xKey / xScale : la tonalite, reglages
-  d'instance, jamais changes par un preset ni RANDOM). Banque d'usine v53
-  dark disco / italo hypnotique, 80 presets (BASS 42 / SEQ 20 / LEAD 10 /
-  PAD 8, basses en MONO), effets legers ; emplacements xMx a OFF (RANDOM
-  aussi). v53 : PRESET ouvre le navigateur (PresetBrowser.tsx, banque du
-  VST3 par familles, clic = charge) ; pages d'OPEN sans diode (noled.css) ;
-  vivacite voyager/vivid.ts (VIVID_LEVEL, 'off' tant que Mika n'a pas
-  choisi A / B / C). v52 : LED eteintes en verre,
-  allumees a l'accent ; grands noms et chiffres des ecrans en points
-  (Doto 'MM Dots', plugin/mm-arp/web/fonts, dots.css, screen.ts) ;
-  colonne FILTER EG / AMP EG : ecran des enveloppes + POLARITY, KEY
-  TRACK, ACCENT, VOICE (EgColumn.tsx). Moteurs CLASSIC / PRO, QUALITY ECO/STD/HQ, 8 voix.
-  v49 : face au repos (mm_tick unique, rien face cachee), demi-bandes RII
-  a phase minimale (dsp/Halfband.h). src/v4/voyager/params.ts est lu par
-  Node (presets/build.mjs, fx-ref.mjs) : n'y importer ni theme/base ni un
-  module du site ; window seulement derriere typeof window.
-- Regle : une refonte n'est "faite" que si elle est la page PAR DEFAUT du
-  build publie ; une maquette derriere un drapeau d'URL ne compte pas
-  (Mika, 2026-11-20 : "t'as rien branle", il ne voyait rien changer).
+- **Branche de travail : `claude/nifty-bohr-7ixmpf`.** Fusionnee dans `main` a la v53 (25 nov 2026, Mika : "fusionne la branche de MM-ARP"), puis v54, v55 et v56 (25 nov) fusionnees le 11 dec 2026 (Mika : "oui fusionne dans main") : `main` = v56. Journal detaille : `docs/reports/2026-11-09-plugin-mm-arp.md` (une section par publication).
+- **Branche d'essai non fusionnee : `claude/arp-3-lfo`** (7 dec, partie de `main` sans les v54 a v56) : trois LFO sur la face (SPEED / SHAPE / FREE-SYNC, une ligne DESTINATION sous chaque), SF Pro Display grasse au lieu de la police a points sur les ecrans, face qui couvre toute la fenetre, et la V.7.5 du MM-RYTM (retours du 6 dec). Si Mika la valide : refusionner `main` dedans d'abord (v54 a v56).
+- **Code** : face WebView dans `src/v4/plugin/arp` (tout gate `PLUGIN_ARP`, le site et MM-RYTM ne doivent jamais changer ; `PLUGIN` = l'un des deux plugins, `PLUGIN_RYTM` le MM-RYTM seul, section 8) ; C++ dans `plugin/mm-arp` (`src/` JUCE, `dsp/` moteur et effets, `tests/`). Build face : `npm run plugin:arp:web`. Toute modification de `plugin/mm-arp/src/PluginProcessor.cpp` se repercute dans `plugin/mm-arp/web-engine/ArpEngine.cpp` (AGENTS.md, section 3).
+- **Publication** : tout push qui touche `plugin/mm-arp/**`, `src/v4/**`, `package*.json` ou le workflow lance `plugin-arp.yml`, **sur n'importe quelle branche** (sinon `workflow_dispatch`) ; release fixe `mm-arp-latest` = le DERNIER build, quelle que soit la branche (`MM-ARP-macOS.zip`, `MM-ARP-Windows.zip`, `BUILD.txt` DANS le zip : commit, branche, heure). Une branche d'essai l'ecrase donc aussi (25 nov : `main` par-dessus la v56 ; 7 dec : `claude/arp-3-lfo`). Toujours lire le `BUILD.txt` avant de dire a Mika ce qu'il installe. Si le job mac est "cancelled" (pas de runner) : rerun. Installation Mika :
+  `curl -fsSL https://github.com/mauditemachine/MauditeMachine/releases/download/mm-arp-latest/update.sh | bash`
+- **Invariants** : `tsc --noEmit` reste a 105 erreurs ; moteur CLASSIC au bit pres du site (`voyager_compare` 85/85) ; nouveaux parametres hote TOUJOURS en fin de liste, les anciens gardes en "OLD ..." avec conversion au chargement ; banque d'usine (`presets/build.mjs` + `src/v4/plugin/arp/analog.ts`) : v53, effets LEGERS bornes (`ANALOG_FX`, jamais de reverbe sur une basse), passe-bas modere, pas trop aigu ; RANDOM suit les memes regles. Valider le YAML du workflow avant push. `npm run firmware:stamp` apres toute modification de `src/v4/` (sans monter la version quand seul le plugin change). `src/v4/voyager/params.ts` est lu par Node (`presets/build.mjs`, `fx-ref.mjs`) : n'y importer ni `theme/base` ni un module du site ; `window` seulement derriere `typeof window`.
+- **Design** : Mika veut des IMAGES avant tout changement de design (maquette, il valide, puis code et publication) ; choix A / B / C : une image par option, lettre en gros dessus (AGENTS.md, section 5). Une refonte n'est "faite" que si elle est la page PAR DEFAUT du build publie, jamais derriere un drapeau d'URL (Mika, 2026-11-20 : "t'as rien branle").
+- **Etat v56 (dans `main` depuis le 11 dec 2026)** :
+  - **v56** : fiches INFOS de la touche PRESET et de l'ecran (pastille PRESETS) reecrites pour le navigateur, dessin des 4 colonnes BASS / SEQ / LEAD / PAD (`voyager/infos.ts`, `voyager/diagrams.ts` `browserDiagram`) ; le site garde ses anciennes fiches.
+  - **v55** : vivacite des couleurs au niveau B (Mika : "couleurs B", `voyager/vivid.ts` `VIVID_LEVEL` ; `?vivid=off|A|C` pour comparer).
+  - **v54** : double clic sur un potard (face, encart EDIT, pages OPEN) = valeur de depart, Alt / Cmd / Ctrl + clic aussi ; un clic seul ouvre la page du potard (HELL, REVERB, DELAY, DISTO) 300 ms apres, le temps de voir si un deuxieme appui suit (`voyager/faceDbl.ts` `FACE_DBL.ms`) ; leviers, touches a crans et segments agissent tout de suite.
+  - **v53** : PRESET ouvre le navigateur (`PresetBrowser.tsx`, banque du VST3 par familles, clic = charge) ; pages d'OPEN sans diode (`noled.css`). Banque d'usine dark disco / italo hypnotique, 80 presets (BASS 42 / SEQ 20 / LEAD 10 / PAD 8, basses en MONO), effets legers ; emplacements `xMx` a OFF (RANDOM aussi).
+  - **v52** : LED eteintes en verre, allumees a l'accent ; grands noms et chiffres des ecrans en points (Doto 'MM Dots', `plugin/mm-arp/web/fonts`, `dots.css`, `screen.ts`) ; colonne FILTER EG / AMP EG : ecran des enveloppes + POLARITY, KEY TRACK, ACCENT, VOICE (`EgColumn.tsx`) ; pads = 7 degres de la tonalite choisie + tonique a 4 sons (CHORDS F# MINOR par defaut, `KeySelect.tsx`).
+  - **Face** : cuir, knobs = PNG de Mika (`vknob` : k1, k3, sel, tiny ; ne JAMAIS les redessiner), touches pilules a LED partout, accent reglable (SETTINGS). Pages OPEN : barre C (touches mates, LED dans la touche), SOUND A (EQ en haut, Maj = Q, Alt = fin), DISTO A (un seul EQ, CLEAN LOW, PUNISH v2 en levier, `xDPunish2`), DELAY A (echos facon Echo, cale sur le ppq de l'hote), HELL v2 (vortex, six cercles, `xHellV2..xHellDescent`), REVERB A (cascade 3D, EQ / WIDTH / DUCK / FREEZE sur le mouille), SEQ refaite (tete commune, crayon, END ; sans matrice depuis v50 ; v51 : touches hautes).
+  - **Encart EDIT** (v50, option C) : SYNTH | LFO | SQ | FX MOD ; LFO 1 a 4 (LFO 3 = LFO de la DISTO) + MOD MATRIX 8 lignes au viseur (`xMx1..8`, cibles 32 + k = reglage hote k, table generee `modTable.ts` / `ModTable.inc` par `extra-gen.mjs`) ; anciennes routes jamais converties, montrees en "lignes liees" ; section MOD retiree de la face du plugin (le site la garde).
+  - **Moteur** : 297 parametres hote (dernier : `xScale`) ; `xLatency` (LATENCY EXACT / ZERO, ZERO pour les instances neuves), `xKey` / `xScale` (la tonalite) : reglages d'instance, jamais changes par un preset ni RANDOM. Moteurs CLASSIC / PRO, QUALITY ECO / STD / HQ, 8 voix. v49 : face au repos (`mm_tick` unique, rien face cachee), demi-bandes RII a phase minimale (`dsp/Halfband.h`).
+  - **Windows** (28 nov, section 5) et niveau de sortie sur le site (`webLevel.ts`, 30 nov, section 1) : faits sur `main`, gardes tels quels.
+- **En attente de Mika** :
+  - Essai dans Ableton du double clic, et dire si l'attente de 300 ms avant l'ouverture d'OPEN se sent (reglable, `FACE_DBL.ms`).
+  - Avis d'ecoute de la banque dark disco (presets a garder, a refaire).
+  - Essai du navigateur de presets dans Ableton (molette du trackpad, liste disque).
+  - Questions ouvertes depuis la v52 : une instance neuve doit-elle toujours partir en F# MINOR ? Les temoins d'alerte (OLD EQ ON, CPU, VU rouge, erreurs) prennent-ils l'accent ?
+  - Le sort de `claude/arp-3-lfo` (trois LFO, SF Pro sur les ecrans) ; relancer `Plugin public` pour donner la v56 au public.
 
 ---
 

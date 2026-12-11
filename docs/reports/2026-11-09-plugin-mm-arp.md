@@ -1102,3 +1102,66 @@ Mika : « retourne à la version de base avant que nous décidions de rajouter p
   fusionne au niveau 'off' en attendant le choix de Mika (une constante a changer).
 - Tests : tsc 105 ; build.mjs --check (80), presets-check, presets-render x4 / x8 / PRO, random-analog ; CI DSP,
   host_test ; face en Chromium muet : smoke, func, func2, funckey, egtest, funcpb (navigateur) TOUT OK.
+
+## 2026-11-25 (suite) : v54, double clic sur un knob = valeur de depart
+
+- Mika : "quand on double clic sur un knob on reset ce meme knob". Avant : un clic seul sur un potard de la face ouvre
+  OPEN sur sa page (HELL, REVERB, DELAY, DISTO ; 2026-11-16), la remise passe par Alt / Cmd / Ctrl + clic ; un double
+  clic ouvrait la page sans rien remettre. Les potards des pages d'OPEN (PcbKnob) avaient deja le double clic.
+- Face (ui/Hotspots.tsx tapDial et onDown, voyager/faceDbl.ts, plugin/arp/hellKnob.tsx) : le deuxieme appui moins de
+  300 ms (FACE_DBL.ms) apres le premier lacher, sur le meme potard, le remet a sa valeur de depart. Mesure a l'heure
+  des evenements (timeStamp), pas a l'heure du traitement. Un potard qui a sa page l'ouvre 300 ms apres le clic, le
+  temps de voir si un deuxieme appui suit (il annule l'ouverture). Alt / Cmd / Ctrl + clic reste une remise.
+- Ce qui n'est pas un potard garde son geste au clic : levier, touche a crans, segment de POLARITY / VOICE, onglets et
+  fenetres de l'encart, viseur (faceExtras.tsx encartKnob, encart50.ts knob50). Les potards de l'encart (SYNTH, LFO
+  SPEED / SHAPE, AMOUNT de la matrice, SWING, FX MOD) se remettent au double clic.
+- Tests : tsc 105 ; dbl54/dbl.js (clics horodates par CDP : le rendu logiciel du conteneur met des centaines de ms par
+  image) : CUTOFF, RES, REVERB (pas d'OPEN au double clic, OPEN au clic seul), HELL, KEY TRACK, ACCENT, un potard
+  d'OPEN, DRIFT et LFO 1 SPEED de l'encart, levier SYNC (deux bascules), deux clics lents (rien), Alt + clic ;
+  egtest.js mis a jour (il verifiait que le double clic ne faisait rien). Serie de la face en Chromium muet : smoke,
+  func, func2, funckey, egtest, funcpb TOUT OK. Publiee : commit acc9464, zip 2026-11-25 16:43 UTC.
+
+## 2026-11-25 (suite) : v55, vivacite des couleurs au niveau B
+
+- Mika : "couleurs B" (images A / B / C de la v53). voyager/vivid.ts : VIVID_LEVEL = 'B', la face publiee par defaut
+  (plus de drapeau d'URL a poser) : selecteurs de forme d'onde plus epais (arcs x2), halo de la forme choisie, encre de
+  l'accent hors de la courbe ACES, pads et touches allumes a la teinte exacte de l'accent, LED, courbe d'enveloppe,
+  arcs de modulation. Les potards (PNG de Mika), le cuir et les pages d'OPEN ne changent pas ; ?vivid=off|A|C reste
+  pour comparer.
+- Tests : tsc 105 ; face en Chromium muet sans ?vivid= : __mmProbe.vivid() = B, capture avec l'accent cyan de Mika,
+  console sans erreur ; smoke.
+
+## 2026-11-25 (suite) : v56, fiches INFOS de PRESET et de l'ecran
+
+- Mika : "corrige aussi la fiche INFOS de PRESET". Depuis la v53, PRESET, l'ecran et sa pastille PRESETS ouvrent le
+  navigateur ; les fiches decrivaient encore la liste de l'ecran du site (fleches, LOAD, SAVE, NAME, DEL, EXIT).
+- voyager/infos.ts : fiches 'preset' et 'presets' du plugin (gate PLUGIN_ARP) reecrites (colonnes par famille,
+  molette, clic = charge tout de suite, fleches, Entree, Echap, USER, SAVE, SAVE TO DISK, OPEN FROM DISK, tonalite et
+  reglages d'instance intacts) ; voyager/diagrams.ts : browserDiagram (quatre colonnes BASS / SEQ / LEAD / PAD, le
+  preset charge allume, la fleche de la souris, "CLICK: IT LOADS") au lieu des fleches et des quatre touches. Les
+  fiches et le dessin du site ne changent pas.
+- Tests : tsc 105 ; INFOS allume dans Chromium muet, survol de PRESET et de la pastille PRESETS : les deux fiches
+  du navigateur, captures, console sans erreur.
+
+- Publication : a72cdb5, zip pret a 18:36 UTC. Ecrase a 20:18 UTC par un build de main (ea86661, v53) : le workflow
+  publie le dernier build de n'importe quelle branche. Republie par la fusion de main ci-dessous.
+
+## 2026-11-25 (soir) : main refusionnee dans la branche, contexte.md a jour
+
+- Mika : "pourrais tu update le contexte.md totale". contexte.md vit sur main (PR #13) : main fusionnee dans
+  claude/nifty-bohr-7ixmpf (seul conflit : CLAUDE.md, version courte de main gardee, l'etat du plugin est dans la
+  section 6 de contexte.md) ; firmware:stamp (sources de src/v4 changees en v54 a v56, versions inchangees, le site ne
+  bouge pas) ; contexte.md : etat v56, piege de mm-arp-latest, releases publiques verifiees, attentes de Mika.
+- Tests apres fusion : tsc 105 ; firmware:check OK ; npm run plugin:arp:web ; dbl54 (double clic) TOUT OK.
+
+## 2026-12-11 : v54 a v56 fusionnees dans main
+
+- Mika : "oui fusionne dans main". main avait 161 commits de plus depuis le 25 nov (MM-ARP Windows, niveau -3 dBFS du
+  site, MM-DECKS VST3, MM-RYTM des lots 31 a 47 V.7.4, pages a part, /admin). Fusion de main dans la branche : conflits
+  dans contexte.md (version de main reprise, section 6 reecrite pour la v56) et src/v4/firmware.json (empreintes
+  reposees, MM-RYTM V.7.4 515 fichiers, MM-ARP V.2.6 33 fichiers) ; ui/Hotspots.tsx fusionne seul (le double clic
+  PLUGIN_ARP intact a cote du travail du MM-RYTM).
+- Tests sur la fusion : tsc 105 (main seul : 105) ; firmware:check OK ; presets:test 5/5 ; face:test 7/7 ;
+  plugin:arp:web ; face en Chromium muet : __mmProbe present, vivid B, console sans erreur.
+- Branche d'essai claude/arp-3-lfo (7 dec, trois LFO, SF Pro sur les ecrans) : non fusionnee, sans les v54 a v56 ;
+  elle avait ecrit mm-arp-latest le 7 dec, le build de main la remplace.
