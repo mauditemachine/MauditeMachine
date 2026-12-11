@@ -60,3 +60,22 @@
   .mmm-player-cover { width: 64px; height: 64px; }
   .mmm-player-title { font-size: 16px; }
 }
+
+/* RELEASES (2026-12-11, option A, public/data/spotify.json) */
+.mmm-rel { margin-bottom: 40px; }
+.mmm-rel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.mmm-rel-sp { font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mute) !important; text-decoration: none; }
+.mmm-rel-sp:hover { color: var(--yellow) !important; }
+.mmm-rel-grid { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
+.mmm-rel-card { display: grid; gap: 4px; color: var(--bone) !important; text-decoration: none; }
+.mmm-rel-card img, .mmm-rel-blank { display: block; width: 100%; aspect-ratio: 1; height: auto; border-radius: 8px; object-fit: cover; background: #23221f; margin-bottom: 6px; transition: opacity 0.15s; }
+.mmm-rel-card:hover img { opacity: 0.85; }
+.mmm-rel-card:hover .mmm-rel-title { color: var(--yellow); }
+.mmm-rel-card:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; border-radius: 8px; }
+.mmm-rel-title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mmm-rel-meta { font-size: 12px; color: var(--mute); }
+.mmm-rel-more { margin-top: 18px; padding: 10px 18px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--bone); font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; }
+.mmm-rel-more:hover { border-color: var(--bone); }
+@media (max-width: 1100px) { .mmm-rel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .mmm-rel-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .mmm-rel-title { font-size: 13px; } }
+@media (max-width: 420px) { .mmm-rel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

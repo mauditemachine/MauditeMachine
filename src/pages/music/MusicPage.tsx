@@ -97,6 +97,64 @@ const Player: React.FC<{ fallback: MusicItem; fallbackQueue: MusicItem[] }> = ({
   );
 };
 
+/* RELEASES (2026-12-11, option A) : la discographie publiee par /admin/spotify
+ * (public/data/spotify.json, releases masquees deja retirees). Rien si le fichier manque. */
+type SpRel = { id: string; name: string; type: string; date: string; url: string; cover: string | null; coverSmall: string | null; tracks?: unknown[] };
+type SpData = { artist?: { url?: string }; releases?: SpRel[] };
+const RELEASES_FIRST = 12;
+
+const relKind = (r: SpRel) => (r.type === 'album' ? 'Album' : r.type === 'compilation' ? 'Compilation' : (r.tracks?.length ?? 1) > 1 ? 'EP' : 'Single');
+
+const Releases: React.FC = () => {
+  const [data, setData] = useState<SpData | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let on = true;
+    fetch('/data/spotify.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => on && setData(d))
+      .catch(() => undefined);
+    return () => {
+      on = false;
+    };
+  }, []);
+  const rels = data?.releases ?? [];
+  if (!rels.length) return null;
+  const shown = all ? rels : rels.slice(0, RELEASES_FIRST);
+  return (
+    <section className="mmm-rel" id="releases" aria-labelledby="releases-h">
+      <div className="mmm-rel-head">
+        <h2 className="mms-k" id="releases-h">
+          Releases <span className="mmm-count">{rels.length}</span>
+        </h2>
+        {data?.artist?.url && (
+          <a className="mmm-rel-sp" href={data.artist.url} target="_blank" rel="noopener noreferrer">
+            Spotify ↗
+          </a>
+        )}
+      </div>
+      <ul className="mmm-rel-grid">
+        {shown.map((r) => (
+          <li key={r.id}>
+            <a className="mmm-rel-card" href={r.url} target="_blank" rel="noopener noreferrer">
+              {r.cover ? <img src={r.cover} alt="" loading="lazy" width={300} height={300} /> : <span className="mmm-rel-blank" />}
+              <span className="mmm-rel-title">{r.name}</span>
+              <span className="mmm-rel-meta">
+                {relKind(r)} · {r.date.slice(0, 4)}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {rels.length > RELEASES_FIRST && (
+        <button type="button" className="mmm-rel-more" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show less' : `Show all ${rels.length}`}
+        </button>
+      )}
+    </section>
+  );
+};
+
 const List: React.FC<{ id: string; title: string; items: readonly MusicItem[] }> = ({ id, title, items }) => {
   const p = useAudioPlayer();
   const queue = useMemo(() => queueOf(items), [items]);
@@ -170,6 +228,7 @@ const MusicInner: React.FC = () => {
         )}
       </div>
       <Player fallback={first} fallbackQueue={[...list]} />
+      <Releases />
       {wide ? (
         <div className="mmm-cols">
           <List id="tracks" title="Tracks" items={MUSIC_TRACKS} />
